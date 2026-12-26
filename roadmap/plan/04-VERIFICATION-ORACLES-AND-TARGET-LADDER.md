@@ -1,24 +1,69 @@
-# 04 — `npkasm` Verification Oracles & 6-Rung Trophy Ladder
+# 04 — How `npkasm` Is Checked, & the Target Ladder
 
-## 1. Four Automated Verification Oracles
+## 1. Pinned tools
 
-1. **Z3 Bitvector Encoder & Relaxation Proof Suite (`tests/proofs.py`)**:
-   - Translates `npkasm`'s emitted LLVM IR for `pack_rex`, `pack_modrm`, `pack_sib`, `pack_vex2`, `pack_vex3`, `rex_reg_conflict`, and `relax_branch_is_wide` into Z3 (`4.16.0`) bitvector formulas (matching `npkcee`'s `tests/tools/ir_terms.py` methodology from `CHANGES.md` #21!), proving 100% equivalence against Intel SDM Volume 2 bit-layout specifications across all register/scale/mode combinations.
-2. **Differential Byte & Relocation Oracle vs `nasm` + `llvm-mc` (`tests/diff_nasm.py`)**:
-   - Generates 25,000 instruction & addressing permutations (every GPR/XMM/YMM register `0..15`, `[rsp]`, `[r12]`, `[rbp]`, `[r13]`, `[rip + sym + disp]`, trailing-immediate RIP instructions `cmp dword [rip + x], 7`, 2/3-byte VEX, `struc`/`istruc`, `times`, `align`) and runs both `npkasm -f elf64` and `nasm -f elf64`.
-   - Compares disassembled instruction mnemonics/operands and `.rela.*` `(r_offset, r_type, sym_name, r_addend)` tuples via `llvm-objdump -d -r` (accepting alternate equivalent NOP encodings only where `align` is tested, and requiring byte-for-byte `.text` equality on instruction tests!).
-3. **100,000 Malformed-Assembly Zero-ICE Fuzzer (`tests/malformed.py`)**:
-   - Mutates valid `.asm` and macro-heavy files (unclosed `%macro`, recursive `%define`, deep `%rep 1000000`, invalid UTF-8, `REX`+`ah`, oscillating `times`, truncated strings); asserts every single input exits cleanly with `1` (diagnostic) or `2` (limit cap), **zero** exit `3` defects and **zero** unhandled crashes.
-4. **GDB DWARF v5 Stepping & `%proc` Unwind Oracle (`tests/debug_cfi.py`)**:
-   - Assembles multi-procedure `%proc` assembly with `npkasm -f elf64 -g`, links with C test harness, runs batch `gdb --batch` (`break`, `stepi`, `next`, `bt`, `info frame`) and `llvm-dwarfdump --verify`, asserting exact file:line correspondence and clean C -> ASM -> C backtrace unwinding.
+`tests/tools.toml` gives the version and SHA-256 of each program a test compares with or runs: NASM, GNU `as`, GDB, `llvm-dwarfdump`, `llvm-objdump`, `ld.lld` 20.1.8, Z3 4.16.0, NIKOS, `npkc` and `npkrt.o`. A tool that's missing or has another version **fails** its gate. A test can't report success by skipping: the runner prints passed, failed and not run, and a gate with a test not run isn't passed.
 
-## 2. The 6-Rung Real-World Trophy Ladder
+What each is for:
 
-| Rung | Target | What Must Pass |
+| Tool | Used for |
+| :--- | :--- |
+| NASM (one release; which one is an open point, doc 05 §5) | bytes, relocations, `-E` output and listings of class S and T sources |
+| GNU `as` | what NASM can't spell: `TPOFF32`; a second opinion on encodings, unwind records and DWARF |
+| `llvm-objdump`, `llvm-dwarfdump`, `readelf` | reading files. They don't say what's right, except where `--verify` finds broken structure |
+| Intel's manual | the formulas and tables that expected bytes are derived from by hand |
+
+`llvm-mc` isn't an oracle here: it reads another syntax.
+
+## 2. The oracles
+
+### 2.1 Proofs (`tests/proofs.py`)
+
+Three different claims, each with its own method. None stands in for another.
+
+1. **Bit fields.** The LLVM IR that `npkc` writes for `pack_rex`, `pack_modrm`, `pack_sib`, `pack_vex2`, `pack_vex3`, `rex_reg_conflict` and the range tests is turned into bit-vector formulas and compared with formulas written from Intel's diagrams, for all inputs. The translator accepts integer arithmetic, comparisons, `select`, casts, `br`, `phi` and `ret` in functions without loops or memory, and **stops with an error at anything else**. Poison is modelled: a shift by the width or more, and `nsw`/`nuw`/`exact` overflow, make the claim false. The IR is the one before `opt`. For each claim the script also changes the formula and expects a counterexample, so an empty proof can't pass.
+2. **Layout.** The step "a latch only goes from short to long, and the number of short ones falls in every pass that isn't the last" is a `decreases` and a set of `ensures` in the Nitpick source, checked by the compiler and by `npkg verify` when that works outside Nitpick's tree. Until then it's a run-time check, and the report says so.
+3. **Choosing a form.** This is tested and not proved (2.2).
+
+NIKOS runs on named entry points for array bounds, division, null and the prover check. "SAFE" there means those checks for those functions, and nothing about what they compute.
+
+### 2.2 Comparison with NASM (`tests/diff_nasm.py`)
+
+- 25,000 sources from a generator with a fixed seed, 1,000 for a quick run. Every row of the instruction table occurs at least once with a register and with a memory operand where it has one, and every base and index register with displacements 0, 1, −128, 127, 128, −129 and a symbol.
+- Bytes and `(offset, type, symbol or section, addend)` must be equal for class S. For class T the case has its own rule, written in the generator's table. There's no general tolerance for "equivalent" encodings.
+- Refusals are compared too: 2,000 cases that NASM refuses must be refused, with the expected code.
+- A difference is made smaller automatically and saved as a fixture.
+
+### 2.3 Damaged input (`tests/malformed.py`)
+
+- 100,000 inputs from fixed seeds and a corpus in the repository; every one can be made again from `(seed, number)`.
+- Each run has 10 seconds, 1 GiB of memory and 64 MiB of output. Passing one of these is a failure.
+- A changed file can still be right. So exit 0 is allowed, and then the reference must agree: same bytes, or a class T or X reason. Exit 1 is allowed with at least one diagnostic. **Exit 2, exit 3, a signal or a limit of the runner is a failure.** Limits inside `npkasm` give exit 1 (doc 00 §2).
+- Directed cases beside the random ones: an unclosed `%macro`, a macro that calls itself, `%rep 1000000` nested twice, `times` of 2⁴⁰, an include that includes itself, a file that ends in a string or a backslash.
+
+### 2.4 Debugger and unwinder (`tests/debug_cfi.py`)
+
+- `llvm-dwarfdump --verify` must find nothing.
+- GDB runs on a **linked** program with an included file, a macro and code in two sections. The expected list of `file:line` stops is written by hand in the fixture.
+- An assembly procedure is called from C and calls back into C, which walks the stack with `_Unwind_Backtrace`; the names must be the expected ones at every instruction of the procedure (GDB `stepi`). The same with `throw` in C++ and a handler above the assembly.
+
+### 2.5 Size and speed (`tests/speed.py`)
+
+A generator with a fixed seed writes 200,000 lines: 70 % instructions, 10 % data, 10 % macro calls, 10 % labels and branches. `/usr/bin/time -v` measures the `npkasm` process itself, built at `-O2`, on that file, three times. The largest resident size must be below 128 MiB. Time is recorded with the machine's name and has no limit until there's a first figure.
+
+## 3. The ladder
+
+Each rung's inputs are in the repository or pinned by commit and hash. "Known answer" says where the expected result comes from.
+
+| Rung | Target | Known answer |
 | :---: | :--- | :--- |
-| **Rung 1** | **Encoder & Edge-Case Micro-Suite (`400` cases)** | `[rsp]`/`[r12]` SIB `0x24`, `[rbp]`/`[r13]` `disp8=0`, `[rip+sym]` with trailing immediates, `spl..dil` vs `ah..bh`, 2/3-byte VEX, monotonic short/near branch chains. |
-| **Rung 2** | **12-Recipe Macro Cookbook & Classic NASM Torture** | All 12 recipes in `02-THE-CLEAR-GUIDE-TO-NPKASM-MACROS.md` + 150 classic NASM macro regressions (`%define` vs `%xdefine`, `%00`, `%rotate`, `%%local`, `%push`/`%pop`, `%scope`, `%for`, typed error traps). |
-| **Rung 3** | **512-Byte Freestanding x86 Boot Sector (`-f bin`)** | `bits 16` + `org 0x7c00` + BIOS print loop + `times 510-($-$$) db 0` + `dw 0xaa55` verified **byte-for-byte identical** (`512` bytes, SHA-256 match) to `nasm -f bin`. |
-| **Rung 4** | **SysV AMD64 Crypto & AVX2 Kernel Library** | Clean-room x86-64 SHA-256, ChaCha20, and AVX2 `memchr`/`memcpy` written with `%proc` (`--abi-check=error`) + typed macros, linked into a `npkcee`-compiled C17 test runner and passing 10,000 randomized buffer vectors. |
-| **Rung 5** | **Freestanding Nitpick Runtime (`npkrt` Assembly Parity)** | Assembles freestanding Linux x86-64 `_start`, `syscall`, and stack-switch routines, linked statically with **`npkld -static`** into a zero-libc executable passing full signal/stack stress tests. |
-| **Rung 6** | **`noom` x86-64 Software Column/Span Kernel Lockstep** | Hot fixed-point `Q16.16` wall/floor inner loop of `noom` ("The Quiet Ward") written in `npkasm`, linked with `npkcee` C17 modules via `npkld`, matching `noom-npk` across all **720 tics (`digest=2102df0305e182c1`, 0 bytes diff)**. |
+| **1** | 400 encoder cases: the table in doc 03 §2 and its neighbours, and refusals | Hand-derived bytes, and the same from NASM |
+| **2** | The 12 recipes, and 150 small classic macro sources written for `npkasm` | The answers in doc 02 §5; `nasm -E` with `%line` markers and spacing normalized |
+| **3** | A 512-byte boot sector that prints a line | The same bytes as `nasm -f bin`; length 512; last bytes `55 AA`; the text on the screen in QEMU |
+| **4** | SHA-256, ChaCha20, `memchr` and `memcpy` with AVX2, called from C | FIPS 180-4 and RFC 8439 vectors; for the two buffer functions a plain C loop over 10,000 seeded buffers with lengths 0 to 4,096, every alignment 0 to 63, and a page that can't be read after the end |
+| **5** | `_start`, system call and stack switch routines for a freestanding Nitpick program | The programs from Nitpick's own tests that use them, with the same output and exit code as with the original object |
+| **6** | One inner loop of the game *noom*, linked into its C build | The per-tic digests of the unchanged build, 720 of them, and the final one `2102df0305e182c1` |
+
+Rungs 4 to 6 link with `ld.lld` first. Linking with `npkld` is a second run of the same test once `npkld` has passed its own rungs, so a fault in one tool can be told from a fault in the other. The C side is compiled with a pinned Clang first and then with `npkcee`.
+
+Rung 6 can't be run from this plan as it stands: the game's source, its input recording and the way its digest is made aren't pinned here (doc 05 §5).

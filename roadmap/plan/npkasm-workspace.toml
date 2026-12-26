@@ -11,4 +11,4 @@ default_format = "Elf64"
 [workspace_config.limits]
 max_include_depth = 64
 max_macro_depth = 256
-max_relax_passes = 32
+max_relax_passes = 64

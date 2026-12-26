@@ -36,14 +36,15 @@
         "RelNone",
         "Rel64",
         "RelPc32",
-        "RelGot32",
         "RelPlt32",
         "RelGotPcRel",
         "Rel32",
         "Rel32S",
         "RelGotTpOff",
-        "RelTpOff32"
-      ]
+        "RelTpOff32",
+        "RelPc64"
+      ],
+      "description": "RelNone means that no relocation is needed; it is never written to a file. The other nine are doc 03 section 4.1."
     },
     "OutputFormat": {
       "type": "string",
@@ -57,7 +58,6 @@
       "additionalProperties": false,
       "required": [
         "assemblerVersion",
-        "inputFile",
         "exitCode",
         "diagnostics"
       ],
@@ -83,63 +83,63 @@
             "required": [
               "code",
               "severity",
-              "file",
-              "line",
-              "column",
-              "message",
-              "macroTrace"
+              "message"
             ],
             "properties": {
               "code": {
                 "type": "string",
-                "pattern": "^NPKASM-[A-Z]{3}-[0-9]{3}$"
+                "pattern": "^NPKASM-[A-Z]{2,3}-[0-9]{3}$"
               },
               "severity": {
                 "$ref": "#/$defs/DiagSeverity"
-              },
-              "file": {
-                "type": "string",
-                "minLength": 1
-              },
-              "line": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "column": {
-                "type": "integer",
-                "minimum": 1
               },
               "message": {
                 "type": "string",
                 "minLength": 1
               },
-              "macroTrace": {
+              "place": {
+                "$ref": "#/$defs/PlaceV1",
+                "description": "Left out for usage and file errors."
+              },
+              "notes": {
                 "type": "array",
                 "items": {
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "place": {
+                      "$ref": "#/$defs/PlaceV1"
+                    }
+                  }
+                }
+              },
+              "macroTrace": {
+                "type": "array",
+                "description": "From the innermost call outward.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
                     "macroName",
-                    "file",
-                    "line",
-                    "column"
+                    "call"
                   ],
                   "properties": {
                     "macroName": {
                       "type": "string",
                       "minLength": 1
                     },
-                    "file": {
-                      "type": "string",
-                      "minLength": 1
+                    "call": {
+                      "$ref": "#/$defs/PlaceV1"
                     },
-                    "line": {
-                      "type": "integer",
-                      "minimum": 1
-                    },
-                    "column": {
-                      "type": "integer",
-                      "minimum": 1
+                    "body": {
+                      "$ref": "#/$defs/PlaceV1"
                     }
                   }
                 }
@@ -216,11 +216,166 @@
             "max_relax_passes": {
               "type": "integer",
               "minimum": 4,
-              "maximum": 256
+              "maximum": 256,
+              "description": "A limit on work: when it's reached, open choices take their long form."
+            }
+          }
+        }
+      }
+    },
+    "PlaceV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "line",
+        "column"
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "DifferentialManifestV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reference",
+        "seed",
+        "cases"
+      ],
+      "properties": {
+        "reference": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "version",
+            "sha256"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "const": "nasm"
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "class",
+              "format",
+              "source",
+              "expect"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "class": {
+                "type": "string",
+                "enum": [
+                  "S",
+                  "T",
+                  "X"
+                ]
+              },
+              "format": {
+                "$ref": "#/$defs/OutputFormat"
+              },
+              "source": {
+                "type": "string"
+              },
+              "translation": {
+                "type": "string"
+              },
+              "expect": {
+                "type": "string",
+                "enum": [
+                  "same",
+                  "refused",
+                  "stated"
+                ]
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^NPKASM-[A-Z]{2,3}-[0-9]{3}$"
+              },
+              "bytes": {
+                "type": "string",
+                "pattern": "^([0-9a-f]{2})*$"
+              },
+              "relocations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "offset",
+                    "kind",
+                    "symbol",
+                    "addend"
+                  ],
+                  "properties": {
+                    "offset": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "kind": {
+                      "$ref": "#/$defs/AsmRelocKind"
+                    },
+                    "symbol": {
+                      "type": "string"
+                    },
+                    "addend": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
             }
           }
         }
       }
     }
-  }
+  },
+  "anyOf": [
+    {
+      "$ref": "#/$defs/DiagnosticReportV1"
+    },
+    {
+      "$ref": "#/$defs/DifferentialManifestV1"
+    },
+    {
+      "$ref": "#/$defs/WorkspaceConfigV1"
+    }
+  ],
+  "$comment": "$id is a name and not an address that can be fetched."
 }
