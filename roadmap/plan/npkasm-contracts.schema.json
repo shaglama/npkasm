@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nitpick.dev/schemas/npkasm-contracts.schema.json",
+  "title": "npkasm Contracts Schema v1",
+  "$defs": {
+    "DiagSeverity": {
+      "type": "string",
+      "enum": [
+        "Note",
+        "Warning",
+        "Error",
+        "Fatal"
+      ]
+    },
+    "MacroParamKind": {
+      "type": "string",
+      "enum": [
+        "Any",
+        "Reg8",
+        "Reg16",
+        "Reg32",
+        "Reg64",
+        "Xmm",
+        "Ymm",
+        "Mem",
+        "Imm",
+        "Label",
+        "Ident",
+        "Str",
+        "Expr"
+      ]
+    },
+    "AsmRelocKind": {
+      "type": "string",
+      "enum": [
+        "RelNone",
+        "Rel64",
+        "RelPc32",
+        "RelGot32",
+        "RelPlt32",
+        "RelGotPcRel",
+        "Rel32",
+        "Rel32S",
+        "RelGotTpOff",
+        "RelTpOff32"
+      ]
+    },
+    "OutputFormat": {
+      "type": "string",
+      "enum": [
+        "Elf64",
+        "FlatBin"
+      ]
+    },
+    "DiagnosticReportV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assemblerVersion",
+        "inputFile",
+        "exitCode",
+        "diagnostics"
+      ],
+      "properties": {
+        "assemblerVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "inputFile": {
+          "type": "string",
+          "minLength": 1
+        },
+        "exitCode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "severity",
+              "file",
+              "line",
+              "column",
+              "message",
+              "macroTrace"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^NPKASM-[A-Z]{3}-[0-9]{3}$"
+              },
+              "severity": {
+                "$ref": "#/$defs/DiagSeverity"
+              },
+              "file": {
+                "type": "string",
+                "minLength": 1
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "column": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1
+              },
+              "macroTrace": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "macroName",
+                    "file",
+                    "line",
+                    "column"
+                  ],
+                  "properties": {
+                    "macroName": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "file": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "line": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "column": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "WorkspaceConfigV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project",
+        "toolchain",
+        "limits"
+      ],
+      "properties": {
+        "project": {
+          "type": "string",
+          "const": "npkasm"
+        },
+        "toolchain": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "llvm",
+            "primary_triple",
+            "datalayout",
+            "z3",
+            "default_format"
+          ],
+          "properties": {
+            "llvm": {
+              "type": "string",
+              "const": "20.1.8"
+            },
+            "primary_triple": {
+              "type": "string",
+              "const": "x86_64-unknown-linux-gnu"
+            },
+            "datalayout": {
+              "type": "string",
+              "minLength": 10
+            },
+            "z3": {
+              "type": "string",
+              "const": "4.16.0"
+            },
+            "default_format": {
+              "$ref": "#/$defs/OutputFormat"
+            }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "max_include_depth",
+            "max_macro_depth",
+            "max_relax_passes"
+          ],
+          "properties": {
+            "max_include_depth": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 256
+            },
+            "max_macro_depth": {
+              "type": "integer",
+              "minimum": 32,
+              "maximum": 4096
+            },
+            "max_relax_passes": {
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 256
+            }
+          }
+        }
+      }
+    }
+  }
+}
