@@ -21,6 +21,7 @@ use "../contracts/encoder_spec.npk".*;
 use "../contracts/ast.npk".*;
 use "../source/intern.npk".*;
 use "../source/pool.npk".*;
+use "../source/include_search.npk".*;
 use "../source/diag.npk".*;
 use "../lex/lexer.npk".*;
 use "../lex/reg_keywords.npk".*;
@@ -231,27 +232,13 @@ func:do_include = NIL(Session->:s, PpState->:pp, List<Tok>->:toks) never fails {
         drop err(s, t.loc, SRC_ABSOLUTE, wanted);
         pass NIL;
     }
-    // The including file's folder.
+    // The including file's folder, then each -I folder, each looked in
+    // through nfs.open_beneath (WP-07).
     Loc:place = raw in_file(s, t.loc);
     StrId:folder = is (place.v > 0i64) : s.files[(raw loc_file(place)).i].folder : NO_STR;
     string:content = "";
     string:opened = "";
-    bool:found = false;
-    int64:tries = s.opt.include_dirs.count + 1i64;
-    for (int64:i in 0i64...tries) {
-        string:dir = is (i == 0i64) : (is (folder.i != 0i64) : raw name_of(s, folder) : "") : s.opt.include_dirs[i - 1i64] + "/";
-        string:candidate = dir + wanted;
-        Result<cstring>:cr = to_cstring(candidate);
-        if (cr.is_error) { continue; }
-        Result<string>:r = read_file(cr.value);
-        if (!r.is_error) {
-            content = move(r.value);
-            opened = move(candidate);
-            found = true;
-            break;
-        }
-    }
-    if (!found) {
+    if (!(raw find_and_read(s, folder, wanted, @content, @opened))) {
         drop err(s, t.loc, SRC_INCLUDE, wanted);
         pass NIL;
     }
@@ -271,13 +258,31 @@ func:expand_into = NIL(Session->:s, List<Tok>->:src, int64:first, int64:count, L
     for (int64:i in 0i64...count) {
         Tok:t = (<-src)[first + i];
         bool:spliced = false;
-        if (t.kind == TokKind.Ident) {
+        if (t.kind == TokKind.Ident || t.kind == TokKind.PpName) {
             StrId:name = raw intern_at(s, t.text_off, t.text_len);
             MacroId:mid = s.names[name.i].macro_id;
             if (mid.i != 0i64 && s.macros[mid.i].kind == MacroKind.Single && !s.macros[mid.i].active) {
                 s.macros[mid.i].active = true;
+                // The splice is an expansion like any other: what it
+                // makes carries this expansion's Loc, so a fault in it is
+                // reported at the use, with the trace.
+                ExpId:exp = ExpId{ i: s.exps.count };
+                drop list_push(@s.exps, Expansion{ which: mid, loc: t.loc, first: 0i64, count: 0i64 });
+                int64:start = (<-dst).count;
                 drop expand_into(s, @s.macro_tokens, s.macros[mid.i].body_first, s.macros[mid.i].body_count, dst);
                 s.macros[mid.i].active = false;
+                for (int64:k in start...(<-dst).count) {
+                    Tok:tk = (<-dst)[k];
+                    if (raw is_expansion(tk.loc)) {
+                        ExpId:inner = raw loc_exp(tk.loc);
+                        if (!(raw is_expansion(s.exps[inner.i].loc))) {
+                            s.exps[inner.i].loc = raw loc_in_expansion(exp, k - start);
+                        }
+                    } else {
+                        tk.loc = raw loc_in_expansion(exp, k - start);
+                        (<-dst)[k] = tk;
+                    }
+                }
                 spliced = true;
             }
         }
@@ -337,6 +342,35 @@ func:paste_pass = NIL(Session->:s, PpState->:pp, List<Tok>->:line) never fails {
     pass NIL;
 };
 
+// A %name in the middle of a line that names no macro is the reference's
+// modulo operator and the name after it: that's how dd x%y reads when y
+// is an equ and no macro at all. Said only where the parser is about to
+// see it, so a real macro always wins first.
+func:demote_pp_names = NIL(Session->:s, PpState->:pp) never fails {
+    bool:any_pp = false;
+    for (int64:i in 0i64...pp.line.count) { if (pp.line[i].kind == TokKind.PpName) { any_pp = true; } }
+    if (!any_pp) { pass NIL; }
+    drop list_clear(@pp.work);
+    for (int64:i in 0i64...pp.line.count) {
+        Tok:t = pp.line[i];
+        if (t.kind == TokKind.PpName) {
+            Tok:mod_tok = t;
+            mod_tok.kind = TokKind.Mod;
+            mod_tok.text_len = 1i64;
+            drop list_push(@pp.work, mod_tok);
+            Tok:id = t;
+            id.kind = TokKind.Ident;
+            id.space_before = false;
+            drop list_push(@pp.work, id);
+        } else {
+            drop list_push(@pp.work, t);
+        }
+    }
+    drop list_clear(@pp.line);
+    for (int64:i in 0i64...pp.work.count) { drop list_push(@pp.line, pp.work[i]); }
+    pass NIL;
+};
+
 // --- condition codes -------------------------------------------------------------
 
 func:cc_opposite = string(Session->:s, Tok:t) never fails {
@@ -372,7 +406,55 @@ func:is_cc = bool(Session->:s, Tok:t) never fails {
 func:emit_tok = NIL(Session->:s, ExpId:exp, int64:first, Tok:t) never fails {
     Tok:out = t;
     out.loc = raw loc_in_expansion(exp, s.exp_tokens.count - first);
+    drop list_push(@s.exp_origins, t.loc);
     drop list_push(@s.exp_tokens, out);
+    pass NIL;
+};
+
+// Joins neighbouring wordy tokens with no space between them in the
+// expansion just emitted from `first`, giving the joined token the kind
+// its new spelling reads as. Compacts both token lists in place.
+func:merge_glued = NIL(Session->:s, int64:first) never fails {
+    int64:w = first;
+    int64:r = first;
+    while (r < s.exp_tokens.count) decreases s.exp_tokens.count - r {
+        Tok:t = s.exp_tokens[r];
+        Loc:origin = s.exp_origins[r];
+        r += 1i64;
+        bool:wordy = t.kind == TokKind.Ident || t.kind == TokKind.Reg || t.kind == TokKind.Number;
+        bool:merge = false;
+        if (wordy && !t.space_before && w > first) {
+            TokKind:pk = s.exp_tokens[w - 1i64].kind;
+            merge = pk == TokKind.Ident || pk == TokKind.Reg || pk == TokKind.Number;
+        }
+        if (merge) {
+            Tok:prev = s.exp_tokens[w - 1i64];
+            int64:at = s.text.count;
+            for (int64:k in 0i64...prev.text_len) { drop list_push(@s.text, s.text[prev.text_off + k]); }
+            for (int64:k in 0i64...t.text_len) { drop list_push(@s.text, s.text[t.text_off + k]); }
+            prev.text_off = at;
+            prev.text_len = prev.text_len + t.text_len;
+            uint8:b0 = s.text[at];
+            if (b0 >= 48u8 && b0 <= 57u8) {
+                uint64:v = 0u64;
+                if (raw read_number(s, prev.loc, at, at + prev.text_len, @v)) {
+                    prev.kind = TokKind.Number;
+                    prev.num = v;
+                } else { prev.kind = TokKind.Ident; }
+            } else {
+                Reg:rr = raw reg_of(s, at, prev.text_len);
+                if (rr.v != NO_REG.v) { prev.kind = TokKind.Reg; prev.num = rr.v =>! uint64; }
+                else { prev.kind = TokKind.Ident; }
+            }
+            s.exp_tokens[w - 1i64] = prev;
+        } else {
+            s.exp_tokens[w] = t;
+            s.exp_origins[w] = origin;
+            w += 1i64;
+        }
+    }
+    drop list_truncate(@s.exp_tokens, w);
+    drop list_truncate(@s.exp_origins, w);
     pass NIL;
 };
 
@@ -492,12 +574,17 @@ func:try_invoke = bool(Session->:s, PpState->:pp, List<Tok>->:toks) never fails 
                 num.text_len = 0i64;
                 drop emit_tok(s, exp, exp_first, num);
             } else if (n >= 1i64 && n <= nargs) {
-                for (int64:k in 0i64...arg_count[n - 1i64]) { drop emit_tok(s, exp, exp_first, args[arg_first[n - 1i64] + k]); }
+                for (int64:k in 0i64...arg_count[n - 1i64]) {
+                    Tok:at2 = args[arg_first[n - 1i64] + k];
+                    if (k == 0i64) { at2.space_before = t.space_before; }
+                    drop emit_tok(s, exp, exp_first, at2);
+                }
             }
         } else if (t.kind == TokKind.ParamLabel) {
             if (nlabels > 0i64) {
                 Tok:id = label_tok;
                 id.kind = TokKind.Ident;
+                id.space_before = t.space_before;
                 drop emit_tok(s, exp, exp_first, id);
             }
         } else if (t.kind == TokKind.ParamRange) {
@@ -551,6 +638,13 @@ func:try_invoke = bool(Session->:s, PpState->:pp, List<Tok>->:toks) never fails 
         } else {
             drop emit_tok(s, exp, exp_first, t);
         }
+    }
+    // Tokens that stood glued together in the body (missing_%1) are one
+    // token again now the parameters are in: NASM reads the result of a
+    // substitution with the joins its spacing says.
+    drop merge_glued(s, exp_first);
+    for (int64:k in exp_first...s.exp_tokens.count) {
+        s.exp_tokens[k].loc = raw loc_in_expansion(exp, k - exp_first);
     }
     s.exps[exp.i].count = s.exp_tokens.count - exp_first;
     s.tokens_made += s.exps[exp.i].count;
@@ -621,6 +715,7 @@ func:process_line = NIL(Session->:s, PpState->:pp) never fails {
             if (raw try_invoke(s, pp, @pp.line)) { pass NIL; }
             drop expand_singles(s, pp, @pp.line);
             drop paste_pass(s, pp, @pp.line);
+            drop demote_pp_names(s, pp);
             drop parse_line(s, @pp.line, 0i64, pp.line.count);
             pass NIL;
         }
@@ -631,6 +726,7 @@ func:process_line = NIL(Session->:s, PpState->:pp) never fails {
     drop expand_singles(s, pp, @pp.line);
     drop paste_pass(s, pp, @pp.line);
     if (raw try_invoke(s, pp, @pp.line)) { pass NIL; }
+    drop demote_pp_names(s, pp);
     drop parse_line(s, @pp.line, 0i64, pp.line.count);
     pass NIL;
 };

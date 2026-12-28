@@ -1,0 +1,66 @@
+// The AT-03 place checker: reads the file named first into a session's
+// pool, then for each byte offset listed in the file named second (one
+// decimal number a line) prints "line column" as place_of gives them.
+// The generator that made both files knows its own lines, so the
+// answers are compared, not believed.
+
+mod:placecheck;
+
+use "../../.nitpick/lib/nio.npk".*;
+use "../../.nitpick/lib/nfs.npk".*;
+use "../../src/contracts/handles.npk".*;
+use "../../src/contracts/loc.npk".*;
+use "../../src/contracts/session.npk".*;
+use "../../src/source/pool.npk".*;
+use "../../src/driver/cli.npk".*;
+
+error:E9;
+
+func:read_named = string(cstring:p) {
+    pass relay read_file(p);
+};
+
+func:main = int32(cstring[]:argv) {
+    if (argv.len < 3i64) { exit 2i32; }
+    Session:s = raw new_session(raw default_options());
+    string:path = string_from_bytes(argv[1i64].ptr, argv[1i64].len) + "";
+    string:content = read_named(argv[1i64]) ?! E9;
+    FileId:f = raw add_file(@s, path, path, move(content), NO_LOC);
+    string:offs = read_named(argv[2i64]) ?! E9;
+    NioW:out = raw nio_stdout();
+    int64:i = 0i64;
+    while (i < offs.len) decreases offs.len - i {
+        int64:v = 0i64;
+        bool:digits = false;
+        while (i < offs.len && offs.ptr[i] >= 48u8 && offs.ptr[i] <= 57u8) decreases offs.len - i {
+            v = v * 10i64 + ((offs.ptr[i] - 48u8) => int64);
+            digits = true;
+            i += 1i64;
+        }
+        while (i < offs.len && (offs.ptr[i] == 10u8 || offs.ptr[i] == 32u8)) decreases offs.len - i { i += 1i64; }
+        if (!digits) { continue; }
+        Place:p = raw place_of(@s, raw loc_in_file(f, v));
+        nio_line(@out, `&{p.line} &{p.column}`) ?! E9;
+    }
+    nio_end(@out) ?! E9;
+    nio_end(@s.err) ?! E9;
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9) { exit 90i32; },
+        (EFsPath) { exit 91i32; }, (EFsRecord) { exit 92i32; }, (EFsIndex) { exit 93i32; },
+        (BadPath) { exit 94i32; },
+        (RequiresViolated) { exit 83i32; }, (EnsuresViolated) { exit 84i32; },
+        (IntOverflow) { exit 85i32; }, (OutOfBounds) { exit 86i32; },
+        (DecreasesViolated) { exit 87i32; }, (ShiftRange) { exit 88i32; },
+        (DivByZero) { exit 81i32; }, (DivOverflow) { exit 82i32; },
+        (LimitViolated) { exit 80i32; },
+        (HeapOom) { exit 96i32; }, (HeapBadRequest) { exit 97i32; },
+        (Unreachable) { exit 95i32; }, (WildLeak) { exit 89i32; },
+        (StackExhausted) { exit 78i32; }, (MachineFault) { exit 79i32; },
+        (*) { exit 99i32; }
+    }
+    exit 99i32;
+};

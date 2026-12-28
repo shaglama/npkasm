@@ -213,6 +213,25 @@ pub func:diag_text = string(int64:code) never fails {
     pass "something is wrong";
 };
 
+pub fixed string:VERSION = "npkasm 0.1.0-dev";
+
+// A code as it is written: NPKASM-EXP-009.
+pub func:code_name = string(int64:code) never fails {
+    int64:n = code % 1000i64;
+    string:digits = `&{n}`;
+    if (n < 10i64) { digits = `00&{n}`; } else if (n < 100i64) { digits = `0&{n}`; }
+    pass `NPKASM-&{raw subsystem_name(code)}-&{digits}`;
+};
+
+pub func:severity_name = string(DiagSeverity:sev) never fails {
+    pick (sev) {
+        (DiagSeverity.Note) { pass "Note"; },
+        (DiagSeverity.Warning) { pass "Warning"; },
+        (DiagSeverity.Error) { pass "Error"; },
+        (DiagSeverity.Fatal) { pass "Fatal"; }
+    }
+};
+
 pub fixed int32:EXIT_OK     = 0i32;
 pub fixed int32:EXIT_SOURCE = 1i32;    // an error in the source, a limit included
 pub fixed int32:EXIT_USAGE  = 2i32;    // a wrong command line, or a file that can't be read or written

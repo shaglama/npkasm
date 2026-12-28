@@ -1,0 +1,111 @@
+// The AT-04 token-table checker: lexes the file named on the command
+// line and prints one line per token — kind, number, spelling (a
+// string token's bytes in hex), and NL at each line's end. Lexical
+// errors go to the error stream with their codes, as npkasm's do.
+
+mod:lexcheck;
+
+use "../../.nitpick/lib/nio.npk".*;
+use "../../.nitpick/lib/nfs.npk".*;
+use "../../src/contracts/handles.npk".*;
+use "../../src/contracts/loc.npk".*;
+use "../../src/contracts/session.npk".*;
+use "../../src/contracts/tokens.npk".*;
+use "../../src/source/pool.npk".*;
+use "../../src/source/intern.npk".*;
+use "../../src/driver/cli.npk".*;
+use "../../src/lex/lexer.npk".*;
+
+error:E9;
+
+func:kind_name = string(TokKind:k) never fails {
+    pick (k) {
+        (TokKind.End) { pass "End"; }, (TokKind.Newline) { pass "NL"; },
+        (TokKind.Ident) { pass "Ident"; }, (TokKind.Number) { pass "Number"; },
+        (TokKind.FloatLit) { pass "FloatLit"; }, (TokKind.Str) { pass "Str"; },
+        (TokKind.Reg) { pass "Reg"; }, (TokKind.PpName) { pass "PpName"; },
+        (TokKind.Param) { pass "Param"; }, (TokKind.ParamLabel) { pass "ParamLabel"; },
+        (TokKind.ParamRange) { pass "ParamRange"; }, (TokKind.CondPos) { pass "CondPos"; },
+        (TokKind.CondNeg) { pass "CondNeg"; }, (TokKind.MacroLocal) { pass "MacroLocal"; },
+        (TokKind.CtxRef) { pass "CtxRef"; }, (TokKind.CtxParentRef) { pass "CtxParentRef"; },
+        (TokKind.Paste) { pass "Paste"; }, (TokKind.SpliceOpen) { pass "SpliceOpen"; },
+        (TokKind.Comma) { pass "Comma"; }, (TokKind.Colon) { pass "Colon"; },
+        (TokKind.LBracket) { pass "LBracket"; }, (TokKind.RBracket) { pass "RBracket"; },
+        (TokKind.LParen) { pass "LParen"; }, (TokKind.RParen) { pass "RParen"; },
+        (TokKind.Plus) { pass "Plus"; }, (TokKind.Minus) { pass "Minus"; },
+        (TokKind.Star) { pass "Star"; }, (TokKind.Slash) { pass "Slash"; },
+        (TokKind.DblSlash) { pass "DblSlash"; }, (TokKind.Mod) { pass "Mod"; },
+        (TokKind.DblMod) { pass "DblMod"; }, (TokKind.Dollar) { pass "Dollar"; },
+        (TokKind.DblDollar) { pass "DblDollar"; }, (TokKind.Assign) { pass "Assign"; },
+        (TokKind.EqCmp) { pass "EqCmp"; }, (TokKind.NeCmp) { pass "NeCmp"; },
+        (TokKind.Lt) { pass "Lt"; }, (TokKind.Le) { pass "Le"; },
+        (TokKind.Gt) { pass "Gt"; }, (TokKind.Ge) { pass "Ge"; },
+        (TokKind.Cmp3) { pass "Cmp3"; }, (TokKind.Amp) { pass "Amp"; },
+        (TokKind.DAmp) { pass "DAmp"; }, (TokKind.Pipe) { pass "Pipe"; },
+        (TokKind.DPipe) { pass "DPipe"; }, (TokKind.Caret) { pass "Caret"; },
+        (TokKind.DCaret) { pass "DCaret"; }, (TokKind.Tilde) { pass "Tilde"; },
+        (TokKind.Bang) { pass "Bang"; }, (TokKind.Shl) { pass "Shl"; },
+        (TokKind.ShrL) { pass "ShrL"; }, (TokKind.RotL) { pass "RotL"; },
+        (TokKind.ShrA) { pass "ShrA"; }, (TokKind.Question) { pass "Question"; }
+    }
+};
+
+func:hex_of = string(Session->:s, Tok:t) never fails {
+    string:hex = "0123456789abcdef";
+    string:out = "";
+    for (int64:i in 0i64...t.text_len) {
+        uint8:b = s.text[t.text_off + i];
+        out = out + (string_slice(hex, (b >> 4u8) =>! int64, ((b >> 4u8) =>! int64) + 1i64) ?| "");
+        out = out + (string_slice(hex, (b & 15u8) =>! int64, ((b & 15u8) =>! int64) + 1i64) ?| "");
+    }
+    pass out;
+};
+
+func:main = int32(cstring[]:argv) {
+    if (argv.len < 2i64) { exit 2i32; }
+    Session:s = raw new_session(raw default_options());
+    string:path = string_from_bytes(argv[1i64].ptr, argv[1i64].len) + "";
+    Result<cstring>:cr = to_cstring(path);
+    if (cr.is_error) { exit 2i32; }
+    Result<string>:r = read_file(cr.value);
+    if (r.is_error) { exit 2i32; }
+    FileId:f = raw add_file(@s, path, path, move(r.value), NO_LOC);
+    NioW:out = raw nio_stdout();
+    List<Tok>:toks = raw list_init::<Tok>(64i64);
+    int64:pos = 0i64;
+    int64:flen = s.files[f.i].len;
+    int64:base_at = s.files[f.i].at;
+    while (pos < flen) decreases flen - pos {
+        int64:last = pos;
+        while (last < flen && s.text[base_at + last] != 10u8) decreases flen - last { last += 1i64; }
+        drop list_clear(@toks);
+        drop lex_line(@s, f, pos, last, @toks);
+        for (int64:i in 0i64...toks.count) {
+            Tok:t = toks[i];
+            string:text = is (t.kind == TokKind.Str) : raw hex_of(@s, t) : raw text_of(@s, t.text_off, t.text_len);
+            nio_line(@out, `&{raw kind_name(t.kind)} &{t.num} &{text}`) ?! E9;
+        }
+        pos = last + 1i64;
+    }
+    nio_end(@out) ?! E9;
+    nio_end(@s.err) ?! E9;
+    exit is (s.errors > 0i64) : 1i32 : 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9) { exit 90i32; },
+        (EFsPath) { exit 91i32; }, (EFsRecord) { exit 92i32; }, (EFsIndex) { exit 93i32; },
+        (BadPath) { exit 94i32; },
+        (RequiresViolated) { exit 83i32; }, (EnsuresViolated) { exit 84i32; },
+        (IntOverflow) { exit 85i32; }, (OutOfBounds) { exit 86i32; },
+        (DecreasesViolated) { exit 87i32; }, (ShiftRange) { exit 88i32; },
+        (DivByZero) { exit 81i32; }, (DivOverflow) { exit 82i32; },
+        (LimitViolated) { exit 80i32; },
+        (HeapOom) { exit 96i32; }, (HeapBadRequest) { exit 97i32; },
+        (Unreachable) { exit 95i32; }, (WildLeak) { exit 89i32; },
+        (StackExhausted) { exit 78i32; }, (MachineFault) { exit 79i32; },
+        (*) { exit 99i32; }
+    }
+    exit 99i32;
+};

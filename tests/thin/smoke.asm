@@ -22,6 +22,9 @@ table: db 1, 2, 3
 section .data
 cell: dq 0
 buf_len equ 64
+mod_a: dd 20 % 6
+mod_b: dd buf_len % 30
+mod_c: dd buf_len %% 30
 section .bss
 scratch: resb buf_len
 section .text

@@ -52,7 +52,7 @@ func:write_message = NIL(Session->:s, DiagSeverity:severity, Loc:loc, int64:code
     if (severity == DiagSeverity.Fatal) { kind = "error"; }
     string:message = raw diag_text(code);
     if (detail.len > 0i64) { message = message + ": " + detail; }
-    string:tail = is (code == 0i64) : "" : ` [NPKASM-&{raw subsystem_name(code)}-&{raw three_digits(code % 1000i64)}]`;
+    string:tail = is (code == 0i64) : "" : ` [&{raw code_name(code)}]`;
     if (loc.v == 0i64) { pass relay nio_line(@s.err, `npkasm: &{kind}: &{message}&{tail}`); }
     Place:p = raw place_of(s, loc);
     if (p.file.i == 0i64) { pass relay nio_line(@s.err, `npkasm: &{kind}: &{message}&{tail}`); }
@@ -73,6 +73,13 @@ func:write_message = NIL(Session->:s, DiagSeverity:severity, Loc:loc, int64:code
 };
 
 func:say = NIL(Session->:s, DiagSeverity:severity, Loc:loc, int64:code, string:detail) never fails {
+    // Kept either way, so --json-diag and the printed form are one list.
+    string:message = raw diag_text(code);
+    if (detail.len > 0i64) { message = message + ": " + detail; }
+    int64:off = raw add_text(s, message);
+    drop list_push(@s.diag_records, DiagRecord{
+        code: code, severity: severity, loc: loc, msg_off: off, msg_len: message.len });
+    if (s.opt.json_diag) { pass NIL; }
     Result<NIL>:r = write_message(s, severity, loc, code, detail);
     if (r.is_error) { s.broken_output = true; }
     pass NIL;
@@ -107,8 +114,12 @@ pub func:fatal = NIL(Session->:s, Loc:loc, int64:code, string:detail) never fail
 };
 
 pub func:note_at = NIL(Session->:s, Loc:loc, string:message) never fails {
-    if (s.stopped) { pass NIL; }
+    if (s.stopped || s.silent) { pass NIL; }
     if (loc.v == 0i64) { pass NIL; }
+    int64:off = raw add_text(s, message);
+    drop list_push(@s.diag_notes, DiagNote{
+        parent: s.diag_records.count - 1i64, loc: loc, msg_off: off, msg_len: message.len });
+    if (s.opt.json_diag) { pass NIL; }
     Place:p = raw place_of(s, loc);
     Result<NIL>:r = nio_line(@s.err, `&{raw name_of(s, p.name)}:&{p.line}:&{p.column}: note: &{message}`);
     if (r.is_error) { s.broken_output = true; }

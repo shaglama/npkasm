@@ -32,3 +32,8 @@ version = "2.5.2"
 
 [z3]
 version = "4.16.0"
+
+# The validator of the JSON reports: a Python package that nobody here
+# wrote, in build/venv where the test scripts make it.
+[jsonschema]
+version = "4.26.0"

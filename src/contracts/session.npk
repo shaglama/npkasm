@@ -14,6 +14,7 @@ use "./loc.npk".*;
 use "./tokens.npk".*;
 use "./encoder_spec.npk".*;
 use "./ast.npk".*;
+use "./diag_catalog.npk".*;
 
 #[derive(Copy)]
 pub enum:OutFormat = { Elf64; Bin; };
@@ -169,6 +170,25 @@ pub struct:Proc = {
     Loc:loc;
 };
 
+// One diagnostic as said, kept for --json-diag. The message's text is in
+// the pool, at `msg_off` for `msg_len` bytes.
+#[derive(Copy)]
+pub struct:DiagRecord = {
+    int64:code;
+    DiagSeverity:severity;
+    Loc:loc;
+    int64:msg_off;
+    int64:msg_len;
+};
+
+#[derive(Copy)]
+pub struct:DiagNote = {
+    int64:parent;       // the record it belongs to
+    Loc:loc;
+    int64:msg_off;
+    int64:msg_len;
+};
+
 pub struct:Session = {
     Options:opt;
     NioW:err;
@@ -193,6 +213,7 @@ pub struct:Session = {
     List<MacroParam>:macro_params;
     List<Tok>:macro_tokens;     // macro bodies and defaults, by slice
     List<Tok>:exp_tokens;       // what expansions emitted, by expansion
+    List<Loc>:exp_origins;      // where each of those tokens was written
     List<Expansion>:exps;
     List<CtxFrame>:ctx_stack;
     int64:ctx_counter;
@@ -218,8 +239,84 @@ pub struct:Session = {
     uint64:org_value;
     bool:has_org;
 
+    // every diagnostic since the start, for --json-diag
+    List<DiagRecord>:diag_records;
+    List<DiagNote>:diag_notes;
+
     // what layout and the emitters make
     List<Fixup>:fixups;
     List<CfiOp>:cfi_ops;
     List<uint8>:out_bytes;      // the file being put together
+};
+
+// A fresh session: every table gets its dummy at slot 0, so a handle of
+// 0 is "none" and never a row anyone reads by mistake.
+pub func:new_session = Session(move Options:opt) never fails {
+    Session:s = Session{
+        opt: move(opt), err: raw nio_stderr(),
+        errors: 0i64, warnings: 0i64, stopped: false, broken_output: false,
+        defect: false, silent: false,
+        text: raw list_init::<uint8>(8192i64),
+        files: raw list_init::<SourceFile>(8i64),
+        lines: raw list_init::<int64>(1024i64),
+        names: raw list_init::<NameEntry>(256i64),
+        name_slots: raw list_init::<int32>(1024i64),
+        syms: raw list_init::<AsmSym>(256i64),
+        macros: raw list_init::<MacroDef>(64i64),
+        macro_params: raw list_init::<MacroParam>(64i64),
+        macro_tokens: raw list_init::<Tok>(1024i64),
+        exp_tokens: raw list_init::<Tok>(1024i64),
+        exp_origins: raw list_init::<Loc>(1024i64),
+        exps: raw list_init::<Expansion>(64i64),
+        ctx_stack: raw list_init::<CtxFrame>(8i64),
+        ctx_counter: 0i64,
+        conds: raw list_init::<CondFrame>(8i64),
+        macro_depth: 0i64, include_depth: 0i64, tokens_made: 0i64,
+        source_bytes: 0i64, macro_serial: 0i64,
+        sections: raw list_init::<Section>(8i64),
+        stmts: raw list_init::<Stmt>(1024i64),
+        insns: raw list_init::<Insn>(1024i64),
+        exprs: raw list_init::<ExprNode>(1024i64),
+        data_items: raw list_init::<DataItem>(256i64),
+        latches: raw list_init::<Latch>(64i64),
+        procs: raw list_init::<Proc>(8i64),
+        cur_sec: NO_SEC, cur_global: NO_SYM, bits: 64i64, default_rel: false,
+        org_value: 0u64, has_org: false,
+        diag_records: raw list_init::<DiagRecord>(16i64),
+        diag_notes: raw list_init::<DiagNote>(16i64),
+        fixups: raw list_init::<Fixup>(256i64),
+        cfi_ops: raw list_init::<CfiOp>(64i64),
+        out_bytes: raw list_init::<uint8>(8192i64) };
+    for (int64:i in 0i64...1024i64) { drop list_push(@s.name_slots, 0i32); }
+    drop list_push(@s.files, SourceFile{
+        name: NO_STR, path: NO_STR, folder: NO_STR, at: 0i64, len: 0i64,
+        first_line: 0i64, line_count: 0i64, included_at: NO_LOC });
+    drop list_push(@s.names, NameEntry{ at: 0i64, len: 0i64, hash: 0u64, sym: NO_SYM, macro_id: NO_MACRO, sec: NO_SEC });
+    drop list_push(@s.syms, AsmSym{
+        name: NO_STR, kind: SymKind.Undef, sec: NO_SEC, value: 0u64, equ: NO_EXPR,
+        size: 0u64, size_expr: NO_EXPR, common_align: 0i64,
+        bind: 0u8, vis: 0u8, typ: 0u8, defined: false, defined_at: NO_LOC });
+    drop list_push(@s.macros, MacroDef{
+        name: NO_STR, kind: MacroKind.Single, body_first: 0i64, body_count: 0i64,
+        min_args: 0i64, max_args: 0i64, greedy: false, is_assign: false, assign_value: 0u64,
+        params_first: 0i64 - 1i64, params_count: 0i64, active: false, loc: NO_LOC });
+    drop list_push(@s.exps, Expansion{ which: NO_MACRO, loc: NO_LOC, first: 0i64, count: 0i64 });
+    List<uint8>:no_bytes = raw list_init::<uint8>(1i64);
+    drop list_push(@s.sections, Section{
+        name: NO_STR, sec_type: 0i64, flags: 0u64, align: 0i64, entsize: 0i64,
+        bytes: move(no_bytes), size: 0u64 });
+    drop list_push(@s.stmts, Stmt{
+        kind: StmtKind.Empty, sec: NO_SEC, label: NO_SYM, insn: NO_INSN,
+        data_first: 0i64, data_count: 0i64, times: NO_EXPR, elem_size: 0i64,
+        loc: NO_LOC, bits: 64i64, offset: 0u64, latch: 0i64 - 1i64 });
+    drop list_push(@s.insns, Insn{
+        mnem: NO_MNEM, ops: [NO_OPERAND, NO_OPERAND, NO_OPERAND, NO_OPERAND],
+        op_count: 0i64, prefixes: 0u8, loc: NO_LOC });
+    drop list_push(@s.exprs, ExprNode{
+        op: ExprOp.Const, lhs: NO_EXPR, rhs: NO_EXPR, third: NO_EXPR,
+        value: 0u64, sym: NO_SYM, loc: NO_LOC });
+    drop list_push(@s.procs, Proc{
+        name: NO_SYM, sec: NO_SEC, first_stmt: 0i64, last_stmt: 0i64,
+        nounwind: false, saves_mask: 0i64, locals: 0i64, loc: NO_LOC });
+    pass move(s);
 };

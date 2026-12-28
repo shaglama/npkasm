@@ -16,6 +16,7 @@ pub enum:TokKind = {
     Newline;        // the end of a joined line
     Ident;          // a name; its spelling is in the pool
     Number;         // `num` holds the value
+    FloatLit;       // a floating-point spelling; its text is in the pool
     Str;            // a string's bytes, in the pool
     Reg;            // a register; `num` holds its Reg value
 

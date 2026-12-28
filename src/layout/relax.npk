@@ -20,6 +20,7 @@ use "../contracts/ast.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../source/intern.npk".*;
 use "../source/pool.npk".*;
+use "../source/include_search.npk".*;
 use "../source/diag.npk".*;
 use "../pp/expr_eval.npk".*;
 use "../encode/x86_64.npk".*;
@@ -47,22 +48,22 @@ func:align_up = uint64(uint64:off, int64:align) never fails {
     pass (off + a - 1u64) / a * a;
 };
 
-// Finds an incbin file: the folder of the file that holds the directive,
-// then each -I folder. Its bytes come back; false was said already.
+// Finds an incbin file the way %include finds one (WP-07). False was
+// said already.
 func:read_incbin = bool(Session->:s, DataItem:it, string->:content) never fails {
     string:wanted = raw text_of(s, it.str_off, it.str_len);
+    if (wanted.len > 0i64 && wanted.ptr[0i64] == 47u8 && !s.opt.allow_absolute_include) {
+        drop err(s, it.loc, SRC_ABSOLUTE, wanted);
+        pass false;
+    }
     Loc:place = raw in_file(s, it.loc);
     StrId:folder = is (place.v > 0i64) : s.files[(raw loc_file(place)).i].folder : NO_STR;
-    int64:tries = s.opt.include_dirs.count + 1i64;
-    for (int64:i in 0i64...tries) {
-        string:dir = is (i == 0i64) : (is (folder.i != 0i64) : raw name_of(s, folder) : "") : s.opt.include_dirs[i - 1i64] + "/";
-        Result<cstring>:cr = to_cstring(dir + wanted);
-        if (cr.is_error) { continue; }
-        Result<string>:r = read_file(cr.value);
-        if (!r.is_error) { <-content = move(r.value); pass true; }
+    string:opened = "";
+    if (!(raw find_and_read(s, folder, wanted, content, @opened))) {
+        drop err(s, it.loc, SRC_INCLUDE, wanted);
+        pass false;
     }
-    drop err(s, it.loc, SRC_INCLUDE, wanted);
-    pass false;
+    pass true;
 };
 
 // How much of the incbin file stands in the section, or -1 said already.
@@ -136,7 +137,8 @@ pub func:layout = NIL(Session->:s, List<InsnDesc>->:rows) never fails {
     s.silent = true;
     int64:passNo = 0i64;
     bool:changed = true;
-    while (changed && passNo < 64i64) decreases 64i64 - passNo {
+    int64:max_passes = is (s.opt.relax_max_passes > 0i64) : s.opt.relax_max_passes : 1i64;
+    while (changed && passNo < max_passes) decreases max_passes - passNo {
         passNo += 1i64;
         changed = false;
         List<uint64>:cursors = raw list_init::<uint64>(s.sections.count);
@@ -160,6 +162,7 @@ pub func:layout = NIL(Session->:s, List<InsnDesc>->:rows) never fails {
         for (int64:i in 1i64...s.sections.count) { s.sections[i].size = cursors[i]; }
     }
     s.silent = false;
+    drop check_undefined(s);
     if (changed) {
         // No latch can force the long forms yet; sizing that never meets
         // is a defect to name, never a program to refuse late.
@@ -230,6 +233,9 @@ func:write_stmt = NIL(Session->:s, List<InsnDesc>->:rows, Stmt:st) never fails {
                         for (int64:k in 0i64...whole) {
                             drop write_byte(s, st, is (k < it.str_len) : s.text[it.str_off + k] : 0u8);
                         }
+                    } else if (it.kind == DataKind.FloatItem) {
+                        drop err(s, it.loc, SYN_TOKEN, "writing floats comes with WP-18, which isn't built yet");
+                        drop write_zeros(s, st, st.elem_size);
                     } else {
                         uint64:here = (s.sections[st.sec.i].bytes.count) =>! uint64;
                         Value:v = raw eval_expr(s, it.expr, st.sec, here);
@@ -302,5 +308,49 @@ pub func:materialize = NIL(Session->:s, List<InsnDesc>->:rows) never fails {
     }
     // A symbol's size from `global name:function (end - name)`-style sizes
     // is resolved by the ELF writer from size_expr; plain sizes stand.
+    pass NIL;
+};
+
+// A symbol an expression in a statement names, that nothing defines and
+// no extern or common declares, is refused here — whether or not its
+// field would have wanted a relocation, and whether or not the file has
+// other errors (layout runs either way; writing bytes doesn't).
+func:scan_expr = NIL(Session->:s, ExprId:e, List<int64>->:said) never fails {
+    if (e.i == 0i64) { pass NIL; }
+    ExprNode:n = s.exprs[e.i];
+    if (n.op == ExprOp.Sym) {
+        AsmSym:sym = s.syms[n.sym.i];
+        if (sym.kind == SymKind.Undef) {
+            bool:known = false;
+            for (int64:k in 0i64...(<-said).count) { if ((<-said)[k] == n.sym.i) { known = true; } }
+            if (!known) {
+                drop list_push(said, n.sym.i);
+                drop err(s, n.loc, SYN_UNDEFINED, raw name_of(s, sym.name));
+            }
+        }
+        pass NIL;
+    }
+    drop scan_expr(s, n.lhs, said);
+    drop scan_expr(s, n.rhs, said);
+    drop scan_expr(s, n.third, said);
+    pass NIL;
+};
+
+func:check_undefined = NIL(Session->:s) never fails {
+    List<int64>:said = raw list_init::<int64>(16i64);
+    for (int64:i in 1i64...s.stmts.count) {
+        Stmt:st = s.stmts[i];
+        drop scan_expr(s, st.times, @said);
+        for (int64:k in 0i64...st.data_count) {
+            drop scan_expr(s, s.data_items[st.data_first + k].expr, @said);
+        }
+        if (st.insn.i != 0i64) {
+            Insn:insn = s.insns[st.insn.i];
+            for (int64:k in 0i64...insn.op_count) {
+                drop scan_expr(s, insn.ops[k].imm, @said);
+                drop scan_expr(s, insn.ops[k].ea.disp, @said);
+            }
+        }
+    }
     pass NIL;
 };

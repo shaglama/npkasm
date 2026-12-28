@@ -1,7 +1,8 @@
-// The command line (WP-05, thin form): the usage text and the parser in
-// one file, made from the one list of what npkasm takes (doc 00 section
-// 2). Options whose work isn't built yet are refused by name, never
-// silently taken.
+// The command line (WP-05): one table of what npkasm takes, and the
+// parser and --help both read it (doc 00 section 2: "this list is the
+// only one"). Options whose work is staged later are refused by name
+// when given, never taken quietly; each says which work package brings
+// it, so the refusal itself is part of the plan made visible.
 
 mod:cli;
 
@@ -11,7 +12,80 @@ use "../contracts/session.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../source/diag.npk".*;
 
-pub fixed string:USAGE = "usage: npkasm [-f elf64] [-o <out>] [-I <dir>] [-D <name>[=<val>]] [-U <name>]\n              [-p <preinclude>] [-Werror] [-w+orphan-local] [--rel-default] <input.asm>\nA NASM-inspired x86-64 assembler. Writes an ELF64 object, or <input>.o without -o.";
+// What one row of the table does.
+fixed int64:ACT_FORMAT = 1i64;
+fixed int64:ACT_OUTPUT = 2i64;
+fixed int64:ACT_INCDIR = 3i64;
+fixed int64:ACT_DEFINE = 4i64;
+fixed int64:ACT_UNDEFINE = 5i64;
+fixed int64:ACT_PREINCLUDE = 6i64;
+fixed int64:ACT_WERROR = 7i64;
+fixed int64:ACT_ABI = 8i64;
+fixed int64:ACT_RELAX = 9i64;
+fixed int64:ACT_RELDEF = 10i64;
+fixed int64:ACT_NOEH = 11i64;
+fixed int64:ACT_DBGMAC = 12i64;
+fixed int64:ACT_PREFIXMAP = 13i64;
+fixed int64:ACT_ABSINC = 14i64;
+fixed int64:ACT_JSON = 15i64;
+fixed int64:ACT_HELP = 16i64;
+fixed int64:ACT_REFUSE = 17i64;    // staged later; `word` names the WP
+
+// How a row takes its value: 0 none, 1 attached or separate, 2 by = or separate.
+struct:OptRow = {
+    string:name;
+    int64:act;
+    int64:takes;
+    string:word;        // the value's name in --help, or the WP for ACT_REFUSE
+    string:help;
+};
+
+func:opt_rows = OptRow[24]() never fails {
+    pass [
+        OptRow{ name: "-f", act: ACT_FORMAT, takes: 1i64, word: "<elf64|bin>", help: "the output format (default elf64)" },
+        OptRow{ name: "-o", act: ACT_OUTPUT, takes: 1i64, word: "<out>", help: "write the object to <out>" },
+        OptRow{ name: "-l", act: ACT_REFUSE, takes: 1i64, word: "WP-28", help: "write a listing to <file>" },
+        OptRow{ name: "-g", act: ACT_REFUSE, takes: 0i64, word: "WP-31", help: "write DWARF 5 debug sections" },
+        OptRow{ name: "-I", act: ACT_INCDIR, takes: 1i64, word: "<dir>", help: "look for %include and incbin files here too" },
+        OptRow{ name: "-D", act: ACT_DEFINE, takes: 1i64, word: "<name>[=<val>]", help: "define a single-line macro before the source" },
+        OptRow{ name: "-U", act: ACT_UNDEFINE, takes: 1i64, word: "<name>", help: "undefine a macro before the source" },
+        OptRow{ name: "-p", act: ACT_PREINCLUDE, takes: 1i64, word: "<file>", help: "assemble <file> before the input" },
+        OptRow{ name: "-Werror", act: ACT_WERROR, takes: 0i64, word: "", help: "warnings are errors (-w+error says the same)" },
+        OptRow{ name: "-w", act: ACT_WERROR, takes: 1i64, word: "+<name>", help: "-w+all, -w+error, -w+orphan-local, -w+relax-limit" },
+        OptRow{ name: "-E", act: ACT_REFUSE, takes: 0i64, word: "WP-14", help: "preprocess only (--expand says the same)" },
+        OptRow{ name: "--expand", act: ACT_REFUSE, takes: 0i64, word: "WP-14", help: "preprocess only (-E says the same)" },
+        OptRow{ name: "--trace-macro", act: ACT_REFUSE, takes: 2i64, word: "WP-14", help: "trace one macro's expansions step by step" },
+        OptRow{ name: "--abi-check", act: ACT_ABI, takes: 2i64, word: "<off|warn|error>", help: "%proc stack and register checks (default warn)" },
+        OptRow{ name: "--relax-max-passes", act: ACT_RELAX, takes: 2i64, word: "<N>", help: "layout passes before long forms are taken (default 64)" },
+        OptRow{ name: "--rel-default", act: ACT_RELDEF, takes: 0i64, word: "", help: "start in default rel" },
+        OptRow{ name: "--no-eh-frame", act: ACT_NOEH, takes: 0i64, word: "", help: "write no .eh_frame" },
+        OptRow{ name: "--debug-macros", act: ACT_DBGMAC, takes: 2i64, word: "<call|body>", help: "which line a macro's instructions own in -g" },
+        OptRow{ name: "--debug-prefix-map", act: ACT_PREFIXMAP, takes: 2i64, word: "<old>=<new>", help: "rewrite path prefixes in -g output" },
+        OptRow{ name: "--allow-absolute-include", act: ACT_ABSINC, takes: 0i64, word: "", help: "allow absolute %include and incbin paths" },
+        OptRow{ name: "--limit-", act: ACT_RELAX, takes: 1i64, word: "<name>=<N>", help: "a limit: include-depth, macro-depth, tokens, rep, source-bytes, output-bytes, errors" },
+        OptRow{ name: "--json-diag", act: ACT_JSON, takes: 0i64, word: "", help: "diagnostics as one JSON report" },
+        OptRow{ name: "--help", act: ACT_HELP, takes: 0i64, word: "", help: "this text" },
+        OptRow{ name: "-h", act: ACT_HELP, takes: 0i64, word: "", help: "this text" }
+    ];
+};
+
+// The usage text, from the table.
+pub func:help_text = string() never fails {
+    OptRow[24]:rows = raw opt_rows();
+    string:t = "usage: npkasm [options] <input.asm>\nA NASM-inspired x86-64 assembler. Writes an ELF64 object, or <input>.o without -o.\n";
+    for (int64:i in 0i64...24i64) {
+        string:shown = rows[i].name + "";
+        string:tail = "";
+        if (rows[i].act == ACT_REFUSE) {
+            if (rows[i].takes != 0i64) { shown = shown + " ..."; }
+            tail = ` (comes with &{rows[i].word})`;
+        } else if (rows[i].word.len > 0i64 && rows[i].takes != 0i64) {
+            shown = shown + " " + rows[i].word;
+        }
+        t = t + `  &{shown}  &{rows[i].help}&{tail}` + "\n";
+    }
+    pass t;
+};
 
 pub func:default_options = Options() never fails {
     pass Options{
@@ -44,79 +118,185 @@ func:part = string(string:t, int64:from) never fails {
     pass (string_slice(t, from, t.len) ?| "") + "";
 };
 
-// 0 go on, 2 a wrong command line (said), 3 just print the usage (the
-// caller does, to stdout, and exits 0).
+func:read_number = int64(Session->:s, string:a, string:whole) never fails {
+    if (a.len == 0i64) {
+        drop fatal(s, NO_LOC, CLI_OPTION, `&{whole} needs a number`);
+        pass 0i64;
+    }
+    int64:v = 0i64;
+    for (int64:i in 0i64...a.len) {
+        uint8:c = a.ptr[i];
+        if (c < 48u8 || c > 57u8) {
+            drop fatal(s, NO_LOC, CLI_OPTION, `&{whole} needs a number`);
+            pass 0i64;
+        }
+        if (v > (9223372036854775807i64 - 9i64) / 10i64) {
+            drop fatal(s, NO_LOC, CLI_OPTION, `&{whole} is too big a number`);
+            pass 0i64;
+        }
+        v = v * 10i64 + ((c - 48u8) => int64);
+    }
+    pass v;
+};
+
+// --limit-<name>=<N>: the names of doc 00's limits table.
+func:apply_limit = bool(Session->:s, string:rest) never fails {
+    int64:eq = 0i64;
+    while (eq < rest.len && rest.ptr[eq] != 61u8) decreases rest.len - eq { eq += 1i64; }
+    if (eq >= rest.len) {
+        drop fatal(s, NO_LOC, CLI_OPTION, "--limit-<name>=<N> wants its =");
+        pass false;
+    }
+    string:name = (string_slice(rest, 0i64, eq) ?| "") + "";
+    int64:n = raw read_number(s, raw part(rest, eq + 1i64), "--limit-" + rest);
+    if (s.stopped) { pass false; }
+    if (raw name.eq("include-depth")) { s.opt.limit_include_depth = n; }
+    else if (raw name.eq("macro-depth")) { s.opt.limit_macro_depth = n; }
+    else if (raw name.eq("tokens")) { s.opt.limit_tokens = n; }
+    else if (raw name.eq("rep")) { s.opt.limit_rep = n; }
+    else if (raw name.eq("source-bytes")) { s.opt.limit_source_bytes = n; }
+    else if (raw name.eq("output-bytes")) { s.opt.limit_output_bytes = n; }
+    else if (raw name.eq("errors")) { s.opt.limit_errors = n; }
+    else {
+        drop fatal(s, NO_LOC, CLI_OPTION, "there is no limit called " + name);
+        pass false;
+    }
+    pass true;
+};
+
+// What -w+<name> and -w-<name> do.
+func:apply_warn = bool(Session->:s, string:rest) never fails {
+    if (rest.len == 0i64 || (rest.ptr[0i64] != 43u8 && rest.ptr[0i64] != 45u8)) {
+        drop fatal(s, NO_LOC, CLI_OPTION, "-w wants +<name> or -<name>");
+        pass false;
+    }
+    bool:enabled = rest.ptr[0i64] == 43u8;
+    string:name = raw part(rest, 1i64);
+    if (raw name.eq("error")) { s.opt.werror = enabled; }
+    else if (raw name.eq("orphan-local")) { s.opt.warn_orphan_local = enabled; }
+    else if (raw name.eq("relax-limit")) { s.opt.warn_relax_limit = enabled; }
+    else if (raw name.eq("all")) {
+        s.opt.warn_orphan_local = enabled;
+        s.opt.warn_relax_limit = enabled;
+    } else {
+        drop fatal(s, NO_LOC, CLI_OPTION, "there is no warning called " + name);
+        pass false;
+    }
+    pass true;
+};
+
+// One matched row. False: stop, the reason was said.
+func:apply_row = bool(Session->:s, OptRow[24]->:rows, int64:at, string:a, string:value) never fails {
+    int64:act = (<-rows)[at].act;
+    if (act == ACT_REFUSE) {
+        drop fatal(s, NO_LOC, CLI_OPTION, `&{(<-rows)[at].name} comes with &{(<-rows)[at].word}, which isn't built yet`);
+        pass false;
+    }
+    if (act == ACT_FORMAT) {
+        if (raw value.eq("elf64")) { s.opt.format = OutFormat.Elf64; pass true; }
+        if (raw value.eq("bin")) {
+            drop fatal(s, NO_LOC, CLI_FORMAT, "bin comes with WP-28, which isn't built yet");
+            pass false;
+        }
+        drop fatal(s, NO_LOC, CLI_FORMAT, value);
+        pass false;
+    }
+    if (act == ACT_OUTPUT) { s.opt.output = value + ""; pass true; }
+    if (act == ACT_INCDIR) { drop list_push(@s.opt.include_dirs, value + ""); pass true; }
+    if (act == ACT_DEFINE) { drop list_push(@s.opt.defines, value + ""); pass true; }
+    if (act == ACT_UNDEFINE) { drop list_push(@s.opt.defines, "-" + value); pass true; }
+    if (act == ACT_PREINCLUDE) { drop list_push(@s.opt.preincludes, value + ""); pass true; }
+    if (act == ACT_WERROR) {
+        if (raw (<-rows)[at].name.eq("-w")) { pass raw apply_warn(s, value); }
+        s.opt.werror = true;
+        pass true;
+    }
+    if (act == ACT_ABI) {
+        if (raw value.eq("off")) { s.opt.abi_check = 0i64; pass true; }
+        if (raw value.eq("warn")) { s.opt.abi_check = 1i64; pass true; }
+        if (raw value.eq("error")) { s.opt.abi_check = 2i64; pass true; }
+        drop fatal(s, NO_LOC, CLI_OPTION, "--abi-check wants off, warn or error");
+        pass false;
+    }
+    if (act == ACT_RELAX) {
+        if (raw starts(a, "--limit-")) { pass raw apply_limit(s, raw part(a, 8i64)); }
+        int64:n = raw read_number(s, value, a);
+        if (s.stopped) { pass false; }
+        s.opt.relax_max_passes = n;
+        pass true;
+    }
+    if (act == ACT_RELDEF) { s.opt.rel_default = true; pass true; }
+    if (act == ACT_NOEH) { s.opt.no_eh_frame = true; pass true; }
+    if (act == ACT_DBGMAC) {
+        if (raw value.eq("call")) { s.opt.debug_macros = 0i64; pass true; }
+        if (raw value.eq("body")) { s.opt.debug_macros = 1i64; pass true; }
+        drop fatal(s, NO_LOC, CLI_OPTION, "--debug-macros wants call or body");
+        pass false;
+    }
+    if (act == ACT_PREFIXMAP) {
+        int64:eq = 0i64;
+        while (eq < value.len && value.ptr[eq] != 61u8) decreases value.len - eq { eq += 1i64; }
+        if (eq >= value.len) {
+            drop fatal(s, NO_LOC, CLI_OPTION, "--debug-prefix-map wants <old>=<new>");
+            pass false;
+        }
+        s.opt.debug_prefix_was = (string_slice(value, 0i64, eq) ?| "") + "";
+        s.opt.debug_prefix_now = raw part(value, eq + 1i64);
+        pass true;
+    }
+    if (act == ACT_ABSINC) { s.opt.allow_absolute_include = true; pass true; }
+    if (act == ACT_JSON) { s.opt.json_diag = true; pass true; }
+    pass true;
+};
+
+// 0 go enabled, 2 a wrong command line (said), 3 print the help and exit 0.
 pub func:parse_cli = int64(Session->:s, cstring[]:argv) never fails {
+    OptRow[24]:rows = raw opt_rows();
     int64:i = 1i64;
     while (i < argv.len) decreases argv.len - i {
         string:a = raw arg_string(argv[i]);
         i += 1i64;
-        if (raw a.eq("--help") || raw a.eq("-h")) { pass 3i64; }
-        else if (raw a.eq("-f")) {
-            if (i >= argv.len) { drop fatal(s, NO_LOC, CLI_OPTION, "\"-f\" needs a format after it"); pass 2i64; }
-            string:f = raw arg_string(argv[i]);
-            i += 1i64;
-            if (raw f.eq("elf64")) { s.opt.format = OutFormat.Elf64; }
-            else if (raw f.eq("bin")) {
-                drop fatal(s, NO_LOC, CLI_FORMAT, "bin comes with the flat-file writer, which isn't built yet");
-                pass 2i64;
-            } else { drop fatal(s, NO_LOC, CLI_FORMAT, f); pass 2i64; }
-        }
-        else if (raw starts(a, "-f")) {
-            string:f = raw part(a, 2i64);
-            if (raw f.eq("elf64")) { s.opt.format = OutFormat.Elf64; }
-            else if (raw f.eq("bin")) {
-                drop fatal(s, NO_LOC, CLI_FORMAT, "bin comes with the flat-file writer, which isn't built yet");
-                pass 2i64;
-            } else { drop fatal(s, NO_LOC, CLI_FORMAT, f); pass 2i64; }
-        }
-        else if (raw a.eq("-o")) {
-            if (i >= argv.len) { drop fatal(s, NO_LOC, CLI_OPTION, "\"-o\" needs a file after it"); pass 2i64; }
-            s.opt.output = raw arg_string(argv[i]);
-            i += 1i64;
-        }
-        else if (raw a.eq("-I")) {
-            if (i >= argv.len) { drop fatal(s, NO_LOC, CLI_OPTION, "\"-I\" needs a folder after it"); pass 2i64; }
-            drop list_push(@s.opt.include_dirs, raw arg_string(argv[i]));
-            i += 1i64;
-        }
-        else if (raw starts(a, "-I") && a.len > 2i64) { drop list_push(@s.opt.include_dirs, raw part(a, 2i64)); }
-        else if (raw a.eq("-D")) {
-            if (i >= argv.len) { drop fatal(s, NO_LOC, CLI_OPTION, "\"-D\" needs a name after it"); pass 2i64; }
-            drop list_push(@s.opt.defines, raw arg_string(argv[i]));
-            i += 1i64;
-        }
-        else if (raw starts(a, "-D") && a.len > 2i64) { drop list_push(@s.opt.defines, raw part(a, 2i64)); }
-        else if (raw a.eq("-U")) {
-            if (i >= argv.len) { drop fatal(s, NO_LOC, CLI_OPTION, "\"-U\" needs a name after it"); pass 2i64; }
-            drop list_push(@s.opt.defines, "-" + raw arg_string(argv[i]));
-            i += 1i64;
-        }
-        else if (raw starts(a, "-U") && a.len > 2i64) { drop list_push(@s.opt.defines, "-" + raw part(a, 2i64)); }
-        else if (raw a.eq("-p")) {
-            if (i >= argv.len) { drop fatal(s, NO_LOC, CLI_OPTION, "\"-p\" needs a file after it"); pass 2i64; }
-            drop list_push(@s.opt.preincludes, raw arg_string(argv[i]));
-            i += 1i64;
-        }
-        else if (raw a.eq("-g")) {
-            drop fatal(s, NO_LOC, CLI_OPTION, "-g comes with the DWARF writer, which isn't built yet");
-            pass 2i64;
-        }
-        else if (raw a.eq("-Werror") || raw a.eq("-w+error")) { s.opt.werror = true; }
-        else if (raw a.eq("-w+orphan-local")) { s.opt.warn_orphan_local = true; }
-        else if (raw a.eq("-w+relax-limit")) { s.opt.warn_relax_limit = true; }
-        else if (raw a.eq("-w+all")) { s.opt.warn_orphan_local = true; s.opt.warn_relax_limit = true; }
-        else if (raw a.eq("--rel-default")) { s.opt.rel_default = true; }
-        else if (raw a.eq("--allow-absolute-include")) { s.opt.allow_absolute_include = true; }
-        else if (raw starts(a, "-")) {
-            drop fatal(s, NO_LOC, CLI_OPTION, a);
-            pass 2i64;
-        }
-        else if (s.opt.input.len == 0i64) { s.opt.input = a + ""; }
-        else {
+        if (!(raw starts(a, "-")) || raw a.eq("-")) {
+            if (s.opt.input.len == 0i64) { s.opt.input = a + ""; continue; }
             drop fatal(s, NO_LOC, CLI_USAGE, "one input file is assembled at a time");
             pass 2i64;
         }
+        // The row this argument uses, and the value it carries with it.
+        int64:found = 0i64 - 1i64;
+        string:value = "";
+        bool:has_value = false;
+        for (int64:k in 0i64...24i64) {
+            if (raw a.eq(rows[k].name)) { found = k; break; }
+            if (rows[k].takes != 0i64 && raw starts(a, rows[k].name) && a.len > rows[k].name.len) {
+                string:rest = raw part(a, rows[k].name.len);
+                if (rows[k].takes == 2i64 && rest.len > 0i64 && rest.ptr[0i64] == 61u8) {
+                    value = raw part(rest, 1i64);
+                    has_value = true;
+                    found = k;
+                    break;
+                }
+                if (rows[k].takes == 1i64) {
+                    value = rest + "";
+                    has_value = true;
+                    found = k;
+                    break;
+                }
+            }
+        }
+        if (found < 0i64) {
+            drop fatal(s, NO_LOC, CLI_OPTION, a);
+            pass 2i64;
+        }
+        if (rows[found].act == ACT_HELP) { pass 3i64; }
+        if (rows[found].takes != 0i64 && !has_value) {
+            if (i >= argv.len) {
+                drop fatal(s, NO_LOC, CLI_OPTION, `&{rows[found].name} needs something after it`);
+                pass 2i64;
+            }
+            value = raw arg_string(argv[i]);
+            i += 1i64;
+        }
+        if (!(raw apply_row(s, @rows, found, a, value))) { pass 2i64; }
     }
     pass 0i64;
 };

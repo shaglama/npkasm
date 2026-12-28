@@ -1,0 +1,96 @@
+// Finding %include and incbin files (WP-07, doc 01 section 5): the
+// directory of the file that holds the directive first, then each -I
+// directory in order. Every lookup goes through nfs.open_beneath on that
+// directory, so a name that leaves it — a .. too many, a symlink out —
+// is refused by the kernel at the moment of opening. Containment is
+// answered by opening, never by a string check.
+
+mod:include_search;
+
+use "../../.nitpick/lib/nfs.npk".*;
+use "../../.nitpick/lib/nsys.npk".*;
+use "../contracts/handles.npk".*;
+use "../contracts/session.npk".*;
+use "./intern.npk".*;
+
+// Everything a descriptor holds, as one owned string.
+func:read_all = bool(fd:f, string->:content) never fails {
+    int64:cap = 65536i64;
+    int64:len = 0i64;
+    wild int8->:buf = alloc(cap);
+    bool:ok = true;
+    while (true) unbounded {   // the file ends when its read comes back 0
+        if (len == cap) {
+            cap = cap * 2i64;
+            buf = ralloc(buf, cap);
+        }
+        Result<int64>:r = read(f, @buf[len], cap - len);
+        if (r.is_error) {
+            // End-of-input is the floor's IoEof, never a zero count.
+            if (r.err == IoEof) { break; }
+            if (r.err == Interrupted) { continue; }
+            ok = false;
+            break;
+        }
+        if (r.value == 0i64) { break; }
+        len += r.value;
+    }
+    if (ok) {
+        <-content = string_concat(string_from_bytes(buf, len), "");
+    }
+    dalloc(buf =>! wild int8->);
+    pass ok;
+};
+
+// A directory spelling made absolute, as path_parse wants it: relative
+// to the working directory, and without a trailing slash but the root's.
+func:abs_dir = string(string:dir) never fails {
+    string:d = dir + "";
+    while (d.len > 1i64 && d.ptr[d.len - 1i64] == 47u8) decreases d.len {
+        d = (string_slice(d, 0i64, d.len - 1i64) ?| "") + "";
+    }
+    if (d.len > 0i64 && d.ptr[0i64] == 47u8) { pass d; }
+    Result<string>:r = sys_cwd();
+    if (r.is_error) { pass d; }
+    if (d.len == 0i64) { pass move(r.value); }
+    pass move(r.value) + "/" + d;
+};
+
+// One directory tried: open it, open the name beneath it, read it whole.
+// False just means "not here" — the search goes on.
+func:try_dir = bool(string:dir, string:wanted, string->:content, string->:opened) never fails {
+    Result<Path>:pr = path_parse(raw abs_dir(dir));
+    if (pr.is_error) { pass false; }
+    Result<fd>:dr = dir_open(pr.value);
+    if (dr.is_error) { pass false; }
+    fd:dirfd = dr.value;
+    Result<fd>:fr = open_beneath(dirfd, wanted, O_RDONLY);
+    if (fr.is_error) {
+        discard(close(dirfd) ?| NIL);
+        pass false;
+    }
+    bool:ok = raw read_all(fr.value, content);
+    discard(close(fr.value) ?| NIL);
+    discard(close(dirfd) ?| NIL);
+    if (!ok) { pass false; }
+    <-opened = is (dir.len > 0i64) : dir + wanted : wanted + "";
+    pass true;
+};
+
+// The bytes of `wanted`, looked for under `folder` (an interned directory
+// spelling, "" for the working directory) and then under each -I. An
+// absolute name is looked for beneath the root, which contains
+// everything; the caller refuses those first unless they were allowed.
+pub func:find_and_read = bool(Session->:s, StrId:folder, string:wanted,
+                               string->:content, string->:opened) never fails {
+    if (wanted.len > 0i64 && wanted.ptr[0i64] == 47u8) {
+        pass raw try_dir("/", (string_slice(wanted, 1i64, wanted.len) ?| "") + "", content, opened);
+    }
+    string:home = is (folder.i != 0i64) : raw name_of(s, folder) : "";
+    if (raw try_dir(home, wanted, content, opened)) { pass true; }
+    for (int64:i in 0i64...s.opt.include_dirs.count) {
+        string:dir = s.opt.include_dirs[i] + "/";
+        if (raw try_dir(dir, wanted, content, opened)) { pass true; }
+    }
+    pass false;
+};

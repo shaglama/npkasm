@@ -1,0 +1,144 @@
+// The --json-diag report (WP-05): every diagnostic the session recorded,
+// as one JSON object conforming to DiagnosticReportV1 in
+// roadmap/plan/npkasm-contracts.schema.json. It goes where diagnostics
+// go, to the error stream, once, at the end — the report carries the
+// exit code, so there is nothing honest to print before it is known.
+
+mod:diag_json;
+
+use "../../.nitpick/lib/nio.npk".*;
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../source/intern.npk".*;
+use "../source/pool.npk".*;
+
+func:app = NIL(List<uint8>->:buf, string:s) never fails {
+    for (int64:i in 0i64...s.len) { drop list_push(buf, s.ptr[i]); }
+    pass NIL;
+};
+
+func:app_json_string = NIL(List<uint8>->:buf, string:s) never fails {
+    drop list_push(buf, 34u8);
+    for (int64:i in 0i64...s.len) {
+        uint8:b = s.ptr[i];
+        if (b == 34u8 || b == 92u8) {
+            drop list_push(buf, 92u8);
+            drop list_push(buf, b);
+        } else if (b == 10u8) { drop app(buf, "\\n"); }
+        else if (b == 13u8) { drop app(buf, "\\r"); }
+        else if (b == 9u8) { drop app(buf, "\\t"); }
+        else if (b < 32u8) {
+            drop app(buf, "\\u00");
+            string:hex = "0123456789abcdef";
+            drop list_push(buf, hex.ptr[(b >> 4u8) =>! int64]);
+            drop list_push(buf, hex.ptr[(b & 15u8) =>! int64]);
+        } else {
+            drop list_push(buf, b);
+        }
+    }
+    drop list_push(buf, 34u8);
+    pass NIL;
+};
+
+// The place a token was written, unwinding origins token by token: the
+// body place for a token that came out of macros.
+func:written_place = Place(Session->:s, Loc:loc) never fails {
+    Loc:l = loc;
+    int64:guard = 0i64;
+    while (raw is_expansion(l) && guard < 64i64) decreases 64i64 - guard {
+        guard += 1i64;
+        ExpId:e = raw loc_exp(l);
+        int64:at = s.exps[e.i].first + (raw loc_exp_token(l));
+        if (at < 0i64 || at >= s.exp_origins.count) { break; }
+        l = s.exp_origins[at];
+    }
+    pass raw place_of(s, l);
+};
+
+func:app_place = NIL(Session->:s, List<uint8>->:buf, Place:p) never fails {
+    drop app(buf, "{\"file\": ");
+    drop app_json_string(buf, raw name_of(s, p.name));
+    drop app(buf, `, "line": &{p.line}, "column": &{p.column}}`);
+    pass NIL;
+};
+
+// True when the place names a real file position.
+func:has_place = bool(Loc:loc, Place:p) never fails {
+    pass loc.v != 0i64 && p.file.i != 0i64;
+};
+
+pub func:write_report = NIL(Session->:s, int64:exit_code) never fails {
+    List<uint8>:buf = raw list_init::<uint8>(4096i64);
+    drop app(@buf, "{\"assemblerVersion\": ");
+    drop app_json_string(@buf, VERSION);
+    if (s.opt.input.len > 0i64) {
+        drop app(@buf, ", \"inputFile\": ");
+        drop app_json_string(@buf, s.opt.input + "");
+    }
+    drop app(@buf, `, "exitCode": &{exit_code}, "diagnostics": [`);
+    for (int64:i in 0i64...s.diag_records.count) {
+        DiagRecord:r = s.diag_records[i];
+        if (i > 0i64) { drop app(@buf, ", "); }
+        drop app(@buf, "{\"code\": ");
+        drop app_json_string(@buf, raw code_name(r.code));
+        drop app(@buf, ", \"severity\": ");
+        drop app_json_string(@buf, raw severity_name(r.severity));
+        drop app(@buf, ", \"message\": ");
+        drop app_json_string(@buf, raw text_of(s, r.msg_off, r.msg_len));
+        Place:p = raw place_of(s, r.loc);
+        if (raw has_place(r.loc, p)) {
+            drop app(@buf, ", \"place\": ");
+            drop app_place(s, @buf, p);
+        }
+        // Its notes.
+        bool:notes_open = false;
+        for (int64:k in 0i64...s.diag_notes.count) {
+            DiagNote:n = s.diag_notes[k];
+            if (n.parent != i) { continue; }
+            if (!notes_open) { drop app(@buf, ", \"notes\": ["); notes_open = true; }
+            else { drop app(@buf, ", "); }
+            drop app(@buf, "{\"message\": ");
+            drop app_json_string(@buf, raw text_of(s, n.msg_off, n.msg_len));
+            Place:np = raw place_of(s, n.loc);
+            if (raw has_place(n.loc, np)) {
+                drop app(@buf, ", \"place\": ");
+                drop app_place(s, @buf, np);
+            }
+            drop app(@buf, "}");
+        }
+        if (notes_open) { drop app(@buf, "]"); }
+        // The macro trace, innermost call outward.
+        if (raw is_expansion(r.loc)) {
+            drop app(@buf, ", \"macroTrace\": [");
+            Loc:l = r.loc;
+            bool:first = true;
+            int64:guard = 0i64;
+            while (raw is_expansion(l) && guard < 64i64) decreases 64i64 - guard {
+                guard += 1i64;
+                ExpId:e = raw loc_exp(l);
+                MacroId:m = s.exps[e.i].which;
+                if (!first) { drop app(@buf, ", "); }
+                first = false;
+                drop app(@buf, "{\"macroName\": ");
+                drop app_json_string(@buf, raw name_of(s, s.macros[m.i].name));
+                drop app(@buf, ", \"call\": ");
+                drop app_place(s, @buf, raw written_place(s, s.exps[e.i].loc));
+                drop app(@buf, ", \"body\": ");
+                drop app_place(s, @buf, raw written_place(s, l));
+                drop app(@buf, "}");
+                l = s.exps[e.i].loc;
+            }
+            drop app(@buf, "]");
+        }
+        drop app(@buf, "}");
+    }
+    drop app(@buf, "]}\n");
+    // Out through the pool, which is scratch that only grows.
+    int64:at = s.text.count;
+    for (int64:i in 0i64...buf.count) { drop list_push(@s.text, buf[i]); }
+    Result<NIL>:w = nio_put(@s.err, raw text_of(s, at, buf.count));
+    if (w.is_error) { s.broken_output = true; }
+    pass NIL;
+};

@@ -43,7 +43,7 @@ func:lower = uint8(uint8:b) pure never fails {
 // way its prefix or suffix says (doc 01 section 2). `at` and `stop` are
 // pool offsets. The value comes back in `value`; false means an error has
 // been said.
-func:read_number = bool(Session->:s, Loc:loc, int64:at, int64:stop, uint64->:value) never fails {
+pub func:read_number = bool(Session->:s, Loc:loc, int64:at, int64:stop, uint64->:value) never fails {
     int64:base = 10i64;
     int64:i = at;
     int64:last = stop;
@@ -175,6 +175,36 @@ func:scan_name = int64(Session->:s, int64:base_at, int64:pos, int64:stop) never 
     pass i;
 };
 
+// How far a decimal float spelling runs from `pos`: digits, then a
+// point and more digits, or an exponent — at least one of the two, and
+// nothing letter-like hard behind it (1e5h is an integer in hex dress).
+// 0 when it isn't one. Hexadecimal floats (0x1.8p3) are WP-18's, with
+// the conversion that gives them their bits.
+func:scan_float = int64(Session->:s, int64:base_at, int64:pos, int64:stop) never fails {
+    int64:i = pos;
+    while (i < stop && ((s.text[base_at + i] >= 48u8 && s.text[base_at + i] <= 57u8) || s.text[base_at + i] == 95u8)) decreases stop - i { i += 1i64; }
+    bool:floaty = false;
+    if (i < stop && s.text[base_at + i] == 46u8) {
+        // A point is a float's only with a digit after it: 1. is 1 then
+        // a local label's start otherwise.
+        if (i + 1i64 < stop && s.text[base_at + i + 1i64] >= 48u8 && s.text[base_at + i + 1i64] <= 57u8) {
+            floaty = true;
+            i += 1i64;
+            while (i < stop && ((s.text[base_at + i] >= 48u8 && s.text[base_at + i] <= 57u8) || s.text[base_at + i] == 95u8)) decreases stop - i { i += 1i64; }
+        }
+    }
+    if (i < stop && (s.text[base_at + i] == 101u8 || s.text[base_at + i] == 69u8)) {
+        int64:j = i + 1i64;
+        if (j < stop && (s.text[base_at + j] == 43u8 || s.text[base_at + j] == 45u8)) { j += 1i64; }
+        int64:digits = j;
+        while (j < stop && s.text[base_at + j] >= 48u8 && s.text[base_at + j] <= 57u8) decreases stop - j { j += 1i64; }
+        if (j > digits) { floaty = true; i = j; }
+    }
+    if (!floaty) { pass 0i64; }
+    if (i < stop && raw is_ident_char(s.text[base_at + i])) { pass 0i64; }
+    pass i;
+};
+
 // Lexes the bytes of file `f` from `start` to `stop` (offsets in its joined
 // text, `stop` at its newline), appending the tokens and a Newline to `out`.
 pub func:lex_line = NIL(Session->:s, FileId:f, int64:start, int64:stop, List<Tok>->:out) never fails {
@@ -212,17 +242,27 @@ pub func:lex_line = NIL(Session->:s, FileId:f, int64:start, int64:stop, List<Tok
             }
             next = last;
         } else if (c >= 48u8 && c <= 57u8) {
-            int64:last = pos + 1i64;
-            while (last < stop && ((s.text[base_at + last] >= 48u8 && s.text[base_at + last] <= 57u8) ||
-                   (s.text[base_at + last] >= 65u8 && s.text[base_at + last] <= 90u8) ||
-                   (s.text[base_at + last] >= 97u8 && s.text[base_at + last] <= 122u8) ||
-                   s.text[base_at + last] == 95u8)) decreases stop - last { last += 1i64; }
-            t.kind = TokKind.Number;
-            t.text_len = last - pos;
-            uint64:v = 0u64;
-            discard(raw read_number(s, loc, base_at + pos, base_at + last, @v));
-            t.num = v;
-            next = last;
+            // A float first: decimal digits, a point or an exponent. The
+            // integer run below would read 1e5 as letters; a float is the
+            // only token that holds a point.
+            int64:fend = raw scan_float(s, base_at, pos, stop);
+            if (fend > pos) {
+                t.kind = TokKind.FloatLit;
+                t.text_len = fend - pos;
+                next = fend;
+            } else {
+                int64:last = pos + 1i64;
+                while (last < stop && ((s.text[base_at + last] >= 48u8 && s.text[base_at + last] <= 57u8) ||
+                       (s.text[base_at + last] >= 65u8 && s.text[base_at + last] <= 90u8) ||
+                       (s.text[base_at + last] >= 97u8 && s.text[base_at + last] <= 122u8) ||
+                       s.text[base_at + last] == 95u8)) decreases stop - last { last += 1i64; }
+                t.kind = TokKind.Number;
+                t.text_len = last - pos;
+                uint64:v = 0u64;
+                discard(raw read_number(s, loc, base_at + pos, base_at + last, @v));
+                t.num = v;
+                next = last;
+            }
         } else if (c == 39u8 || c == 34u8 || c == 96u8) {
             t.kind = TokKind.Str;
             if (c == 96u8) {
@@ -301,20 +341,24 @@ pub func:lex_line = NIL(Session->:s, FileId:f, int64:start, int64:stop, List<Tok
                 bool:neg_a = false;
                 if (i < stop && s.text[base_at + i] == 45u8) { neg_a = true; i += 1i64; }
                 int64:a = 0i64;
+                int64:a_from = i;
                 while (i < stop && s.text[base_at + i] >= 48u8 && s.text[base_at + i] <= 57u8) decreases stop - i {
                     a = a * 10i64 + ((s.text[base_at + i] - 48u8) => int64);
                     i += 1i64;
                 }
+                if (i == a_from) { drop err(s, loc, LEX_CHARACTER, "%{ wants an argument number"); }
                 if (neg_a) { a = 0i64 - a; }
                 if (i < stop && s.text[base_at + i] == 58u8) {
                     i += 1i64;
                     bool:neg_b = false;
                     if (i < stop && s.text[base_at + i] == 45u8) { neg_b = true; i += 1i64; }
                     int64:b = 0i64;
+                    int64:b_from = i;
                     while (i < stop && s.text[base_at + i] >= 48u8 && s.text[base_at + i] <= 57u8) decreases stop - i {
                         b = b * 10i64 + ((s.text[base_at + i] - 48u8) => int64);
                         i += 1i64;
                     }
+                    if (i == b_from) { drop err(s, loc, LEX_CHARACTER, "%{ wants a number after its :"); }
                     if (neg_b) { b = 0i64 - b; }
                     t.kind = TokKind.ParamRange;
                     t.num = ((a + 64i64) * 256i64 + (b + 64i64)) =>! uint64;
