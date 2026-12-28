@@ -78,12 +78,14 @@ func:main = int32(cstring[]:argv) {
         NioW:out = raw nio_stdout();
         nio_line(@out, raw help_text()) ?! CannotWrite;
         nio_end(@out) ?! CannotWrite;
+        nio_end(@s.out) ?! CannotWrite;
         nio_end(@s.err) ?! CannotWrite;
         exit EXIT_OK;
     }
     if (cli != 0i64 || s.opt.input.len == 0i64) {
         if (cli == 0i64) { drop fatal(@s, NO_LOC, CLI_USAGE, "no input file"); }
         if (s.opt.json_diag) { drop write_report(@s, 2i64); }
+        nio_end(@s.out) ?! CannotWrite;
         nio_end(@s.err) ?! CannotWrite;
         exit EXIT_USAGE;
     }
@@ -95,11 +97,11 @@ func:main = int32(cstring[]:argv) {
     bool:ok = false;
     for (int64:i in 0i64...s.opt.preincludes.count) {
         string:content = raw read_input(@s, s.opt.preincludes[i] + "", @ok);
-        if (!ok) { if (s.opt.json_diag) { drop write_report(@s, 2i64); } nio_end(@s.err) ?! CannotWrite; exit EXIT_USAGE; }
+        if (!ok) { if (s.opt.json_diag) { drop write_report(@s, 2i64); } nio_end(@s.out) ?! CannotWrite; nio_end(@s.err) ?! CannotWrite; exit EXIT_USAGE; }
         drop list_push(@order, raw add_file(@s, s.opt.preincludes[i] + "", s.opt.preincludes[i] + "", content, NO_LOC));
     }
     string:main_content = raw read_input(@s, s.opt.input + "", @ok);
-    if (!ok) { if (s.opt.json_diag) { drop write_report(@s, 2i64); } nio_end(@s.err) ?! CannotWrite; exit EXIT_USAGE; }
+    if (!ok) { if (s.opt.json_diag) { drop write_report(@s, 2i64); } nio_end(@s.out) ?! CannotWrite; nio_end(@s.err) ?! CannotWrite; exit EXIT_USAGE; }
     FileId:main_file = raw add_file(@s, s.opt.input + "", s.opt.input + "", main_content, NO_LOC);
     drop list_push(@order, main_file);
     // Assemble.
@@ -107,6 +109,12 @@ func:main = int32(cstring[]:argv) {
     drop start_assembly(@s);
     drop assemble(@s, @order);
     int32:answer = EXIT_OK;
+    if (s.opt.expand_only) {
+        if (s.opt.json_diag) { drop write_report(@s, is (s.errors == 0i64) : 0i64 : 1i64); }
+        nio_end(@s.out) ?! CannotWrite;
+        nio_end(@s.err) ?! CannotWrite;
+        exit is (s.errors == 0i64) : EXIT_OK : EXIT_SOURCE;
+    }
     // Layout runs even over a file with errors, so what only it can see
     // (an undefined symbol, a forward reference) is still said. Writing
     // the bytes doesn't.
@@ -122,6 +130,7 @@ func:main = int32(cstring[]:argv) {
         answer = is (s.defect) : EXIT_DEFECT : EXIT_SOURCE;
     }
     if (s.opt.json_diag) { drop write_report(@s, answer => int64); }
+    nio_end(@s.out) ?! CannotWrite;
     nio_end(@s.err) ?! CannotWrite;
     exit answer;
 };

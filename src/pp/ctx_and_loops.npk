@@ -291,10 +291,11 @@ func:starts_word = bool(string:word, string:with_what) never fails {
     pass true;
 };
 
-// Reads a %rep body out of the input: its lines go into the expansion
-// token store as one pseudo-expansion, so the turns read from there.
-// Comes back with (first, count); `ended` says its %endrep was found.
-func:collect_rep_body = NIL(Session->:s, PpState->:pp, Loc:loc, int64->:first, int64->:count, bool->:ended) never fails {
+// Reads a block body out of the input: its lines go into the expansion
+// token store as one pseudo-expansion, so its turns read from there.
+// Comes back with (first, count); `ended` says the closer was found.
+pub func:collect_block = NIL(Session->:s, PpState->:pp, Loc:loc, string:opener, string:closer,
+                             int64->:first, int64->:count, bool->:ended) never fails {
     ExpId:exp = ExpId{ i: s.exps.count };
     int64:start = s.exp_tokens.count;
     drop list_push(@s.exps, Expansion{ which: NO_MACRO, loc: loc, first: start, count: 0i64 });
@@ -305,8 +306,8 @@ func:collect_rep_body = NIL(Session->:s, PpState->:pp, Loc:loc, int64->:first, i
     while (raw next_line(s, pp, @body_line)) unbounded {
         if (body_line.count > 0i64 && body_line[0i64].kind == TokKind.PpName) {
             Tok:t = body_line[0i64];
-            if (raw text_reads_ci(s, t.text_off, t.text_len, "rep")) { nest += 1i64; }
-            if (raw text_reads_ci(s, t.text_off, t.text_len, "endrep")) {
+            if (raw text_reads_ci(s, t.text_off, t.text_len, opener)) { nest += 1i64; }
+            if (raw text_reads_ci(s, t.text_off, t.text_len, closer)) {
                 if (nest == 0i64) { <-ended = true; break; }
                 nest -= 1i64;
             }
@@ -344,7 +345,7 @@ func:do_rep = NIL(Session->:s, PpState->:pp) never fails {
     int64:first = 0i64;
     int64:count = 0i64;
     bool:ended = false;
-    drop collect_rep_body(s, pp, t0.loc, @first, @count, @ended);
+    drop collect_block(s, pp, t0.loc, "rep", "endrep", @first, @count, @ended);
     if (!ended) {
         drop err(s, t0.loc, MAC_UNTERMINATED, "%rep has no %endrep");
         pass NIL;

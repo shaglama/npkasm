@@ -88,6 +88,7 @@ func:main = int32(cstring[]:argv) {
         pos = last + 1i64;
     }
     nio_end(@out) ?! E9;
+    nio_end(@s.out) ?! E9;
     nio_end(@s.err) ?! E9;
     exit is (s.errors > 0i64) : 1i32 : 0i32;
 };

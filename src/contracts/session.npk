@@ -192,6 +192,7 @@ pub struct:DiagNote = {
 pub struct:Session = {
     Options:opt;
     NioW:err;
+    NioW:out;
     int64:errors;
     int64:warnings;
     bool:stopped;               // too many errors, or one nothing can follow
@@ -218,6 +219,9 @@ pub struct:Session = {
     List<CtxFrame>:ctx_stack;
     int64:ctx_counter;
     List<CondFrame>:conds;
+    List<int64>:scope_marks;   // where each open %scope's shadows begin
+    List<StrId>:scope_names;   // the names %let has bound, stacked
+    List<MacroId>:scope_saved; // what each was bound to before
     int64:macro_depth;
     int64:include_depth;
     int64:tokens_made;
@@ -253,7 +257,7 @@ pub struct:Session = {
 // 0 is "none" and never a row anyone reads by mistake.
 pub func:new_session = Session(move Options:opt) never fails {
     Session:s = Session{
-        opt: move(opt), err: raw nio_stderr(),
+        opt: move(opt), err: raw nio_stderr(), out: raw nio_stdout(),
         errors: 0i64, warnings: 0i64, stopped: false, broken_output: false,
         defect: false, silent: false,
         text: raw list_init::<uint8>(8192i64),
@@ -271,6 +275,9 @@ pub func:new_session = Session(move Options:opt) never fails {
         ctx_stack: raw list_init::<CtxFrame>(8i64),
         ctx_counter: 0i64,
         conds: raw list_init::<CondFrame>(8i64),
+        scope_marks: raw list_init::<int64>(4i64),
+        scope_names: raw list_init::<StrId>(8i64),
+        scope_saved: raw list_init::<MacroId>(8i64),
         macro_depth: 0i64, include_depth: 0i64, tokens_made: 0i64,
         source_bytes: 0i64, macro_serial: 0i64,
         sections: raw list_init::<Section>(8i64),

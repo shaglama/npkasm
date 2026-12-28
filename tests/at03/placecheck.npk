@@ -42,6 +42,7 @@ func:main = int32(cstring[]:argv) {
         Place:p = raw place_of(@s, raw loc_in_file(f, v));
         nio_line(@out, `&{p.line} &{p.column}`) ?! E9;
     }
+    nio_end(@s.out) ?! E9;
     nio_end(@out) ?! E9;
     nio_end(@s.err) ?! E9;
     exit 0i32;

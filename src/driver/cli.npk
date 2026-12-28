@@ -30,6 +30,8 @@ fixed int64:ACT_ABSINC = 14i64;
 fixed int64:ACT_JSON = 15i64;
 fixed int64:ACT_HELP = 16i64;
 fixed int64:ACT_REFUSE = 17i64;    // staged later; `word` names the WP
+fixed int64:ACT_EXPAND = 18i64;
+fixed int64:ACT_TRACE = 19i64;
 
 // How a row takes its value: 0 none, 1 attached or separate, 2 by = or separate.
 struct:OptRow = {
@@ -52,9 +54,9 @@ func:opt_rows = OptRow[24]() never fails {
         OptRow{ name: "-p", act: ACT_PREINCLUDE, takes: 1i64, word: "<file>", help: "assemble <file> before the input" },
         OptRow{ name: "-Werror", act: ACT_WERROR, takes: 0i64, word: "", help: "warnings are errors (-w+error says the same)" },
         OptRow{ name: "-w", act: ACT_WERROR, takes: 1i64, word: "+<name>", help: "-w+all, -w+error, -w+orphan-local, -w+relax-limit" },
-        OptRow{ name: "-E", act: ACT_REFUSE, takes: 0i64, word: "WP-14", help: "preprocess only (--expand says the same)" },
-        OptRow{ name: "--expand", act: ACT_REFUSE, takes: 0i64, word: "WP-14", help: "preprocess only (-E says the same)" },
-        OptRow{ name: "--trace-macro", act: ACT_REFUSE, takes: 2i64, word: "WP-14", help: "trace one macro's expansions step by step" },
+        OptRow{ name: "-E", act: ACT_EXPAND, takes: 0i64, word: "", help: "preprocess only (--expand says the same)" },
+        OptRow{ name: "--expand", act: ACT_EXPAND, takes: 0i64, word: "", help: "preprocess only (-E says the same)" },
+        OptRow{ name: "--trace-macro", act: ACT_TRACE, takes: 2i64, word: "<name>", help: "trace one macro's expansions step by step" },
         OptRow{ name: "--abi-check", act: ACT_ABI, takes: 2i64, word: "<off|warn|error>", help: "%proc stack and register checks (default warn)" },
         OptRow{ name: "--relax-max-passes", act: ACT_RELAX, takes: 2i64, word: "<N>", help: "layout passes before long forms are taken (default 64)" },
         OptRow{ name: "--rel-default", act: ACT_RELDEF, takes: 0i64, word: "", help: "start in default rel" },
@@ -201,6 +203,8 @@ func:apply_row = bool(Session->:s, OptRow[24]->:rows, int64:at, string:a, string
         drop fatal(s, NO_LOC, CLI_FORMAT, value);
         pass false;
     }
+    if (act == ACT_EXPAND) { s.opt.expand_only = true; pass true; }
+    if (act == ACT_TRACE) { s.opt.trace_macro = value + ""; pass true; }
     if (act == ACT_OUTPUT) { s.opt.output = value + ""; pass true; }
     if (act == ACT_INCDIR) { drop list_push(@s.opt.include_dirs, value + ""); pass true; }
     if (act == ACT_DEFINE) { drop list_push(@s.opt.defines, value + ""); pass true; }
