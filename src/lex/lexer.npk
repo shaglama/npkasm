@@ -178,9 +178,35 @@ func:scan_name = int64(Session->:s, int64:base_at, int64:pos, int64:stop) never 
 // How far a decimal float spelling runs from `pos`: digits, then a
 // point and more digits, or an exponent — at least one of the two, and
 // nothing letter-like hard behind it (1e5h is an integer in hex dress).
-// 0 when it isn't one. Hexadecimal floats (0x1.8p3) are WP-18's, with
-// the conversion that gives them their bits.
+// 0 when it isn't one. Hexadecimal floats (0x1.8p3) are recognized too;
+// turning either into bits is src/parse/directives.npk's (WP-18).
+func:is_hex_digit = bool(uint8:b) never fails {
+    pass (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8) || (b >= 65u8 && b <= 70u8);
+};
+
 func:scan_float = int64(Session->:s, int64:base_at, int64:pos, int64:stop) never fails {
+    // A hexadecimal float is 0x<hex>[.<hex>][p<digits>] (WP-18).
+    if (pos + 1i64 < stop && s.text[base_at + pos] == 48u8 &&
+        (s.text[base_at + pos + 1i64] == 120u8 || s.text[base_at + pos + 1i64] == 88u8)) {
+        int64:h = pos + 2i64;
+        while (h < stop && raw is_hex_digit(s.text[base_at + h])) decreases stop - h { h += 1i64; }
+        bool:pt = false;
+        if (h < stop && s.text[base_at + h] == 46u8) {
+            pt = true;
+            h += 1i64;
+            while (h < stop && raw is_hex_digit(s.text[base_at + h])) decreases stop - h { h += 1i64; }
+        }
+        if (!pt && h < stop && (s.text[base_at + h] != 112u8 && s.text[base_at + h] != 80u8)) { pass 0i64; }
+        if (h < stop && (s.text[base_at + h] == 112u8 || s.text[base_at + h] == 80u8)) {
+            h += 1i64;
+            if (h < stop && (s.text[base_at + h] == 43u8 || s.text[base_at + h] == 45u8)) { h += 1i64; }
+            int64:ds = h;
+            while (h < stop && s.text[base_at + h] >= 48u8 && s.text[base_at + h] <= 57u8) decreases stop - h { h += 1i64; }
+            if (h == ds) { pass 0i64; }
+        } else if (!pt) { pass 0i64; }
+        if (h < stop && raw is_ident_char(s.text[base_at + h])) { pass 0i64; }
+        pass h;
+    }
     int64:i = pos;
     while (i < stop && ((s.text[base_at + i] >= 48u8 && s.text[base_at + i] <= 57u8) || s.text[base_at + i] == 95u8)) decreases stop - i { i += 1i64; }
     bool:floaty = false;

@@ -23,6 +23,7 @@ use "../source/pool.npk".*;
 use "../source/include_search.npk".*;
 use "../source/diag.npk".*;
 use "../pp/expr_eval.npk".*;
+use "../parse/directives.npk".*;
 use "../encode/x86_64.npk".*;
 use "../emit/reloc_x64.npk".*;
 
@@ -234,8 +235,13 @@ func:write_stmt = NIL(Session->:s, List<InsnDesc>->:rows, Stmt:st) never fails {
                             drop write_byte(s, st, is (k < it.str_len) : s.text[it.str_off + k] : 0u8);
                         }
                     } else if (it.kind == DataKind.FloatItem) {
-                        drop err(s, it.loc, SYN_TOKEN, "writing floats comes with WP-18, which isn't built yet");
-                        drop write_zeros(s, st, st.elem_size);
+                        if (!(raw float_to_bytes(s, it.str_off, it.str_len, st.elem_size, it.loc,
+                                                 @s.sections[st.sec.i].bytes))) {
+                            drop write_zeros(s, st, st.elem_size);
+                        }
+                        if (s.sections[st.sec.i].bytes.count > s.opt.limit_output_bytes) {
+                            drop fatal(s, it.loc, LIM_OUTPUT, "");
+                        }
                     } else {
                         uint64:here = (s.sections[st.sec.i].bytes.count) =>! uint64;
                         Value:v = raw eval_expr(s, it.expr, st.sec, here);

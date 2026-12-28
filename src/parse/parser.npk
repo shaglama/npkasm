@@ -559,6 +559,12 @@ func:data_width = int64(Session->:s, Tok:t, bool:reserve) never fails {
     }
 };
 
+// A sign directly in front of a float belongs to the float.
+func:after_sign_is_float = bool(List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    pass pos + 1i64 < stop && (<-toks)[pos + 1i64].kind == TokKind.FloatLit &&
+         !((<-toks)[pos + 1i64].space_before) == !((<-toks)[pos + 1i64].space_before);
+};
+
 // The items of one db..dy line, after its word.
 func:parse_data_items = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, StmtId:stmt, int64:elem) never fails {
     int64:first = s.data_items.count;
@@ -570,6 +576,15 @@ func:parse_data_items = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:st
             drop list_push(@s.data_items, DataItem{
                 kind: DataKind.StrItem, expr: NO_EXPR, str_off: t.text_off, str_len: t.text_len, loc: t.loc });
             <-pos += 1i64;
+        } else if ((t.kind == TokKind.Minus || t.kind == TokKind.Plus) && raw after_sign_is_float(toks, <-pos, stop)) {
+            Tok:fl = (<-toks)[(<-pos) + 1i64];
+            drop list_push(@s.data_items, DataItem{
+                kind: DataKind.FloatItem, expr: NO_EXPR,
+                str_off: t.text_off, str_len: (fl.text_off - t.text_off) + fl.text_len, loc: t.loc });
+            <-pos += 2i64;
+            count += 1i64;
+            if ((<-pos) < stop && (<-toks)[<-pos].kind == TokKind.Comma) { <-pos += 1i64; }
+            continue;
         } else if (t.kind == TokKind.FloatLit) {
             drop list_push(@s.data_items, DataItem{
                 kind: DataKind.FloatItem, expr: NO_EXPR, str_off: t.text_off, str_len: t.text_len, loc: t.loc });

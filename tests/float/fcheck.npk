@@ -1,0 +1,79 @@
+// Prints the bytes float_to_bytes makes of each line "SIZE SPELLING"
+// in the file named first, one hex string a line. A Python driver knows
+// IEEE's answers independently (struct), so the conversion is checked
+// against something this repo didn't write.
+
+mod:fcheck;
+
+use "../../.nitpick/lib/nio.npk".*;
+use "../../.nitpick/lib/nfs.npk".*;
+use "../../src/contracts/handles.npk".*;
+use "../../src/contracts/loc.npk".*;
+use "../../src/contracts/session.npk".*;
+use "../../src/source/pool.npk".*;
+use "../../src/driver/cli.npk".*;
+use "../../src/parse/directives.npk".*;
+
+error:E9;
+
+func:read_named = string(cstring:p) {
+    pass relay read_file(p);
+};
+
+func:main = int32(cstring[]:argv) {
+    if (argv.len < 2i64) { exit 2i32; }
+    Session:s = raw new_session(raw default_options());
+    string:content = read_named(argv[1i64]) ?! E9;
+    FileId:f = raw add_file(@s, "<cases>", "<cases>", move(content), NO_LOC);
+    discard(f);
+    int64:base = s.files[f.i].at;
+    int64:flen = 0i64;
+    while (base + flen < s.text.count) decreases s.text.count - flen { flen += 1i64; }
+    NioW:out = raw nio_stdout();
+    string:hex = "0123456789abcdef";
+    int64:i = 0i64;
+    while (i < flen) decreases flen - i {
+        while (i < flen && (s.text[base + i] == 10u8 || s.text[base + i] == 32u8)) decreases flen - i { i += 1i64; }
+        if (i >= flen) { break; }
+        int64:size = 0i64;
+        while (i < flen && s.text[base + i] >= 48u8 && s.text[base + i] <= 57u8) decreases flen - i {
+            size = size * 10i64 + ((s.text[base + i] - 48u8) => int64);
+            i += 1i64;
+        }
+        while (i < flen && s.text[base + i] == 32u8) decreases flen - i { i += 1i64; }
+        int64:start = i;
+        while (i < flen && s.text[base + i] != 10u8 && s.text[base + i] != 32u8) decreases flen - i { i += 1i64; }
+        if (i == start) { continue; }
+        List<uint8>:made = raw list_init::<uint8>(16i64);
+        discard(raw float_to_bytes(@s, base + start, i - start, size, NO_LOC, @made));
+        string:line = "";
+        for (int64:k in 0i64...made.count) {
+            uint8:b = made[k];
+            line = line + (string_slice(hex, (b / 16u8) =>! int64, ((b / 16u8) =>! int64) + 1i64) ?| "0") +
+                   (string_slice(hex, (b % 16u8) =>! int64, ((b % 16u8) =>! int64) + 1i64) ?| "0");
+        }
+        nio_line(@out, line) ?! E9;
+    }
+    nio_end(@out) ?! E9;
+    nio_end(@s.out) ?! E9;
+    nio_end(@s.err) ?! E9;
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9) { exit 90i32; },
+        (EFsPath) { exit 91i32; }, (EFsRecord) { exit 92i32; }, (EFsIndex) { exit 93i32; },
+        (BadPath) { exit 94i32; },
+        (RequiresViolated) { exit 83i32; }, (EnsuresViolated) { exit 84i32; },
+        (IntOverflow) { exit 85i32; }, (OutOfBounds) { exit 86i32; },
+        (DecreasesViolated) { exit 87i32; }, (ShiftRange) { exit 88i32; },
+        (DivByZero) { exit 81i32; }, (DivOverflow) { exit 82i32; },
+        (LimitViolated) { exit 80i32; },
+        (HeapOom) { exit 96i32; }, (HeapBadRequest) { exit 97i32; },
+        (Unreachable) { exit 95i32; }, (WildLeak) { exit 89i32; },
+        (StackExhausted) { exit 78i32; }, (MachineFault) { exit 79i32; },
+        (*) { exit 99i32; }
+    }
+    exit 99i32;
+};

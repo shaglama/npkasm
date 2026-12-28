@@ -1,0 +1,462 @@
+// Turning a float spelling into its bits (WP-18, the data half of the
+// directives). The conversion is exact: the mantissa is read as a big
+// integer on sixteen limbs, scaled by powers of ten (decimal) or two
+// (hexadecimal), and rounded to the format's precision with ties to
+// even, subnormals included. No float arithmetic is involved -- the
+// language has none to borrow, and wouldn't be trusted if it had.
+
+mod:directives;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../source/intern.npk".*;
+use "../source/diag.npk".*;
+
+fixed int64:LIMBS = 16i64;
+
+struct:Big = { uint64[16]:limb; };
+fixed Big:BIG_ZERO = Big{ limb: [0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64] };
+
+func:big_bit = bool(Big:a, int64:at) never fails {
+    if (at < 0i64 || at >= 1024i64) { pass false; }
+    pass ((a.limb[at / 64i64] >> ((at % 64i64) =>! uint64)) & 1u64) == 1u64;
+};
+
+func:big_len = int64(Big:a) pure never fails {
+    int64:i = 15i64;
+    // from the top limb down to one's highest set bit
+    while (i >= 0i64) unbounded {
+        if (a.limb[i] != 0u64) {
+            int64:n = i * 64i64 + 64i64;
+            uint64:v = a.limb[i];
+            while ((v & ~((~0u64) >> 1u64)) == 0u64) unbounded { v = v << 1u64; n -= 1i64; }
+            pass n;
+        }
+        i -= 1i64;
+    }
+    pass 0i64;
+};
+
+func:big_mul_small = Big(Big:a, uint64:m) never fails {
+    Big:out = BIG_ZERO;
+    uint64:carry = 0u64;
+    for (int64:i in 0i64...LIMBS) {
+        // limb * m + carry, worked in 32-bit digits so every product
+        // and sum fits (m is 16 at most here).
+        uint64:lo = (a.limb[i] & 0FFFFFFFFhexu64) *% m +% carry;
+        uint64:hi = (a.limb[i] >> 32u64) *% m +% (lo >> 32u64);
+        out.limb[i] = (lo & 0FFFFFFFFhexu64) | ((hi & 0FFFFFFFFhexu64) << 32u64);
+        carry = hi >> 32u64;
+    }
+    pass out;
+};
+
+func:big_add_small = Big(Big:a, uint64:v) never fails {
+    Big:out = a;
+    int64:i = 0i64;
+    uint64:c = v;
+    while (c != 0u64 && i < LIMBS) decreases LIMBS - i {
+        uint64:was = out.limb[i];
+        out.limb[i] = was +% c;
+        c = is (out.limb[i] < was) : 1u64 : 0u64;
+        i += 1i64;
+    }
+    pass out;
+};
+
+func:big_cmp = int64(Big:a, Big:b) never fails {
+    int64:i = 15i64;
+    // the first limb from the top that differs decides
+    while (i >= 0i64) unbounded {
+        if (a.limb[i] != b.limb[i]) { pass is (a.limb[i] > b.limb[i]) : 1i64 : 0i64 - 1i64; }
+        i -= 1i64;
+    }
+    pass 0i64;
+};
+
+func:big_sub = Big(Big:a, Big:b) never fails {
+    Big:out = BIG_ZERO;
+    uint64:borrow = 0u64;
+    for (int64:i in 0i64...LIMBS) {
+        uint64:take = b.limb[i] +% borrow;
+        borrow = is (borrow != 0u64 && take == 0u64) : 1u64 : 0u64;
+        if (a.limb[i] < take) { borrow = 1u64; }
+        out.limb[i] = a.limb[i] -% take;
+    }
+    pass out;
+};
+
+func:big_shl = Big(Big:a, int64:by) never fails {
+    if (by <= 0i64) { pass a; }
+    Big:out = BIG_ZERO;
+    int64:limbs = by / 64i64;
+    uint64:bits = (by % 64i64) =>! uint64;
+    int64:i = 15i64;
+    while (i >= 0i64) decreases i + 1i64 {
+        uint64:v = 0u64;
+        int64:src = i - limbs;
+        if (src >= 0i64) {
+            v = a.limb[src] << bits;
+            if (bits != 0u64 && src - 1i64 >= 0i64) { v = v | (a.limb[src - 1i64] >> (64u64 - bits)); }
+        }
+        out.limb[i] = v;
+        i -= 1i64;
+    }
+    pass out;
+};
+
+func:big_shr = Big(Big:a, int64:by, bool->:sticky) never fails {
+    <-sticky = false;
+    if (by <= 0i64) { pass a; }
+    for (int64:i in 0i64...by) { if (raw big_bit(a, i)) { <-sticky = true; } }
+    Big:out = BIG_ZERO;
+    int64:limbs = by / 64i64;
+    uint64:bits = (by % 64i64) =>! uint64;
+    for (int64:i in 0i64...LIMBS) {
+        uint64:v = 0u64;
+        int64:src = i + limbs;
+        if (src < LIMBS) {
+            v = a.limb[src] >> bits;
+            if (bits != 0u64 && src + 1i64 < LIMBS) { v = v | (a.limb[src + 1i64] << (64u64 - bits)); }
+        }
+        out.limb[i] = v;
+    }
+    pass out;
+};
+
+// floor(a / b) with a flag for a nonzero remainder: binary long
+// division, unhurried and exact.
+func:big_div = Big(Big:a, Big:b, bool->:rem) never fails {
+    <-rem = false;
+    if ((raw big_cmp(a, b)) < 0i64) { <-rem = (raw big_len(a)) > 0i64; pass BIG_ZERO; }
+    Big:q = BIG_ZERO;
+    Big:r = BIG_ZERO;
+    int64:top = raw big_len(a);
+    int64:i = top - 1i64;
+    // one dividend bit at a time, from the top
+    while (i >= 0i64) unbounded {
+        r = raw big_shl(r, 1i64);
+        if (raw big_bit(a, i)) { r.limb[0i64] = r.limb[0i64] | 1u64; }
+        if ((raw big_cmp(r, b)) >= 0i64) {
+            r = raw big_sub(r, b);
+            q.limb[i / 64i64] = q.limb[i / 64i64] | (1u64 << ((i % 64i64) =>! uint64));
+        }
+        i -= 1i64;
+    }
+    <-rem = (raw big_len(r)) > 0i64;
+    pass q;
+};
+
+// 5^n as a big integer, n from 0 upward (callers keep it in range).
+func:big_pow5 = Big(int64:n) never fails {
+    Big:out = raw big_add_small(BIG_ZERO, 1u64);
+    for (int64:i in 0i64...n) { out = raw big_mul_small(out, 5u64); }
+    pass out;
+};
+
+// One parsed spelling.
+struct:FloatParts = {
+    bool:neg;
+    Big:mant;       // the digits, as an integer
+    int64:exp10;    // value = mant * 10^exp10 (decimal spellings)
+    bool:hex;
+    int64:exp2;     // value = mant * 2^exp2 (hexadecimal spellings)
+    bool:ok;
+};
+
+func:digit_val = int64(uint8:b) never fails {
+    if (b >= 48u8 && b <= 57u8) { pass (b - 48u8) =>! int64; }
+    if (b >= 97u8 && b <= 102u8) { pass (b - 87u8) =>! int64; }
+    if (b >= 65u8 && b <= 70u8) { pass (b - 55u8) =>! int64; }
+    pass 0i64 - 1i64;
+};
+
+func:parse_float = FloatParts(Session->:s, int64:off, int64:len) never fails {
+    FloatParts:p = FloatParts{ neg: false, mant: BIG_ZERO, exp10: 0i64, hex: false, exp2: 0i64, ok: true };
+    int64:i = 0i64;
+    if (i < len && s.text[off] == 45u8) { p.neg = true; i = 1i64; }
+    else if (i < len && s.text[off] == 43u8) { i = 1i64; }
+    if (i + 1i64 < len && s.text[off + i] == 48u8 &&
+        (s.text[off + i + 1i64] == 120u8 || s.text[off + i + 1i64] == 88u8)) {
+        p.hex = true;
+        i += 2i64;
+        int64:frac_digits = 0i64;
+        bool:frac = false;
+        while (i < len) decreases len - i {
+            uint8:c = s.text[off + i];
+            if (c == 46u8) { frac = true; i += 1i64; continue; }
+            if (c == 112u8 || c == 80u8) { i += 1i64; break; }
+            int64:d = raw digit_val(c);
+            if (d < 0i64) { break; }
+            p.mant = raw big_add_small(raw big_mul_small(p.mant, 16u64), d =>! uint64);
+            if (frac) { frac_digits += 1i64; }
+            i += 1i64;
+        }
+        int64:esign = 1i64;
+        if (i < len && (s.text[off + i] == 43u8 || s.text[off + i] == 45u8)) {
+            esign = is (s.text[off + i] == 45u8) : 0i64 - 1i64 : 1i64;
+            i += 1i64;
+        }
+        int64:e = 0i64;
+        while (i < len && s.text[off + i] >= 48u8 && s.text[off + i] <= 57u8) decreases len - i {
+            e = e * 10i64 + ((s.text[off + i] - 48u8) =>! int64);
+            i += 1i64;
+        }
+        p.exp2 = esign * e - 4i64 * frac_digits;
+        pass p;
+    }
+    int64:frac_digits = 0i64;
+    bool:frac = false;
+    while (i < len) decreases len - i {
+        uint8:c = s.text[off + i];
+        if (c == 46u8) { frac = true; i += 1i64; continue; }
+        if (c == 95u8) { i += 1i64; continue; }
+        if (c == 101u8 || c == 69u8) { i += 1i64; break; }
+        if (c < 48u8 || c > 57u8) { break; }
+        p.mant = raw big_add_small(raw big_mul_small(p.mant, 10u64), (c - 48u8) =>! uint64);
+        if (frac) { frac_digits += 1i64; }
+        i += 1i64;
+    }
+    int64:esign = 1i64;
+    if (i < len && (s.text[off + i] == 43u8 || s.text[off + i] == 45u8)) {
+        esign = is (s.text[off + i] == 45u8) : 0i64 - 1i64 : 1i64;
+        i += 1i64;
+    }
+    int64:e = 0i64;
+    while (i < len && s.text[off + i] >= 48u8 && s.text[off + i] <= 57u8) decreases len - i {
+        e = e * 10i64 + ((s.text[off + i] - 48u8) =>! int64);
+        if (e > 100000i64) { e = 100000i64; }
+        i += 1i64;
+    }
+    p.exp10 = esign * e - frac_digits;
+    pass p;
+};
+
+// a * b on the low 1024 bits, schoolbook on 32-bit digits so every
+// product and sum stays inside 64 bits.
+func:big_mul = Big(Big:a, Big:b) never fails {
+    uint64[32]:da = [];
+    uint64[32]:db = [];
+    uint64[32]:dp = [];
+    for (int64:i in 0i64...LIMBS) {
+        da[2i64 * i] = a.limb[i] & 0FFFFFFFFhexu64;
+        da[2i64 * i + 1i64] = a.limb[i] >> 32u64;
+        db[2i64 * i] = b.limb[i] & 0FFFFFFFFhexu64;
+        db[2i64 * i + 1i64] = b.limb[i] >> 32u64;
+    }
+    for (int64:i in 0i64...32i64) {
+        if (da[i] == 0u64) { continue; }
+        uint64:carry = 0u64;
+        for (int64:j in 0i64...32i64 - i) {
+            uint64:sum = da[i] *% db[j] +% dp[i + j] +% carry;
+            dp[i + j] = sum & 0FFFFFFFFhexu64;
+            carry = sum >> 32u64;
+        }
+    }
+    Big:out = BIG_ZERO;
+    for (int64:i in 0i64...LIMBS) {
+        out.limb[i] = dp[2i64 * i] | (dp[2i64 * i + 1i64] << 32u64);
+    }
+    pass out;
+};
+
+// The value of the parts as (q, e, sticky) with value near q * 2^e.
+// When the scaled integers fit the sixteen limbs the quotient is
+// taken in one exact division; beyond that (the wide formats'
+// extremes) scaling proceeds in chunks of 10^100 at a working width
+// comfortably more than the target precision, stickiness kept.
+func:scaled = NIL(FloatParts:p, int64:prec, Big->:q, int64->:e, bool->:sticky) never fails {
+    <-sticky = false;
+    if ((raw big_len(p.mant)) == 0i64) { <-q = BIG_ZERO; <-e = 0i64; pass NIL; }
+    if (p.hex) { <-q = p.mant; <-e = p.exp2; pass NIL; }
+    int64:eabs = is (p.exp10 < 0i64) : 0i64 - p.exp10 : p.exp10;
+    bool:fits = (raw big_len(p.mant)) + 3i64 * eabs + prec + 8i64 <= 1000i64;
+    if (fits) {
+        Big:num = p.mant;
+        Big:den = raw big_add_small(BIG_ZERO, 1u64);
+        if (p.exp10 > 0i64) { num = raw big_mul(num, raw big_pow5(p.exp10)); }
+        if (p.exp10 < 0i64) { den = raw big_pow5(eabs); }
+        int64:e2 = p.exp10;
+        int64:shift = prec + 3i64 + (raw big_len(den)) - (raw big_len(num));
+        if (shift > 0i64) { num = raw big_shl(num, shift); e2 -= shift; }
+        if (shift < 0i64) { den = raw big_shl(den, 0i64 - shift); e2 -= shift; }
+        bool:rem = false;
+        <-q = raw big_div(num, den, @rem);
+        <-sticky = rem;
+        <-e = e2;
+        pass NIL;
+    }
+    int64:work = prec + 64i64;
+    Big:num = p.mant;
+    int64:e2 = 0i64;
+    int64:todo = p.exp10;
+    while ((raw big_len(num)) > 640i64) decreases (raw big_len(num)) {
+        if (raw big_bit(num, 0i64)) { <-sticky = true; }
+        bool:dd = false;
+        num = raw big_shr(num, 1i64, @dd);
+        e2 += 1i64;
+    }
+    while (todo > 0i64) decreases todo {
+        int64:step = is (todo > 100i64) : 100i64 : todo;
+        num = raw big_mul(num, raw big_pow5(step));
+        e2 += step;
+        todo -= step;
+        while ((raw big_len(num)) > 640i64) decreases (raw big_len(num)) {
+            if (raw big_bit(num, 0i64)) { <-sticky = true; }
+            bool:dd = false;
+            num = raw big_shr(num, 1i64, @dd);
+            e2 += 1i64;
+        }
+    }
+    while (todo < 0i64) decreases 0i64 - todo {
+        int64:step = is (todo < 0i64 - 100i64) : 100i64 : 0i64 - todo;
+        Big:den = raw big_pow5(step);
+        int64:want = (raw big_len(den)) + work - (raw big_len(num));
+        if (want > 0i64) { num = raw big_shl(num, want); e2 -= want; }
+        bool:rem = false;
+        num = raw big_div(num, den, @rem);
+        if (rem) { <-sticky = true; }
+        e2 -= step;
+        todo += step;
+        if ((raw big_len(num)) == 0i64) { todo = 0i64; }
+    }
+    <-q = num;
+    <-e = e2;
+    pass NIL;
+};
+
+// Rounds (q * 2^e, sticky) to `prec` significand bits, ties to even.
+// Comes back with q in [2^(prec-1), 2^prec) unless it is zero, and e
+// adjusted to match.
+func:round_to = NIL(Big->:q, int64->:e, bool:sticky, int64:prec) never fails {
+    bool:st = sticky;
+    int64:len = raw big_len(<-q);
+    while (len > prec + 1i64) decreases len {
+        if (raw big_bit(<-q, 0i64)) { st = true; }
+        bool:dropped = false;
+        <-q = raw big_shr(<-q, 1i64, @dropped);
+        <-e += 1i64;
+        len -= 1i64;
+    }
+    if (len == prec + 1i64) {
+        bool:round_bit = raw big_bit(<-q, 0i64);
+        bool:dropped = false;
+        <-q = raw big_shr(<-q, 1i64, @dropped);
+        <-e += 1i64;
+        if (round_bit && (st || raw big_bit(<-q, 0i64))) {
+            <-q = raw big_add_small(<-q, 1u64);
+            if ((raw big_len(<-q)) > prec) {
+                bool:d2 = false;
+                <-q = raw big_shr(<-q, 1i64, @d2);
+                <-e += 1i64;
+            }
+        }
+    }
+    if ((raw big_len(<-q)) < prec && (raw big_len(<-q)) > 0i64) {
+        int64:grow = prec - (raw big_len(<-q));
+        <-q = raw big_shl(<-q, grow);
+        <-e -= grow;
+    }
+    pass NIL;
+};
+
+// Writes one float of `size` bytes (2, 4, 8, 10 or 16) from its
+// spelling at the pool text. False, said already, when the size has
+// no format.
+pub func:float_to_bytes = bool(Session->:s, int64:off, int64:len, int64:size, Loc:loc, List<uint8>->:out) never fails {
+    int64:prec = 0i64;
+    int64:emin = 0i64;
+    int64:emax = 0i64;
+    bool:explicit = false;
+    if (size == 2i64) { prec = 11i64; emin = 0i64 - 14i64; emax = 15i64; }
+    else if (size == 4i64) { prec = 24i64; emin = 0i64 - 126i64; emax = 127i64; }
+    else if (size == 8i64) { prec = 53i64; emin = 0i64 - 1022i64; emax = 1023i64; }
+    else if (size == 10i64) { prec = 64i64; emin = 0i64 - 16382i64; emax = 16383i64; explicit = true; }
+    else if (size == 16i64) { prec = 113i64; emin = 0i64 - 16382i64; emax = 16383i64; }
+    else {
+        drop err(s, loc, EXP_RANGE, "there is no float format at this size");
+        pass false;
+    }
+    int64:bias = emax;
+    FloatParts:p = raw parse_float(s, off, len);
+    Big:q = BIG_ZERO;
+    int64:e = 0i64;
+    bool:sticky = false;
+    drop scaled(p, prec, @q, @e, @sticky);
+    drop round_to(@q, @e, sticky, prec);
+    int64:unb = e + prec - 1i64;    // the unbiased exponent of q's top bit
+    int64:exp_field = 0i64;
+    if ((raw big_len(q)) == 0i64) {
+        exp_field = 0i64;
+    } else if (unb > emax) {
+        drop err(s, loc, EXP_RANGE, "this float overflows; written as infinity");
+        exp_field = 2i64 * bias + 1i64;
+        q = BIG_ZERO;
+        if (explicit) { q = raw big_shl(raw big_add_small(BIG_ZERO, 1u64), 63i64); }
+    } else if (unb < emin) {
+        // Subnormal or zero: lose the excess bits at the fixed bottom,
+        // the stickiness gathered on the way still counts.
+        bool:st = sticky;
+        int64:shed = emin - unb;
+        while (shed > 0i64) decreases shed {
+            if (shed >= 2i64 && raw big_bit(q, 0i64)) { st = true; }
+            bool:round_bit = raw big_bit(q, 0i64);
+            bool:dd = false;
+            q = raw big_shr(q, 1i64, @dd);
+            if (shed == 1i64 && round_bit && (st || raw big_bit(q, 0i64))) {
+                q = raw big_add_small(q, 1u64);
+            }
+            shed -= 1i64;
+        }
+        if (raw big_bit(q, prec - 1i64)) { exp_field = 1i64; }   // rounded up to the smallest normal
+    } else {
+        exp_field = unb + bias;
+    }
+    // The stored mantissa: q without its leading bit, except the
+    // 80-bit form, which writes it.
+    Big:mant = q;
+    if (!explicit && exp_field != 0i64) {
+        if (exp_field != 2i64 * bias + 1i64) {
+            Big:top = raw big_shl(raw big_add_small(BIG_ZERO, 1u64), prec - 1i64);
+            mant = raw big_sub(q, top);
+        } else {
+            mant = BIG_ZERO;
+        }
+    }
+    uint64:sign = is (p.neg) : 1u64 : 0u64;
+    if (size == 2i64) {
+        uint64:v = (sign << 15u64) | ((exp_field =>! uint64) << 10u64) | mant.limb[0i64];
+        drop list_push(out, v =>! uint8);
+        drop list_push(out, (v >> 8u64) =>! uint8);
+        pass true;
+    }
+    if (size == 4i64) {
+        uint64:v = (sign << 31u64) | ((exp_field =>! uint64) << 23u64) | mant.limb[0i64];
+        for (int64:i in 0i64...4i64) { drop list_push(out, (v >> ((i * 8i64) =>! uint64)) =>! uint8); }
+        pass true;
+    }
+    if (size == 8i64) {
+        uint64:v = (sign << 63u64) | ((exp_field =>! uint64) << 52u64) | mant.limb[0i64];
+        for (int64:i in 0i64...8i64) { drop list_push(out, (v >> ((i * 8i64) =>! uint64)) =>! uint8); }
+        pass true;
+    }
+    if (size == 10i64) {
+        for (int64:i in 0i64...8i64) { drop list_push(out, (mant.limb[0i64] >> ((i * 8i64) =>! uint64)) =>! uint8); }
+        uint64:top = (sign << 15u64) | (exp_field =>! uint64);
+        drop list_push(out, top =>! uint8);
+        drop list_push(out, (top >> 8u64) =>! uint8);
+        pass true;
+    }
+    // 16 bytes: sign and exponent in the top 16 bits, mantissa below.
+    Big:all = mant;
+    if (exp_field != 0i64) {
+        all.limb[1i64] = mant.limb[1i64] | ((exp_field =>! uint64) << 48u64) | (sign << 63u64);
+    } else {
+        all.limb[1i64] = mant.limb[1i64] | (sign << 63u64);
+    }
+    for (int64:i in 0i64...8i64) { drop list_push(out, (all.limb[0i64] >> ((i * 8i64) =>! uint64)) =>! uint8); }
+    for (int64:i in 0i64...8i64) { drop list_push(out, (all.limb[1i64] >> ((i * 8i64) =>! uint64)) =>! uint8); }
+    pass true;
+};
