@@ -49,6 +49,7 @@ func:imm_fits = bool(ImmKind:k, Value:v) never fails {
         (ImmKind.Iw) { pass v.class == ValueClass.Abs && (v.bits <= 0FFFFhexu64 || v.bits >= (~0u64 - 32767u64)); },
         (ImmKind.Id) { pass v.class != ValueClass.Abs || raw fits_u32(v.bits); },
         (ImmKind.IdSigned) { pass v.class != ValueClass.Abs || raw fits_i32s(v.bits); },
+        (ImmKind.IbOne) { pass v.class == ValueClass.Abs && v.bits == 1u64; },
         (*) { pass true; }
     }
 };
@@ -74,6 +75,9 @@ func:pat_matches = bool(OperandPat:p, Operand:o, OpSize:sz, Value:imm_val, ImmKi
     if (p == OperandPat.FixedReg) {
         pass o.kind == OperandKind.RegOp && (raw reg_index(o.reg)) == 0i64 &&
              (raw reg_size(o.reg)) == (raw opsize_bytes(sz));
+    }
+    if (p == OperandPat.RegCl) {
+        pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_GPR8 && (raw reg_index(o.reg)) == 1i64;
     }
     if (p == OperandPat.Rm8 || p == OperandPat.Rm16 || p == OperandPat.Rm32 || p == OperandPat.Rm64) {
         if (o.kind == OperandKind.RegOp) { pass (raw reg_size(o.reg)) == ps; }
@@ -205,6 +209,9 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
     if (((<-insn).prefixes & ~(<-row).allow) != 0u8) { pass 3i64; }
     int64:rm_at = raw at_route(row, OperandRoute.ModRmRm, nops);
     int64:reg_at = raw at_route(row, OperandRoute.ModRmReg, nops);
+    // A row with a ModR/M reg but no r/m operand of its own (imul's
+    // two-operand form) reads the same register as both.
+    if (rm_at < 0i64 && reg_at >= 0i64 && (<-row).modrm == ModRmKind.SlashR) { rm_at = reg_at; }
     int64:low3_at = raw at_route(row, OperandRoute.OpcodeLow3, nops);
     if (((<-insn).prefixes & 01hexu8) != 0u8) {
         if (rm_at < 0i64 || (<-insn).ops[rm_at].kind != OperandKind.MemOp) { pass 3i64; }
@@ -254,6 +261,11 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
     uint8:opcode = (<-row).opcode;
     if (low3_at >= 0i64) { opcode = opcode | (((raw reg_index((<-insn).ops[low3_at].reg)) & 7i64) =>! uint8); }
     discard(raw pushb(out, opcode));
+    // A row whose ModR/M is fixed outright (the fences): mod 3, the
+    // /digit, and r/m 0.
+    if ((<-row).modrm != ModRmKind.None && rm_at < 0i64 && reg_at < 0i64 && (<-row).modrm != ModRmKind.SlashR) {
+        discard(raw pushb(out, raw pack_modrm(3u8, (raw slash_digit((<-row).modrm)) =>! uint8, 0u8)));
+    }
     // ModR/M, SIB and displacement.
     if ((<-row).modrm != ModRmKind.None && rm_at >= 0i64) {
         uint8:reg_field = is ((<-row).modrm == ModRmKind.SlashR) :
@@ -381,7 +393,6 @@ pub func:encode_insn = bool(Session->:s, List<InsnDesc>->:rows, InsnId:id, SecId
         InsnDesc:row = (<-rows)[i];
         if (row.mnemonic.i != insn.mnem.i) { continue; }
         if ((row.modes & (mode_bit =>! uint8)) == 0u8) { continue; }
-        if (row.feature != CpuFeature.Base) { continue; }
         if ((raw row_nops(@row)) != insn.op_count) { continue; }
         Encoded:cand = Encoded{ bytes: [], count: 0i64, fields: [NO_FIELD, NO_FIELD] };
         int64:st = raw try_encode(s, @insn, @row, sec, at, bits, @cand);

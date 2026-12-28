@@ -15,7 +15,6 @@ pub func:mnemonic_of = MnemId(Session->:s, int64:at, int64:len) never fails {
     if (raw text_reads_ci(s, at, len, "lea")) { pass MNEM_LEA; }
     if (raw text_reads_ci(s, at, len, "call")) { pass MNEM_CALL; }
     if (raw text_reads_ci(s, at, len, "ret")) { pass MNEM_RET; }
-    if (raw text_reads_ci(s, at, len, "retf")) { pass NO_MNEM; }
     if (raw text_reads_ci(s, at, len, "push")) { pass MNEM_PUSH; }
     if (raw text_reads_ci(s, at, len, "pop")) { pass MNEM_POP; }
     if (raw text_reads_ci(s, at, len, "xor")) { pass MNEM_XOR; }
@@ -23,9 +22,204 @@ pub func:mnemonic_of = MnemId(Session->:s, int64:at, int64:len) never fails {
     if (raw text_reads_ci(s, at, len, "sub")) { pass MNEM_SUB; }
     if (raw text_reads_ci(s, at, len, "jmp")) { pass MNEM_JMP; }
     if (raw text_reads_ci(s, at, len, "nop")) { pass MNEM_NOP; }
+    if (raw text_reads_ci(s, at, len, "or")) { pass MNEM_OR; }
+    if (raw text_reads_ci(s, at, len, "adc")) { pass MNEM_ADC; }
+    if (raw text_reads_ci(s, at, len, "sbb")) { pass MNEM_SBB; }
+    if (raw text_reads_ci(s, at, len, "and")) { pass MNEM_AND; }
+    if (raw text_reads_ci(s, at, len, "cmp")) { pass MNEM_CMP; }
+    if (raw text_reads_ci(s, at, len, "test")) { pass MNEM_TEST; }
+    if (raw text_reads_ci(s, at, len, "xchg")) { pass MNEM_XCHG; }
+    if (raw text_reads_ci(s, at, len, "inc")) { pass MNEM_INC; }
+    if (raw text_reads_ci(s, at, len, "dec")) { pass MNEM_DEC; }
+    if (raw text_reads_ci(s, at, len, "neg")) { pass MNEM_NEG; }
+    if (raw text_reads_ci(s, at, len, "not")) { pass MNEM_NOT; }
+    if (raw text_reads_ci(s, at, len, "mul")) { pass MNEM_MUL; }
+    if (raw text_reads_ci(s, at, len, "imul")) { pass MNEM_IMUL; }
+    if (raw text_reads_ci(s, at, len, "div")) { pass MNEM_DIV; }
+    if (raw text_reads_ci(s, at, len, "idiv")) { pass MNEM_IDIV; }
+    if (raw text_reads_ci(s, at, len, "rol")) { pass MNEM_ROL; }
+    if (raw text_reads_ci(s, at, len, "ror")) { pass MNEM_ROR; }
+    if (raw text_reads_ci(s, at, len, "rcl")) { pass MNEM_RCL; }
+    if (raw text_reads_ci(s, at, len, "rcr")) { pass MNEM_RCR; }
+    if (raw text_reads_ci(s, at, len, "shl")) { pass MNEM_SHL; }
+    if (raw text_reads_ci(s, at, len, "shr")) { pass MNEM_SHR; }
+    if (raw text_reads_ci(s, at, len, "sar")) { pass MNEM_SAR; }
+    if (raw text_reads_ci(s, at, len, "shld")) { pass MNEM_SHLD; }
+    if (raw text_reads_ci(s, at, len, "shrd")) { pass MNEM_SHRD; }
+    if (raw text_reads_ci(s, at, len, "bt")) { pass MNEM_BT; }
+    if (raw text_reads_ci(s, at, len, "bts")) { pass MNEM_BTS; }
+    if (raw text_reads_ci(s, at, len, "btr")) { pass MNEM_BTR; }
+    if (raw text_reads_ci(s, at, len, "btc")) { pass MNEM_BTC; }
+    if (raw text_reads_ci(s, at, len, "bsf")) { pass MNEM_BSF; }
+    if (raw text_reads_ci(s, at, len, "bsr")) { pass MNEM_BSR; }
+    if (raw text_reads_ci(s, at, len, "tzcnt")) { pass MNEM_TZCNT; }
+    if (raw text_reads_ci(s, at, len, "lzcnt")) { pass MNEM_LZCNT; }
+    if (raw text_reads_ci(s, at, len, "popcnt")) { pass MNEM_POPCNT; }
+    if (raw text_reads_ci(s, at, len, "movzx")) { pass MNEM_MOVZX; }
+    if (raw text_reads_ci(s, at, len, "movsx")) { pass MNEM_MOVSX; }
+    if (raw text_reads_ci(s, at, len, "movsxd")) { pass MNEM_MOVSXD; }
+    if (raw text_reads_ci(s, at, len, "bswap")) { pass MNEM_BSWAP; }
+    if (raw text_reads_ci(s, at, len, "cmpxchg")) { pass MNEM_CMPXCHG; }
+    if (raw text_reads_ci(s, at, len, "xadd")) { pass MNEM_XADD; }
+    if (raw text_reads_ci(s, at, len, "movbe")) { pass MNEM_MOVBE; }
+    if (raw text_reads_ci(s, at, len, "crc32")) { pass MNEM_CRC32; }
+    if (raw text_reads_ci(s, at, len, "loop")) { pass MNEM_LOOP; }
+    if (raw text_reads_ci(s, at, len, "loope")) { pass MNEM_LOOPE; }
+    if (raw text_reads_ci(s, at, len, "loopne")) { pass MNEM_LOOPNE; }
+    if (raw text_reads_ci(s, at, len, "jrcxz")) { pass MNEM_JRCXZ; }
+    if (raw text_reads_ci(s, at, len, "pushf")) { pass MNEM_PUSHF; }
+    if (raw text_reads_ci(s, at, len, "popf")) { pass MNEM_POPF; }
+    if (raw text_reads_ci(s, at, len, "lahf")) { pass MNEM_LAHF; }
+    if (raw text_reads_ci(s, at, len, "sahf")) { pass MNEM_SAHF; }
+    if (raw text_reads_ci(s, at, len, "clc")) { pass MNEM_CLC; }
+    if (raw text_reads_ci(s, at, len, "stc")) { pass MNEM_STC; }
+    if (raw text_reads_ci(s, at, len, "cmc")) { pass MNEM_CMC; }
+    if (raw text_reads_ci(s, at, len, "cld")) { pass MNEM_CLD; }
+    if (raw text_reads_ci(s, at, len, "std")) { pass MNEM_STD; }
+    if (raw text_reads_ci(s, at, len, "cli")) { pass MNEM_CLI; }
+    if (raw text_reads_ci(s, at, len, "sti")) { pass MNEM_STI; }
+    if (raw text_reads_ci(s, at, len, "syscall")) { pass MNEM_SYSCALL; }
+    if (raw text_reads_ci(s, at, len, "sysret")) { pass MNEM_SYSRET; }
+    if (raw text_reads_ci(s, at, len, "cpuid")) { pass MNEM_CPUID; }
+    if (raw text_reads_ci(s, at, len, "rdtsc")) { pass MNEM_RDTSC; }
+    if (raw text_reads_ci(s, at, len, "lfence")) { pass MNEM_LFENCE; }
+    if (raw text_reads_ci(s, at, len, "mfence")) { pass MNEM_MFENCE; }
+    if (raw text_reads_ci(s, at, len, "sfence")) { pass MNEM_SFENCE; }
+    if (raw text_reads_ci(s, at, len, "pause")) { pass MNEM_PAUSE; }
+    if (raw text_reads_ci(s, at, len, "int3")) { pass MNEM_INT3; }
+    if (raw text_reads_ci(s, at, len, "int")) { pass MNEM_INT; }
+    if (raw text_reads_ci(s, at, len, "ud2")) { pass MNEM_UD2; }
+    if (raw text_reads_ci(s, at, len, "hlt")) { pass MNEM_HLT; }
+    if (raw text_reads_ci(s, at, len, "leave")) { pass MNEM_LEAVE; }
+    if (raw text_reads_ci(s, at, len, "enter")) { pass MNEM_ENTER; }
+    if (raw text_reads_ci(s, at, len, "retf")) { pass MNEM_RETF; }
+    if (raw text_reads_ci(s, at, len, "cbw")) { pass MNEM_CBW; }
+    if (raw text_reads_ci(s, at, len, "cwde")) { pass MNEM_CWDE; }
+    if (raw text_reads_ci(s, at, len, "cdqe")) { pass MNEM_CDQE; }
+    if (raw text_reads_ci(s, at, len, "cwd")) { pass MNEM_CWD; }
+    if (raw text_reads_ci(s, at, len, "cdq")) { pass MNEM_CDQ; }
+    if (raw text_reads_ci(s, at, len, "cqo")) { pass MNEM_CQO; }
+    if (raw text_reads_ci(s, at, len, "xlat")) { pass MNEM_XLAT; }
+    if (raw text_reads_ci(s, at, len, "movsb")) { pass MNEM_MOVSB; }
+    if (raw text_reads_ci(s, at, len, "movsw")) { pass MNEM_MOVSW; }
+    if (raw text_reads_ci(s, at, len, "movsd")) { pass MNEM_MOVSD; }
+    if (raw text_reads_ci(s, at, len, "movsq")) { pass MNEM_MOVSQ; }
+    if (raw text_reads_ci(s, at, len, "stosb")) { pass MNEM_STOSB; }
+    if (raw text_reads_ci(s, at, len, "stosw")) { pass MNEM_STOSW; }
+    if (raw text_reads_ci(s, at, len, "stosd")) { pass MNEM_STOSD; }
+    if (raw text_reads_ci(s, at, len, "stosq")) { pass MNEM_STOSQ; }
+    if (raw text_reads_ci(s, at, len, "lodsb")) { pass MNEM_LODSB; }
+    if (raw text_reads_ci(s, at, len, "lodsw")) { pass MNEM_LODSW; }
+    if (raw text_reads_ci(s, at, len, "lodsd")) { pass MNEM_LODSD; }
+    if (raw text_reads_ci(s, at, len, "lodsq")) { pass MNEM_LODSQ; }
+    if (raw text_reads_ci(s, at, len, "scasb")) { pass MNEM_SCASB; }
+    if (raw text_reads_ci(s, at, len, "scasw")) { pass MNEM_SCASW; }
+    if (raw text_reads_ci(s, at, len, "scasd")) { pass MNEM_SCASD; }
+    if (raw text_reads_ci(s, at, len, "scasq")) { pass MNEM_SCASQ; }
+    if (raw text_reads_ci(s, at, len, "cmpsb")) { pass MNEM_CMPSB; }
+    if (raw text_reads_ci(s, at, len, "cmpsw")) { pass MNEM_CMPSW; }
+    if (raw text_reads_ci(s, at, len, "cmpsd")) { pass MNEM_CMPSD; }
+    if (raw text_reads_ci(s, at, len, "cmpsq")) { pass MNEM_CMPSQ; }
+    if (raw text_reads_ci(s, at, len, "clflush")) { pass MNEM_CLFLUSH; }
+    if (raw text_reads_ci(s, at, len, "prefetchnta")) { pass MNEM_PREFETCHNTA; }
+    if (raw text_reads_ci(s, at, len, "prefetcht0")) { pass MNEM_PREFETCHT0; }
+    if (raw text_reads_ci(s, at, len, "prefetcht1")) { pass MNEM_PREFETCHT1; }
+    if (raw text_reads_ci(s, at, len, "prefetcht2")) { pass MNEM_PREFETCHT2; }
+    if (raw text_reads_ci(s, at, len, "loopz")) { pass MNEM_LOOPE; }
+    if (raw text_reads_ci(s, at, len, "loopnz")) { pass MNEM_LOOPNE; }
+    if (raw text_reads_ci(s, at, len, "sal")) { pass MNEM_SHL; }
+    if (raw text_reads_ci(s, at, len, "jo")) { pass MNEM_JO; }
+    if (raw text_reads_ci(s, at, len, "jno")) { pass MNEM_JNO; }
+    if (raw text_reads_ci(s, at, len, "jb")) { pass MNEM_JB; }
+    if (raw text_reads_ci(s, at, len, "jae")) { pass MNEM_JAE; }
+    if (raw text_reads_ci(s, at, len, "je")) { pass MNEM_JE; }
+    if (raw text_reads_ci(s, at, len, "jne")) { pass MNEM_JNE; }
+    if (raw text_reads_ci(s, at, len, "jbe")) { pass MNEM_JBE; }
+    if (raw text_reads_ci(s, at, len, "ja")) { pass MNEM_JA; }
+    if (raw text_reads_ci(s, at, len, "js")) { pass MNEM_JS; }
+    if (raw text_reads_ci(s, at, len, "jns")) { pass MNEM_JNS; }
+    if (raw text_reads_ci(s, at, len, "jp")) { pass MNEM_JP; }
+    if (raw text_reads_ci(s, at, len, "jnp")) { pass MNEM_JNP; }
+    if (raw text_reads_ci(s, at, len, "jl")) { pass MNEM_JL; }
+    if (raw text_reads_ci(s, at, len, "jge")) { pass MNEM_JGE; }
+    if (raw text_reads_ci(s, at, len, "jle")) { pass MNEM_JLE; }
+    if (raw text_reads_ci(s, at, len, "jg")) { pass MNEM_JG; }
+    if (raw text_reads_ci(s, at, len, "jc")) { pass MNEM_JB; }
+    if (raw text_reads_ci(s, at, len, "jnae")) { pass MNEM_JB; }
+    if (raw text_reads_ci(s, at, len, "jnb")) { pass MNEM_JAE; }
+    if (raw text_reads_ci(s, at, len, "jnc")) { pass MNEM_JAE; }
+    if (raw text_reads_ci(s, at, len, "jz")) { pass MNEM_JE; }
+    if (raw text_reads_ci(s, at, len, "jnz")) { pass MNEM_JNE; }
+    if (raw text_reads_ci(s, at, len, "jna")) { pass MNEM_JBE; }
+    if (raw text_reads_ci(s, at, len, "jnbe")) { pass MNEM_JA; }
+    if (raw text_reads_ci(s, at, len, "jpe")) { pass MNEM_JP; }
+    if (raw text_reads_ci(s, at, len, "jpo")) { pass MNEM_JNP; }
+    if (raw text_reads_ci(s, at, len, "jnge")) { pass MNEM_JL; }
+    if (raw text_reads_ci(s, at, len, "jnl")) { pass MNEM_JGE; }
+    if (raw text_reads_ci(s, at, len, "jng")) { pass MNEM_JLE; }
+    if (raw text_reads_ci(s, at, len, "jnle")) { pass MNEM_JG; }
+    if (raw text_reads_ci(s, at, len, "seto")) { pass MNEM_SETO; }
+    if (raw text_reads_ci(s, at, len, "setno")) { pass MNEM_SETNO; }
+    if (raw text_reads_ci(s, at, len, "setb")) { pass MNEM_SETB; }
+    if (raw text_reads_ci(s, at, len, "setae")) { pass MNEM_SETAE; }
+    if (raw text_reads_ci(s, at, len, "sete")) { pass MNEM_SETE; }
+    if (raw text_reads_ci(s, at, len, "setne")) { pass MNEM_SETNE; }
+    if (raw text_reads_ci(s, at, len, "setbe")) { pass MNEM_SETBE; }
+    if (raw text_reads_ci(s, at, len, "seta")) { pass MNEM_SETA; }
+    if (raw text_reads_ci(s, at, len, "sets")) { pass MNEM_SETS; }
+    if (raw text_reads_ci(s, at, len, "setns")) { pass MNEM_SETNS; }
+    if (raw text_reads_ci(s, at, len, "setp")) { pass MNEM_SETP; }
+    if (raw text_reads_ci(s, at, len, "setnp")) { pass MNEM_SETNP; }
+    if (raw text_reads_ci(s, at, len, "setl")) { pass MNEM_SETL; }
+    if (raw text_reads_ci(s, at, len, "setge")) { pass MNEM_SETGE; }
+    if (raw text_reads_ci(s, at, len, "setle")) { pass MNEM_SETLE; }
+    if (raw text_reads_ci(s, at, len, "setg")) { pass MNEM_SETG; }
+    if (raw text_reads_ci(s, at, len, "setc")) { pass MNEM_SETB; }
+    if (raw text_reads_ci(s, at, len, "setnae")) { pass MNEM_SETB; }
+    if (raw text_reads_ci(s, at, len, "setnb")) { pass MNEM_SETAE; }
+    if (raw text_reads_ci(s, at, len, "setnc")) { pass MNEM_SETAE; }
+    if (raw text_reads_ci(s, at, len, "setz")) { pass MNEM_SETE; }
+    if (raw text_reads_ci(s, at, len, "setnz")) { pass MNEM_SETNE; }
+    if (raw text_reads_ci(s, at, len, "setna")) { pass MNEM_SETBE; }
+    if (raw text_reads_ci(s, at, len, "setnbe")) { pass MNEM_SETA; }
+    if (raw text_reads_ci(s, at, len, "setpe")) { pass MNEM_SETP; }
+    if (raw text_reads_ci(s, at, len, "setpo")) { pass MNEM_SETNP; }
+    if (raw text_reads_ci(s, at, len, "setnge")) { pass MNEM_SETL; }
+    if (raw text_reads_ci(s, at, len, "setnl")) { pass MNEM_SETGE; }
+    if (raw text_reads_ci(s, at, len, "setng")) { pass MNEM_SETLE; }
+    if (raw text_reads_ci(s, at, len, "setnle")) { pass MNEM_SETG; }
+    if (raw text_reads_ci(s, at, len, "cmovo")) { pass MNEM_CMOVO; }
+    if (raw text_reads_ci(s, at, len, "cmovno")) { pass MNEM_CMOVNO; }
+    if (raw text_reads_ci(s, at, len, "cmovb")) { pass MNEM_CMOVB; }
+    if (raw text_reads_ci(s, at, len, "cmovae")) { pass MNEM_CMOVAE; }
+    if (raw text_reads_ci(s, at, len, "cmove")) { pass MNEM_CMOVE; }
+    if (raw text_reads_ci(s, at, len, "cmovne")) { pass MNEM_CMOVNE; }
+    if (raw text_reads_ci(s, at, len, "cmovbe")) { pass MNEM_CMOVBE; }
+    if (raw text_reads_ci(s, at, len, "cmova")) { pass MNEM_CMOVA; }
+    if (raw text_reads_ci(s, at, len, "cmovs")) { pass MNEM_CMOVS; }
+    if (raw text_reads_ci(s, at, len, "cmovns")) { pass MNEM_CMOVNS; }
+    if (raw text_reads_ci(s, at, len, "cmovp")) { pass MNEM_CMOVP; }
+    if (raw text_reads_ci(s, at, len, "cmovnp")) { pass MNEM_CMOVNP; }
+    if (raw text_reads_ci(s, at, len, "cmovl")) { pass MNEM_CMOVL; }
+    if (raw text_reads_ci(s, at, len, "cmovge")) { pass MNEM_CMOVGE; }
+    if (raw text_reads_ci(s, at, len, "cmovle")) { pass MNEM_CMOVLE; }
+    if (raw text_reads_ci(s, at, len, "cmovg")) { pass MNEM_CMOVG; }
+    if (raw text_reads_ci(s, at, len, "cmovc")) { pass MNEM_CMOVB; }
+    if (raw text_reads_ci(s, at, len, "cmovnae")) { pass MNEM_CMOVB; }
+    if (raw text_reads_ci(s, at, len, "cmovnb")) { pass MNEM_CMOVAE; }
+    if (raw text_reads_ci(s, at, len, "cmovnc")) { pass MNEM_CMOVAE; }
+    if (raw text_reads_ci(s, at, len, "cmovz")) { pass MNEM_CMOVE; }
+    if (raw text_reads_ci(s, at, len, "cmovnz")) { pass MNEM_CMOVNE; }
+    if (raw text_reads_ci(s, at, len, "cmovna")) { pass MNEM_CMOVBE; }
+    if (raw text_reads_ci(s, at, len, "cmovnbe")) { pass MNEM_CMOVA; }
+    if (raw text_reads_ci(s, at, len, "cmovpe")) { pass MNEM_CMOVP; }
+    if (raw text_reads_ci(s, at, len, "cmovpo")) { pass MNEM_CMOVNP; }
+    if (raw text_reads_ci(s, at, len, "cmovnge")) { pass MNEM_CMOVL; }
+    if (raw text_reads_ci(s, at, len, "cmovnl")) { pass MNEM_CMOVGE; }
+    if (raw text_reads_ci(s, at, len, "cmovng")) { pass MNEM_CMOVLE; }
+    if (raw text_reads_ci(s, at, len, "cmovnle")) { pass MNEM_CMOVG; }
     pass NO_MNEM;
 };
-
 func:base_row = InsnDesc(MnemId:m, uint8:opcode) never fails {
     pass InsnDesc{
         mnemonic: m, modes: 04hexu8, feature: CpuFeature.Base,
@@ -111,6 +305,517 @@ func:alu = NIL(List<InsnDesc>->:rows, MnemId:m, ModRmKind:digit,
     r.route = [OperandRoute.Fixed, OperandRoute.Imm0, OperandRoute.None, OperandRoute.None];
     r.imm = [ImmKind.IdSigned, ImmKind.None];
     drop list_push(rows, r);
+    pass NIL;
+};
+
+
+// More row shapes, for the core set below.
+
+func:m_rm_reg = NIL(List<InsnDesc>->:rows, MnemId:m, uint8:map, uint8:prefix, uint8:opcode,
+                    OperandPat:rm, OperandPat:reg, OpSize:size, bool:reg_first, uint8:allow) never fails {
+    InsnDesc:r = raw base_row(m, opcode);
+    r.map = map;
+    r.prefix = prefix;
+    r.modrm = ModRmKind.SlashR;
+    r.opsize = size;
+    r.allow = allow;
+    if (reg_first) {
+        r.ops = [reg, rm, OperandPat.None, OperandPat.None];
+        r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None];
+    } else {
+        r.ops = [rm, reg, OperandPat.None, OperandPat.None];
+        r.route = [OperandRoute.ModRmRm, OperandRoute.ModRmReg, OperandRoute.None, OperandRoute.None];
+    }
+    drop list_push(rows, r);
+    pass NIL;
+};
+
+func:m_rm_imm = NIL(List<InsnDesc>->:rows, MnemId:m, uint8:map, uint8:prefix, uint8:opcode, ModRmKind:digit,
+                    OperandPat:rm, OpSize:size, ImmKind:imm, uint8:allow) never fails {
+    InsnDesc:r = raw base_row(m, opcode);
+    r.map = map;
+    r.prefix = prefix;
+    r.modrm = digit;
+    r.opsize = size;
+    r.allow = allow;
+    r.ops = [rm, OperandPat.Imm, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.ModRmRm, OperandRoute.Imm0, OperandRoute.None, OperandRoute.None];
+    r.imm = [imm, ImmKind.None];
+    drop list_push(rows, r);
+    pass NIL;
+};
+
+func:m_rm = NIL(List<InsnDesc>->:rows, MnemId:m, uint8:map, uint8:prefix, uint8:opcode, ModRmKind:digit,
+                OperandPat:rm, OpSize:size, uint8:allow) never fails {
+    InsnDesc:r = raw base_row(m, opcode);
+    r.map = map;
+    r.prefix = prefix;
+    r.modrm = digit;
+    r.opsize = size;
+    r.allow = allow;
+    r.ops = [rm, OperandPat.None, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    pass NIL;
+};
+
+func:m_reg_rm_imm = NIL(List<InsnDesc>->:rows, MnemId:m, uint8:map, uint8:opcode,
+                        OperandPat:reg, OperandPat:rm, OpSize:size, ImmKind:imm) never fails {
+    InsnDesc:r = raw base_row(m, opcode);
+    r.map = map;
+    r.modrm = ModRmKind.SlashR;
+    r.opsize = size;
+    r.ops = [reg, rm, OperandPat.Imm, OperandPat.None];
+    r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.Imm0, OperandRoute.None];
+    r.imm = [imm, ImmKind.None];
+    drop list_push(rows, r);
+    pass NIL;
+};
+
+func:m_rm_reg_imm = NIL(List<InsnDesc>->:rows, MnemId:m, uint8:map, uint8:opcode,
+                        OperandPat:rm, OperandPat:reg, OpSize:size, ImmKind:imm) never fails {
+    InsnDesc:r = raw base_row(m, opcode);
+    r.map = map;
+    r.modrm = ModRmKind.SlashR;
+    r.opsize = size;
+    r.ops = [rm, reg, OperandPat.Imm, OperandPat.None];
+    r.route = [OperandRoute.ModRmRm, OperandRoute.ModRmReg, OperandRoute.Imm0, OperandRoute.None];
+    r.imm = [imm, ImmKind.None];
+    drop list_push(rows, r);
+    pass NIL;
+};
+
+func:m_rm_reg_cl = NIL(List<InsnDesc>->:rows, MnemId:m, uint8:map, uint8:opcode,
+                       OperandPat:rm, OperandPat:reg, OpSize:size) never fails {
+    InsnDesc:r = raw base_row(m, opcode);
+    r.map = map;
+    r.modrm = ModRmKind.SlashR;
+    r.opsize = size;
+    r.ops = [rm, reg, OperandPat.RegCl, OperandPat.None];
+    r.route = [OperandRoute.ModRmRm, OperandRoute.ModRmReg, OperandRoute.Fixed, OperandRoute.None];
+    drop list_push(rows, r);
+    pass NIL;
+};
+
+func:m_low3 = NIL(List<InsnDesc>->:rows, MnemId:m, uint8:map, uint8:opcode, OperandPat:reg, OpSize:size) never fails {
+    InsnDesc:r = raw base_row(m, opcode);
+    r.map = map;
+    r.opsize = size;
+    r.ops = [reg, OperandPat.None, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.OpcodeLow3, OperandRoute.None, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    pass NIL;
+};
+
+func:m_rel = NIL(List<InsnDesc>->:rows, MnemId:m, uint8:map, uint8:opcode, ImmKind:rel) never fails {
+    InsnDesc:r = raw base_row(m, opcode);
+    r.map = map;
+    r.ops = [OperandPat.Imm, OperandPat.None, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.Imm0, OperandRoute.None, OperandRoute.None, OperandRoute.None];
+    r.imm = [rel, ImmKind.None];
+    drop list_push(rows, r);
+    pass NIL;
+};
+
+func:m_none = NIL(List<InsnDesc>->:rows, MnemId:m, uint8:map, uint8:prefix, uint8:opcode, OpSize:size, uint8:allow) never fails {
+    InsnDesc:r = raw base_row(m, opcode);
+    r.map = map;
+    r.prefix = prefix;
+    r.opsize = size;
+    r.allow = allow;
+    drop list_push(rows, r);
+    pass NIL;
+};
+
+func:m_none_digit = NIL(List<InsnDesc>->:rows, MnemId:m, uint8:map, uint8:opcode, ModRmKind:digit) never fails {
+    InsnDesc:r = raw base_row(m, opcode);
+    r.map = map;
+    r.modrm = digit;
+    drop list_push(rows, r);
+    pass NIL;
+};
+
+// inc/dec/neg/not/mul-family: one r/m operand, four sizes, two opcodes.
+func:m_unary = NIL(List<InsnDesc>->:rows, MnemId:m, uint8:op8, uint8:op, ModRmKind:digit, uint8:allow) never fails {
+    drop m_rm(rows, m, 0u8, 0u8, op, digit, OperandPat.Rm64, OpSize.O64, allow);
+    drop m_rm(rows, m, 0u8, 0u8, op, digit, OperandPat.Rm32, OpSize.O32, allow);
+    drop m_rm(rows, m, 0u8, 0u8, op, digit, OperandPat.Rm16, OpSize.O16, allow);
+    drop m_rm(rows, m, 0u8, 0u8, op8, digit, OperandPat.Rm8, OpSize.Fixed, allow);
+    pass NIL;
+};
+
+// Shifts and rotates: by 1, by cl, and by imm8.
+func:m_shift = NIL(List<InsnDesc>->:rows, MnemId:m, ModRmKind:digit) never fails {
+    drop m_rm_imm(rows, m, 0u8, 0u8, 0D1hexu8, digit, OperandPat.Rm64, OpSize.O64, ImmKind.IbOne, 0u8);
+    drop m_rm_imm(rows, m, 0u8, 0u8, 0D1hexu8, digit, OperandPat.Rm32, OpSize.O32, ImmKind.IbOne, 0u8);
+    drop m_rm_imm(rows, m, 0u8, 0u8, 0D1hexu8, digit, OperandPat.Rm16, OpSize.O16, ImmKind.IbOne, 0u8);
+    drop m_rm_imm(rows, m, 0u8, 0u8, 0D0hexu8, digit, OperandPat.Rm8, OpSize.Fixed, ImmKind.IbOne, 0u8);
+    drop m_rm_imm(rows, m, 0u8, 0u8, 0C1hexu8, digit, OperandPat.Rm64, OpSize.O64, ImmKind.Ib, 0u8);
+    drop m_rm_imm(rows, m, 0u8, 0u8, 0C1hexu8, digit, OperandPat.Rm32, OpSize.O32, ImmKind.Ib, 0u8);
+    drop m_rm_imm(rows, m, 0u8, 0u8, 0C1hexu8, digit, OperandPat.Rm16, OpSize.O16, ImmKind.Ib, 0u8);
+    drop m_rm_imm(rows, m, 0u8, 0u8, 0C0hexu8, digit, OperandPat.Rm8, OpSize.Fixed, ImmKind.Ib, 0u8);
+    // by cl: the second operand is the register cl itself
+    InsnDesc:r = raw base_row(m, 0D3hexu8);
+    r.modrm = digit;
+    r.opsize = OpSize.O64;
+    r.ops = [OperandPat.Rm64, OperandPat.RegCl, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.ModRmRm, OperandRoute.Fixed, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    r = raw base_row(m, 0D3hexu8);
+    r.modrm = digit;
+    r.opsize = OpSize.O32;
+    r.ops = [OperandPat.Rm32, OperandPat.RegCl, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.ModRmRm, OperandRoute.Fixed, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    r = raw base_row(m, 0D3hexu8);
+    r.modrm = digit;
+    r.opsize = OpSize.O16;
+    r.ops = [OperandPat.Rm16, OperandPat.RegCl, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.ModRmRm, OperandRoute.Fixed, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    r = raw base_row(m, 0D2hexu8);
+    r.modrm = digit;
+    r.ops = [OperandPat.Rm8, OperandPat.RegCl, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.ModRmRm, OperandRoute.Fixed, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    pass NIL;
+};
+
+// The core integer set beyond the thin ten (WP-21). Near branches only:
+// the short forms need layout's latches and arrive with WP-26.
+func:rows_core = NIL(List<InsnDesc>->:rows) never fails {
+    // The rest of the ALU group, in the same five shapes as add's.
+    drop alu(rows, MNEM_OR, ModRmKind.Slash1, 008hexu8, 009hexu8, 00Ahexu8, 00Bhexu8, 00Chexu8, 00Dhexu8);
+    drop alu(rows, MNEM_ADC, ModRmKind.Slash2, 010hexu8, 011hexu8, 012hexu8, 013hexu8, 014hexu8, 015hexu8);
+    drop alu(rows, MNEM_SBB, ModRmKind.Slash3, 018hexu8, 019hexu8, 01Ahexu8, 01Bhexu8, 01Chexu8, 01Dhexu8);
+    drop alu(rows, MNEM_AND, ModRmKind.Slash4, 020hexu8, 021hexu8, 022hexu8, 023hexu8, 024hexu8, 025hexu8);
+    drop alu(rows, MNEM_CMP, ModRmKind.Slash7, 038hexu8, 039hexu8, 03Ahexu8, 03Bhexu8, 03Chexu8, 03Dhexu8);
+    // test
+    drop rm_reg(rows, MNEM_TEST, 085hexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, false, 0u8);
+    drop rm_reg(rows, MNEM_TEST, 085hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, false, 0u8);
+    drop rm_reg(rows, MNEM_TEST, 085hexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, false, 0u8);
+    drop rm_reg(rows, MNEM_TEST, 084hexu8, OperandPat.Rm8, OperandPat.Reg8, OpSize.Fixed, false, 0u8);
+    drop rm_imm(rows, MNEM_TEST, 0F7hexu8, ModRmKind.Slash0, OperandPat.Rm64, OpSize.O64, ImmKind.IdSigned, 0u8);
+    drop rm_imm(rows, MNEM_TEST, 0F7hexu8, ModRmKind.Slash0, OperandPat.Rm32, OpSize.O32, ImmKind.Id, 0u8);
+    drop rm_imm(rows, MNEM_TEST, 0F7hexu8, ModRmKind.Slash0, OperandPat.Rm16, OpSize.O16, ImmKind.Iw, 0u8);
+    drop rm_imm(rows, MNEM_TEST, 0F6hexu8, ModRmKind.Slash0, OperandPat.Rm8, OpSize.Fixed, ImmKind.Ib, 0u8);
+    InsnDesc:r = raw base_row(MNEM_TEST, 0A8hexu8);
+    r.ops = [OperandPat.FixedReg, OperandPat.Imm, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.Fixed, OperandRoute.Imm0, OperandRoute.None, OperandRoute.None];
+    r.imm = [ImmKind.Ib, ImmKind.None];
+    drop list_push(rows, r);
+    r = raw base_row(MNEM_TEST, 0A9hexu8);
+    r.opsize = OpSize.O64;
+    r.ops = [OperandPat.FixedReg, OperandPat.Imm, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.Fixed, OperandRoute.Imm0, OperandRoute.None, OperandRoute.None];
+    r.imm = [ImmKind.IdSigned, ImmKind.None];
+    drop list_push(rows, r);
+    r = raw base_row(MNEM_TEST, 0A9hexu8);
+    r.opsize = OpSize.O32;
+    r.ops = [OperandPat.FixedReg, OperandPat.Imm, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.Fixed, OperandRoute.Imm0, OperandRoute.None, OperandRoute.None];
+    r.imm = [ImmKind.Id, ImmKind.None];
+    drop list_push(rows, r);
+    r = raw base_row(MNEM_TEST, 0A9hexu8);
+    r.opsize = OpSize.O16;
+    r.ops = [OperandPat.FixedReg, OperandPat.Imm, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.Fixed, OperandRoute.Imm0, OperandRoute.None, OperandRoute.None];
+    r.imm = [ImmKind.Iw, ImmKind.None];
+    drop list_push(rows, r);
+    // xchg: between two registers the first stands in the reg field;
+    // through memory the r/m row serves. Then the accumulator forms.
+    drop rm_reg(rows, MNEM_XCHG, 087hexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, true, 1u8);
+    drop rm_reg(rows, MNEM_XCHG, 087hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, true, 1u8);
+    drop rm_reg(rows, MNEM_XCHG, 087hexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, true, 1u8);
+    drop rm_reg(rows, MNEM_XCHG, 086hexu8, OperandPat.Rm8, OperandPat.Reg8, OpSize.Fixed, true, 1u8);
+    drop rm_reg(rows, MNEM_XCHG, 087hexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, false, 1u8);
+    drop rm_reg(rows, MNEM_XCHG, 087hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, false, 1u8);
+    drop rm_reg(rows, MNEM_XCHG, 087hexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, false, 1u8);
+    drop rm_reg(rows, MNEM_XCHG, 086hexu8, OperandPat.Rm8, OperandPat.Reg8, OpSize.Fixed, false, 1u8);
+    r = raw base_row(MNEM_XCHG, 090hexu8);
+    r.opsize = OpSize.O64;
+    r.ops = [OperandPat.FixedReg, OperandPat.Reg64, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.Fixed, OperandRoute.OpcodeLow3, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    r = raw base_row(MNEM_XCHG, 090hexu8);
+    r.opsize = OpSize.O64;
+    r.ops = [OperandPat.Reg64, OperandPat.FixedReg, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.OpcodeLow3, OperandRoute.Fixed, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    r = raw base_row(MNEM_XCHG, 090hexu8);
+    r.opsize = OpSize.O32;
+    r.ops = [OperandPat.FixedReg, OperandPat.Reg32, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.Fixed, OperandRoute.OpcodeLow3, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    r = raw base_row(MNEM_XCHG, 090hexu8);
+    r.opsize = OpSize.O32;
+    r.ops = [OperandPat.Reg32, OperandPat.FixedReg, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.OpcodeLow3, OperandRoute.Fixed, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    r = raw base_row(MNEM_XCHG, 090hexu8);
+    r.opsize = OpSize.O16;
+    r.ops = [OperandPat.FixedReg, OperandPat.Reg16, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.Fixed, OperandRoute.OpcodeLow3, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    r = raw base_row(MNEM_XCHG, 090hexu8);
+    r.opsize = OpSize.O16;
+    r.ops = [OperandPat.Reg16, OperandPat.FixedReg, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.OpcodeLow3, OperandRoute.Fixed, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    // The one-operand groups.
+    drop m_unary(rows, MNEM_INC, 0FEhexu8, 0FFhexu8, ModRmKind.Slash0, 1u8);
+    drop m_unary(rows, MNEM_DEC, 0FEhexu8, 0FFhexu8, ModRmKind.Slash1, 1u8);
+    drop m_unary(rows, MNEM_NOT, 0F6hexu8, 0F7hexu8, ModRmKind.Slash2, 1u8);
+    drop m_unary(rows, MNEM_NEG, 0F6hexu8, 0F7hexu8, ModRmKind.Slash3, 1u8);
+    drop m_unary(rows, MNEM_MUL, 0F6hexu8, 0F7hexu8, ModRmKind.Slash4, 0u8);
+    drop m_unary(rows, MNEM_DIV, 0F6hexu8, 0F7hexu8, ModRmKind.Slash6, 0u8);
+    drop m_unary(rows, MNEM_IDIV, 0F6hexu8, 0F7hexu8, ModRmKind.Slash7, 0u8);
+    // imul in its three lives.
+    drop m_unary(rows, MNEM_IMUL, 0F6hexu8, 0F7hexu8, ModRmKind.Slash5, 0u8);
+    drop m_rm_reg(rows, MNEM_IMUL, 1u8, 0u8, 0AFhexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, true, 0u8);
+    drop m_rm_reg(rows, MNEM_IMUL, 1u8, 0u8, 0AFhexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, true, 0u8);
+    drop m_rm_reg(rows, MNEM_IMUL, 1u8, 0u8, 0AFhexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, true, 0u8);
+    drop m_reg_rm_imm(rows, MNEM_IMUL, 0u8, 06Bhexu8, OperandPat.Reg64, OperandPat.Rm64, OpSize.O64, ImmKind.IbSigned);
+    drop m_reg_rm_imm(rows, MNEM_IMUL, 0u8, 06Bhexu8, OperandPat.Reg32, OperandPat.Rm32, OpSize.O32, ImmKind.IbSigned);
+    drop m_reg_rm_imm(rows, MNEM_IMUL, 0u8, 06Bhexu8, OperandPat.Reg16, OperandPat.Rm16, OpSize.O16, ImmKind.IbSigned);
+    drop m_reg_rm_imm(rows, MNEM_IMUL, 0u8, 069hexu8, OperandPat.Reg64, OperandPat.Rm64, OpSize.O64, ImmKind.IdSigned);
+    drop m_reg_rm_imm(rows, MNEM_IMUL, 0u8, 069hexu8, OperandPat.Reg32, OperandPat.Rm32, OpSize.O32, ImmKind.Id);
+    drop m_reg_rm_imm(rows, MNEM_IMUL, 0u8, 069hexu8, OperandPat.Reg16, OperandPat.Rm16, OpSize.O16, ImmKind.Iw);
+    // imul reg, imm: the register is its own source.
+    InsnDesc:ri = raw base_row(MNEM_IMUL, 06Bhexu8);
+    ri.modrm = ModRmKind.SlashR;
+    ri.opsize = OpSize.O64;
+    ri.ops = [OperandPat.Reg64, OperandPat.Imm, OperandPat.None, OperandPat.None];
+    ri.route = [OperandRoute.ModRmReg, OperandRoute.Imm0, OperandRoute.None, OperandRoute.None];
+    ri.imm = [ImmKind.IbSigned, ImmKind.None];
+    drop list_push(rows, ri);
+    ri = raw base_row(MNEM_IMUL, 06Bhexu8);
+    ri.modrm = ModRmKind.SlashR;
+    ri.opsize = OpSize.O32;
+    ri.ops = [OperandPat.Reg32, OperandPat.Imm, OperandPat.None, OperandPat.None];
+    ri.route = [OperandRoute.ModRmReg, OperandRoute.Imm0, OperandRoute.None, OperandRoute.None];
+    ri.imm = [ImmKind.IbSigned, ImmKind.None];
+    drop list_push(rows, ri);
+    ri = raw base_row(MNEM_IMUL, 06Bhexu8);
+    ri.modrm = ModRmKind.SlashR;
+    ri.opsize = OpSize.O16;
+    ri.ops = [OperandPat.Reg16, OperandPat.Imm, OperandPat.None, OperandPat.None];
+    ri.route = [OperandRoute.ModRmReg, OperandRoute.Imm0, OperandRoute.None, OperandRoute.None];
+    ri.imm = [ImmKind.IbSigned, ImmKind.None];
+    drop list_push(rows, ri);
+    ri = raw base_row(MNEM_IMUL, 069hexu8);
+    ri.modrm = ModRmKind.SlashR;
+    ri.opsize = OpSize.O64;
+    ri.ops = [OperandPat.Reg64, OperandPat.Imm, OperandPat.None, OperandPat.None];
+    ri.route = [OperandRoute.ModRmReg, OperandRoute.Imm0, OperandRoute.None, OperandRoute.None];
+    ri.imm = [ImmKind.IdSigned, ImmKind.None];
+    drop list_push(rows, ri);
+    ri = raw base_row(MNEM_IMUL, 069hexu8);
+    ri.modrm = ModRmKind.SlashR;
+    ri.opsize = OpSize.O32;
+    ri.ops = [OperandPat.Reg32, OperandPat.Imm, OperandPat.None, OperandPat.None];
+    ri.route = [OperandRoute.ModRmReg, OperandRoute.Imm0, OperandRoute.None, OperandRoute.None];
+    ri.imm = [ImmKind.Id, ImmKind.None];
+    drop list_push(rows, ri);
+    ri = raw base_row(MNEM_IMUL, 069hexu8);
+    ri.modrm = ModRmKind.SlashR;
+    ri.opsize = OpSize.O16;
+    ri.ops = [OperandPat.Reg16, OperandPat.Imm, OperandPat.None, OperandPat.None];
+    ri.route = [OperandRoute.ModRmReg, OperandRoute.Imm0, OperandRoute.None, OperandRoute.None];
+    ri.imm = [ImmKind.Iw, ImmKind.None];
+    drop list_push(rows, ri);
+    // Shifts and rotates.
+    drop m_shift(rows, MNEM_ROL, ModRmKind.Slash0);
+    drop m_shift(rows, MNEM_ROR, ModRmKind.Slash1);
+    drop m_shift(rows, MNEM_RCL, ModRmKind.Slash2);
+    drop m_shift(rows, MNEM_RCR, ModRmKind.Slash3);
+    drop m_shift(rows, MNEM_SHL, ModRmKind.Slash4);
+    drop m_shift(rows, MNEM_SHR, ModRmKind.Slash5);
+    drop m_shift(rows, MNEM_SAR, ModRmKind.Slash7);
+    drop m_rm_reg_imm(rows, MNEM_SHLD, 1u8, 0A4hexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, ImmKind.Ib);
+    drop m_rm_reg_imm(rows, MNEM_SHLD, 1u8, 0A4hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, ImmKind.Ib);
+    drop m_rm_reg_imm(rows, MNEM_SHLD, 1u8, 0A4hexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, ImmKind.Ib);
+    drop m_rm_reg_cl(rows, MNEM_SHLD, 1u8, 0A5hexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64);
+    drop m_rm_reg_cl(rows, MNEM_SHLD, 1u8, 0A5hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32);
+    drop m_rm_reg_cl(rows, MNEM_SHLD, 1u8, 0A5hexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16);
+    drop m_rm_reg_imm(rows, MNEM_SHRD, 1u8, 0AChexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, ImmKind.Ib);
+    drop m_rm_reg_imm(rows, MNEM_SHRD, 1u8, 0AChexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, ImmKind.Ib);
+    drop m_rm_reg_imm(rows, MNEM_SHRD, 1u8, 0AChexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, ImmKind.Ib);
+    drop m_rm_reg_cl(rows, MNEM_SHRD, 1u8, 0ADhexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64);
+    drop m_rm_reg_cl(rows, MNEM_SHRD, 1u8, 0ADhexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32);
+    drop m_rm_reg_cl(rows, MNEM_SHRD, 1u8, 0ADhexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16);
+
+    // Bit tests and scans.
+    drop m_rm_reg(rows, MNEM_BT, 1u8, 0u8, 0A3hexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, false, 0u8);
+    drop m_rm_reg(rows, MNEM_BT, 1u8, 0u8, 0A3hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, false, 0u8);
+    drop m_rm_reg(rows, MNEM_BT, 1u8, 0u8, 0A3hexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, false, 0u8);
+    drop m_rm_reg(rows, MNEM_BTS, 1u8, 0u8, 0ABhexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, false, 1u8);
+    drop m_rm_reg(rows, MNEM_BTS, 1u8, 0u8, 0ABhexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, false, 1u8);
+    drop m_rm_reg(rows, MNEM_BTS, 1u8, 0u8, 0ABhexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, false, 1u8);
+    drop m_rm_reg(rows, MNEM_BTR, 1u8, 0u8, 0B3hexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, false, 1u8);
+    drop m_rm_reg(rows, MNEM_BTR, 1u8, 0u8, 0B3hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, false, 1u8);
+    drop m_rm_reg(rows, MNEM_BTR, 1u8, 0u8, 0B3hexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, false, 1u8);
+    drop m_rm_reg(rows, MNEM_BTC, 1u8, 0u8, 0BBhexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, false, 1u8);
+    drop m_rm_reg(rows, MNEM_BTC, 1u8, 0u8, 0BBhexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, false, 1u8);
+    drop m_rm_reg(rows, MNEM_BTC, 1u8, 0u8, 0BBhexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, false, 1u8);
+    drop m_rm_imm(rows, MNEM_BT, 1u8, 0u8, 0BAhexu8, ModRmKind.Slash4, OperandPat.Rm64, OpSize.O64, ImmKind.Ib, 0u8);
+    drop m_rm_imm(rows, MNEM_BT, 1u8, 0u8, 0BAhexu8, ModRmKind.Slash4, OperandPat.Rm32, OpSize.O32, ImmKind.Ib, 0u8);
+    drop m_rm_imm(rows, MNEM_BT, 1u8, 0u8, 0BAhexu8, ModRmKind.Slash4, OperandPat.Rm16, OpSize.O16, ImmKind.Ib, 0u8);
+    drop m_rm_imm(rows, MNEM_BTS, 1u8, 0u8, 0BAhexu8, ModRmKind.Slash5, OperandPat.Rm64, OpSize.O64, ImmKind.Ib, 1u8);
+    drop m_rm_imm(rows, MNEM_BTS, 1u8, 0u8, 0BAhexu8, ModRmKind.Slash5, OperandPat.Rm32, OpSize.O32, ImmKind.Ib, 1u8);
+    drop m_rm_imm(rows, MNEM_BTS, 1u8, 0u8, 0BAhexu8, ModRmKind.Slash5, OperandPat.Rm16, OpSize.O16, ImmKind.Ib, 1u8);
+    drop m_rm_imm(rows, MNEM_BTR, 1u8, 0u8, 0BAhexu8, ModRmKind.Slash6, OperandPat.Rm64, OpSize.O64, ImmKind.Ib, 1u8);
+    drop m_rm_imm(rows, MNEM_BTR, 1u8, 0u8, 0BAhexu8, ModRmKind.Slash6, OperandPat.Rm32, OpSize.O32, ImmKind.Ib, 1u8);
+    drop m_rm_imm(rows, MNEM_BTR, 1u8, 0u8, 0BAhexu8, ModRmKind.Slash6, OperandPat.Rm16, OpSize.O16, ImmKind.Ib, 1u8);
+    drop m_rm_imm(rows, MNEM_BTC, 1u8, 0u8, 0BAhexu8, ModRmKind.Slash7, OperandPat.Rm64, OpSize.O64, ImmKind.Ib, 1u8);
+    drop m_rm_imm(rows, MNEM_BTC, 1u8, 0u8, 0BAhexu8, ModRmKind.Slash7, OperandPat.Rm32, OpSize.O32, ImmKind.Ib, 1u8);
+    drop m_rm_imm(rows, MNEM_BTC, 1u8, 0u8, 0BAhexu8, ModRmKind.Slash7, OperandPat.Rm16, OpSize.O16, ImmKind.Ib, 1u8);
+    drop m_rm_reg(rows, MNEM_BSF, 1u8, 0u8, 0BChexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, true, 0u8);
+    drop m_rm_reg(rows, MNEM_BSF, 1u8, 0u8, 0BChexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, true, 0u8);
+    drop m_rm_reg(rows, MNEM_BSF, 1u8, 0u8, 0BChexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, true, 0u8);
+    drop m_rm_reg(rows, MNEM_BSR, 1u8, 0u8, 0BDhexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, true, 0u8);
+    drop m_rm_reg(rows, MNEM_BSR, 1u8, 0u8, 0BDhexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, true, 0u8);
+    drop m_rm_reg(rows, MNEM_BSR, 1u8, 0u8, 0BDhexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, true, 0u8);
+    drop m_rm_reg(rows, MNEM_TZCNT, 1u8, 0F3hexu8, 0BChexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, true, 0u8);
+    drop m_rm_reg(rows, MNEM_TZCNT, 1u8, 0F3hexu8, 0BChexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, true, 0u8);
+    drop m_rm_reg(rows, MNEM_TZCNT, 1u8, 0F3hexu8, 0BChexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, true, 0u8);
+    drop m_rm_reg(rows, MNEM_LZCNT, 1u8, 0F3hexu8, 0BDhexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, true, 0u8);
+    drop m_rm_reg(rows, MNEM_LZCNT, 1u8, 0F3hexu8, 0BDhexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, true, 0u8);
+    drop m_rm_reg(rows, MNEM_LZCNT, 1u8, 0F3hexu8, 0BDhexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, true, 0u8);
+    drop m_rm_reg(rows, MNEM_POPCNT, 1u8, 0F3hexu8, 0B8hexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, true, 0u8);
+    drop m_rm_reg(rows, MNEM_POPCNT, 1u8, 0F3hexu8, 0B8hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, true, 0u8);
+    drop m_rm_reg(rows, MNEM_POPCNT, 1u8, 0F3hexu8, 0B8hexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, true, 0u8);
+    // Extending moves.
+    drop m_rm_reg(rows, MNEM_MOVZX, 1u8, 0u8, 0B6hexu8, OperandPat.Rm8, OperandPat.Reg64, OpSize.O64, true, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVZX, 1u8, 0u8, 0B6hexu8, OperandPat.Rm8, OperandPat.Reg32, OpSize.O32, true, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVZX, 1u8, 0u8, 0B6hexu8, OperandPat.Rm8, OperandPat.Reg16, OpSize.O16, true, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVZX, 1u8, 0u8, 0B7hexu8, OperandPat.Rm16, OperandPat.Reg64, OpSize.O64, true, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVZX, 1u8, 0u8, 0B7hexu8, OperandPat.Rm16, OperandPat.Reg32, OpSize.O32, true, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVSX, 1u8, 0u8, 0BEhexu8, OperandPat.Rm8, OperandPat.Reg64, OpSize.O64, true, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVSX, 1u8, 0u8, 0BEhexu8, OperandPat.Rm8, OperandPat.Reg32, OpSize.O32, true, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVSX, 1u8, 0u8, 0BEhexu8, OperandPat.Rm8, OperandPat.Reg16, OpSize.O16, true, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVSX, 1u8, 0u8, 0BFhexu8, OperandPat.Rm16, OperandPat.Reg64, OpSize.O64, true, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVSX, 1u8, 0u8, 0BFhexu8, OperandPat.Rm16, OperandPat.Reg32, OpSize.O32, true, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVSXD, 0u8, 0u8, 063hexu8, OperandPat.Rm32, OperandPat.Reg64, OpSize.O64, true, 0u8);
+    // Byte swaps and the atomic pair.
+    drop m_low3(rows, MNEM_BSWAP, 1u8, 0C8hexu8, OperandPat.Reg64, OpSize.O64);
+    drop m_low3(rows, MNEM_BSWAP, 1u8, 0C8hexu8, OperandPat.Reg32, OpSize.O32);
+    drop m_rm_reg(rows, MNEM_CMPXCHG, 1u8, 0u8, 0B1hexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, false, 1u8);
+    drop m_rm_reg(rows, MNEM_CMPXCHG, 1u8, 0u8, 0B1hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, false, 1u8);
+    drop m_rm_reg(rows, MNEM_CMPXCHG, 1u8, 0u8, 0B1hexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, false, 1u8);
+    drop m_rm_reg(rows, MNEM_CMPXCHG, 1u8, 0u8, 0B0hexu8, OperandPat.Rm8, OperandPat.Reg8, OpSize.Fixed, false, 1u8);
+    drop m_rm_reg(rows, MNEM_XADD, 1u8, 0u8, 0C1hexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, false, 1u8);
+    drop m_rm_reg(rows, MNEM_XADD, 1u8, 0u8, 0C1hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, false, 1u8);
+    drop m_rm_reg(rows, MNEM_XADD, 1u8, 0u8, 0C1hexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, false, 1u8);
+    drop m_rm_reg(rows, MNEM_XADD, 1u8, 0u8, 0C0hexu8, OperandPat.Rm8, OperandPat.Reg8, OpSize.Fixed, false, 1u8);
+    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F0hexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, true, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F0hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, true, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F0hexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, true, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F1hexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, false, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F1hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, false, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F1hexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, false, 0u8);
+    drop m_rm_reg(rows, MNEM_CRC32, 2u8, 0F2hexu8, 0F1hexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, true, 0u8);
+    drop m_rm_reg(rows, MNEM_CRC32, 2u8, 0F2hexu8, 0F1hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, true, 0u8);
+    drop m_rm_reg(rows, MNEM_CRC32, 2u8, 0F2hexu8, 0F1hexu8, OperandPat.Rm16, OperandPat.Reg32, OpSize.O32, true, 0u8);
+    drop m_rm_reg(rows, MNEM_CRC32, 2u8, 0F2hexu8, 0F0hexu8, OperandPat.Rm8, OperandPat.Reg32, OpSize.O32, true, 0u8);
+    // Near conditional branches and sets and moves: the condition stands
+    // in the opcode's low four bits, and each has its own mnemonic here.
+    MnemId[16]:jcc = [MNEM_JO, MNEM_JNO, MNEM_JB, MNEM_JAE, MNEM_JE, MNEM_JNE, MNEM_JBE, MNEM_JA,
+                      MNEM_JS, MNEM_JNS, MNEM_JP, MNEM_JNP, MNEM_JL, MNEM_JGE, MNEM_JLE, MNEM_JG];
+    MnemId[16]:setcc = [MNEM_SETO, MNEM_SETNO, MNEM_SETB, MNEM_SETAE, MNEM_SETE, MNEM_SETNE, MNEM_SETBE, MNEM_SETA,
+                        MNEM_SETS, MNEM_SETNS, MNEM_SETP, MNEM_SETNP, MNEM_SETL, MNEM_SETGE, MNEM_SETLE, MNEM_SETG];
+    MnemId[16]:cmovcc = [MNEM_CMOVO, MNEM_CMOVNO, MNEM_CMOVB, MNEM_CMOVAE, MNEM_CMOVE, MNEM_CMOVNE, MNEM_CMOVBE, MNEM_CMOVA,
+                         MNEM_CMOVS, MNEM_CMOVNS, MNEM_CMOVP, MNEM_CMOVNP, MNEM_CMOVL, MNEM_CMOVGE, MNEM_CMOVLE, MNEM_CMOVG];
+    for (int64:cc in 0i64...16i64) {
+        drop m_rel(rows, jcc[cc], 1u8, 080hexu8 + (cc =>! uint8), ImmKind.Rel32);
+        drop m_rm(rows, setcc[cc], 1u8, 0u8, 090hexu8 + (cc =>! uint8), ModRmKind.Slash0, OperandPat.Rm8, OpSize.Fixed, 0u8);
+        drop m_rm_reg(rows, cmovcc[cc], 1u8, 0u8, 040hexu8 + (cc =>! uint8), OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, true, 0u8);
+        drop m_rm_reg(rows, cmovcc[cc], 1u8, 0u8, 040hexu8 + (cc =>! uint8), OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, true, 0u8);
+        drop m_rm_reg(rows, cmovcc[cc], 1u8, 0u8, 040hexu8 + (cc =>! uint8), OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, true, 0u8);
+    }
+
+    // Loops and the short-only branches (their size never changes).
+    drop m_rel(rows, MNEM_LOOP, 0u8, 0E2hexu8, ImmKind.Rel8);
+    drop m_rel(rows, MNEM_LOOPE, 0u8, 0E1hexu8, ImmKind.Rel8);
+    drop m_rel(rows, MNEM_LOOPNE, 0u8, 0E0hexu8, ImmKind.Rel8);
+    drop m_rel(rows, MNEM_JRCXZ, 0u8, 0E3hexu8, ImmKind.Rel8);
+    // Flags, stack and miscellany with no operands.
+    drop m_none(rows, MNEM_PUSHF, 0u8, 0u8, 09Chexu8, OpSize.Default64, 0u8);
+    drop m_none(rows, MNEM_POPF, 0u8, 0u8, 09Dhexu8, OpSize.Default64, 0u8);
+    drop m_none(rows, MNEM_LAHF, 0u8, 0u8, 09Fhexu8, OpSize.Fixed, 0u8);
+    drop m_none(rows, MNEM_SAHF, 0u8, 0u8, 09Ehexu8, OpSize.Fixed, 0u8);
+    drop m_none(rows, MNEM_CLC, 0u8, 0u8, 0F8hexu8, OpSize.Fixed, 0u8);
+    drop m_none(rows, MNEM_STC, 0u8, 0u8, 0F9hexu8, OpSize.Fixed, 0u8);
+    drop m_none(rows, MNEM_CMC, 0u8, 0u8, 0F5hexu8, OpSize.Fixed, 0u8);
+    drop m_none(rows, MNEM_CLD, 0u8, 0u8, 0FChexu8, OpSize.Fixed, 0u8);
+    drop m_none(rows, MNEM_STD, 0u8, 0u8, 0FDhexu8, OpSize.Fixed, 0u8);
+    drop m_none(rows, MNEM_CLI, 0u8, 0u8, 0FAhexu8, OpSize.Fixed, 0u8);
+    drop m_none(rows, MNEM_STI, 0u8, 0u8, 0FBhexu8, OpSize.Fixed, 0u8);
+    drop m_none(rows, MNEM_SYSCALL, 1u8, 0u8, 005hexu8, OpSize.Fixed, 0u8);
+    drop m_none(rows, MNEM_SYSRET, 1u8, 0u8, 007hexu8, OpSize.Fixed, 0u8);
+    drop m_none(rows, MNEM_CPUID, 1u8, 0u8, 0A2hexu8, OpSize.Fixed, 0u8);
+    drop m_none(rows, MNEM_RDTSC, 1u8, 0u8, 031hexu8, OpSize.Fixed, 0u8);
+    drop m_none_digit(rows, MNEM_LFENCE, 1u8, 0AEhexu8, ModRmKind.Slash5);
+    drop m_none_digit(rows, MNEM_MFENCE, 1u8, 0AEhexu8, ModRmKind.Slash6);
+    drop m_none_digit(rows, MNEM_SFENCE, 1u8, 0AEhexu8, ModRmKind.Slash7);
+    drop m_none(rows, MNEM_PAUSE, 0u8, 0F3hexu8, 090hexu8, OpSize.Fixed, 0u8);
+    drop m_none(rows, MNEM_INT3, 0u8, 0u8, 0CChexu8, OpSize.Fixed, 0u8);
+    drop m_none(rows, MNEM_UD2, 1u8, 0u8, 00Bhexu8, OpSize.Fixed, 0u8);
+    drop m_none(rows, MNEM_HLT, 0u8, 0u8, 0F4hexu8, OpSize.Fixed, 0u8);
+    drop m_none(rows, MNEM_LEAVE, 0u8, 0u8, 0C9hexu8, OpSize.Default64, 0u8);
+    drop m_none(rows, MNEM_XLAT, 0u8, 0u8, 0D7hexu8, OpSize.Fixed, 0u8);
+    r = raw base_row(MNEM_INT, 0CDhexu8);
+    r.ops = [OperandPat.Imm, OperandPat.None, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.Imm0, OperandRoute.None, OperandRoute.None, OperandRoute.None];
+    r.imm = [ImmKind.Ib, ImmKind.None];
+    drop list_push(rows, r);
+    r = raw base_row(MNEM_ENTER, 0C8hexu8);
+    r.opsize = OpSize.Default64;
+    r.ops = [OperandPat.Imm, OperandPat.Imm, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.Imm0, OperandRoute.Imm1, OperandRoute.None, OperandRoute.None];
+    r.imm = [ImmKind.Iw, ImmKind.Ib];
+    drop list_push(rows, r);
+    drop m_none(rows, MNEM_RETF, 0u8, 0u8, 0CBhexu8, OpSize.Default64, 0u8);
+    r = raw base_row(MNEM_RETF, 0CAhexu8);
+    r.opsize = OpSize.Default64;
+    r.ops = [OperandPat.Imm, OperandPat.None, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.Imm0, OperandRoute.None, OperandRoute.None, OperandRoute.None];
+    r.imm = [ImmKind.Iw, ImmKind.None];
+    drop list_push(rows, r);
+    // The sign-extension shorthands.
+    drop m_none(rows, MNEM_CBW, 0u8, 0u8, 098hexu8, OpSize.O16, 0u8);
+    drop m_none(rows, MNEM_CWDE, 0u8, 0u8, 098hexu8, OpSize.O32, 0u8);
+    drop m_none(rows, MNEM_CDQE, 0u8, 0u8, 098hexu8, OpSize.O64, 0u8);
+    drop m_none(rows, MNEM_CWD, 0u8, 0u8, 099hexu8, OpSize.O16, 0u8);
+    drop m_none(rows, MNEM_CDQ, 0u8, 0u8, 099hexu8, OpSize.O32, 0u8);
+    drop m_none(rows, MNEM_CQO, 0u8, 0u8, 099hexu8, OpSize.O64, 0u8);
+    // String instructions; rep and repne stand in front as prefixes.
+    drop m_none(rows, MNEM_MOVSB, 0u8, 0u8, 0A4hexu8, OpSize.Fixed, 2u8);
+    drop m_none(rows, MNEM_MOVSW, 0u8, 0u8, 0A5hexu8, OpSize.O16, 2u8);
+    drop m_none(rows, MNEM_MOVSD, 0u8, 0u8, 0A5hexu8, OpSize.O32, 2u8);
+    drop m_none(rows, MNEM_MOVSQ, 0u8, 0u8, 0A5hexu8, OpSize.O64, 2u8);
+    drop m_none(rows, MNEM_CMPSB, 0u8, 0u8, 0A6hexu8, OpSize.Fixed, 6u8);
+    drop m_none(rows, MNEM_CMPSW, 0u8, 0u8, 0A7hexu8, OpSize.O16, 6u8);
+    drop m_none(rows, MNEM_CMPSD, 0u8, 0u8, 0A7hexu8, OpSize.O32, 6u8);
+    drop m_none(rows, MNEM_CMPSQ, 0u8, 0u8, 0A7hexu8, OpSize.O64, 6u8);
+    drop m_none(rows, MNEM_STOSB, 0u8, 0u8, 0AAhexu8, OpSize.Fixed, 2u8);
+    drop m_none(rows, MNEM_STOSW, 0u8, 0u8, 0ABhexu8, OpSize.O16, 2u8);
+    drop m_none(rows, MNEM_STOSD, 0u8, 0u8, 0ABhexu8, OpSize.O32, 2u8);
+    drop m_none(rows, MNEM_STOSQ, 0u8, 0u8, 0ABhexu8, OpSize.O64, 2u8);
+    drop m_none(rows, MNEM_LODSB, 0u8, 0u8, 0AChexu8, OpSize.Fixed, 2u8);
+    drop m_none(rows, MNEM_LODSW, 0u8, 0u8, 0ADhexu8, OpSize.O16, 2u8);
+    drop m_none(rows, MNEM_LODSD, 0u8, 0u8, 0ADhexu8, OpSize.O32, 2u8);
+    drop m_none(rows, MNEM_LODSQ, 0u8, 0u8, 0ADhexu8, OpSize.O64, 2u8);
+    drop m_none(rows, MNEM_SCASB, 0u8, 0u8, 0AEhexu8, OpSize.Fixed, 6u8);
+    drop m_none(rows, MNEM_SCASW, 0u8, 0u8, 0AFhexu8, OpSize.O16, 6u8);
+    drop m_none(rows, MNEM_SCASD, 0u8, 0u8, 0AFhexu8, OpSize.O32, 6u8);
+    drop m_none(rows, MNEM_SCASQ, 0u8, 0u8, 0AFhexu8, OpSize.O64, 6u8);
+    // Cache hints.
+    drop m_rm(rows, MNEM_CLFLUSH, 1u8, 0u8, 0AEhexu8, ModRmKind.Slash7, OperandPat.Mem8, OpSize.Fixed, 0u8);
+    drop m_rm(rows, MNEM_PREFETCHNTA, 1u8, 0u8, 018hexu8, ModRmKind.Slash0, OperandPat.Mem8, OpSize.Fixed, 0u8);
+    drop m_rm(rows, MNEM_PREFETCHT0, 1u8, 0u8, 018hexu8, ModRmKind.Slash1, OperandPat.Mem8, OpSize.Fixed, 0u8);
+    drop m_rm(rows, MNEM_PREFETCHT1, 1u8, 0u8, 018hexu8, ModRmKind.Slash2, OperandPat.Mem8, OpSize.Fixed, 0u8);
+    drop m_rm(rows, MNEM_PREFETCHT2, 1u8, 0u8, 018hexu8, ModRmKind.Slash3, OperandPat.Mem8, OpSize.Fixed, 0u8);
     pass NIL;
 };
 
@@ -242,5 +947,6 @@ pub func:build_rows = List<InsnDesc>() never fails {
     r = raw base_row(MNEM_NOP, 090hexu8);
     r.modes = 07hexu8;
     drop list_push(@rows, r);
+    drop rows_core(@rows);
     pass move(rows);
 };
