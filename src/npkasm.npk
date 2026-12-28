@@ -1,0 +1,213 @@
+// npkasm: a clean-room NASM-inspired x86-64 assembler in Nitpick.
+// The program's top level (WP-33): make the session, read the command
+// line, assemble, lay out, write the object. No output file is left
+// behind unless every step came through clean.
+
+mod:npkasm;
+
+use "../.nitpick/lib/nio.npk".*;
+use "./contracts/handles.npk".*;
+use "./contracts/loc.npk".*;
+use "./contracts/session.npk".*;
+use "./contracts/tokens.npk".*;
+use "./contracts/encoder_spec.npk".*;
+use "./contracts/ast.npk".*;
+use "./contracts/diag_catalog.npk".*;
+use "./source/intern.npk".*;
+use "./source/pool.npk".*;
+use "./source/diag.npk".*;
+use "./driver/cli.npk".*;
+use "./pp/macro_core.npk".*;
+use "./parse/parser.npk".*;
+use "./encode/table_gpr.npk".*;
+use "./layout/relax.npk".*;
+use "./emit/elf64.npk".*;
+
+error:CannotWrite;
+
+// A fresh session: every table gets its dummy at slot 0, so a handle of
+// 0 is "none" and never a row anyone reads by mistake.
+func:new_session = Session() never fails {
+    Session:s = Session{
+        opt: raw default_options(), err: raw nio_stderr(),
+        errors: 0i64, warnings: 0i64, stopped: false, broken_output: false,
+        defect: false, silent: false,
+        text: raw list_init::<uint8>(8192i64),
+        files: raw list_init::<SourceFile>(8i64),
+        lines: raw list_init::<int64>(1024i64),
+        names: raw list_init::<NameEntry>(256i64),
+        name_slots: raw list_init::<int32>(1024i64),
+        syms: raw list_init::<AsmSym>(256i64),
+        macros: raw list_init::<MacroDef>(64i64),
+        macro_params: raw list_init::<MacroParam>(64i64),
+        macro_tokens: raw list_init::<Tok>(1024i64),
+        exp_tokens: raw list_init::<Tok>(1024i64),
+        exps: raw list_init::<Expansion>(64i64),
+        ctx_stack: raw list_init::<CtxFrame>(8i64),
+        ctx_counter: 0i64,
+        conds: raw list_init::<CondFrame>(8i64),
+        macro_depth: 0i64, include_depth: 0i64, tokens_made: 0i64,
+        source_bytes: 0i64, macro_serial: 0i64,
+        sections: raw list_init::<Section>(8i64),
+        stmts: raw list_init::<Stmt>(1024i64),
+        insns: raw list_init::<Insn>(1024i64),
+        exprs: raw list_init::<ExprNode>(1024i64),
+        data_items: raw list_init::<DataItem>(256i64),
+        latches: raw list_init::<Latch>(64i64),
+        procs: raw list_init::<Proc>(8i64),
+        cur_sec: NO_SEC, cur_global: NO_SYM, bits: 64i64, default_rel: false,
+        org_value: 0u64, has_org: false,
+        fixups: raw list_init::<Fixup>(256i64),
+        cfi_ops: raw list_init::<CfiOp>(64i64),
+        out_bytes: raw list_init::<uint8>(8192i64) };
+    for (int64:i in 0i64...1024i64) { drop list_push(@s.name_slots, 0i32); }
+    drop list_push(@s.files, SourceFile{
+        name: NO_STR, path: NO_STR, folder: NO_STR, at: 0i64, len: 0i64,
+        first_line: 0i64, line_count: 0i64, included_at: NO_LOC });
+    drop list_push(@s.names, NameEntry{ at: 0i64, len: 0i64, hash: 0u64, sym: NO_SYM, macro_id: NO_MACRO, sec: NO_SEC });
+    drop list_push(@s.syms, AsmSym{
+        name: NO_STR, kind: SymKind.Undef, sec: NO_SEC, value: 0u64, equ: NO_EXPR,
+        size: 0u64, size_expr: NO_EXPR, common_align: 0i64,
+        bind: 0u8, vis: 0u8, typ: 0u8, defined: false, defined_at: NO_LOC });
+    drop list_push(@s.macros, MacroDef{
+        name: NO_STR, kind: MacroKind.Single, body_first: 0i64, body_count: 0i64,
+        min_args: 0i64, max_args: 0i64, greedy: false, is_assign: false, assign_value: 0u64,
+        params_first: 0i64 - 1i64, params_count: 0i64, active: false, loc: NO_LOC });
+    drop list_push(@s.exps, Expansion{ which: NO_MACRO, loc: NO_LOC, first: 0i64, count: 0i64 });
+    List<uint8>:no_bytes = raw list_init::<uint8>(1i64);
+    drop list_push(@s.sections, Section{
+        name: NO_STR, sec_type: 0i64, flags: 0u64, align: 0i64, entsize: 0i64,
+        bytes: move(no_bytes), size: 0u64 });
+    drop list_push(@s.stmts, Stmt{
+        kind: StmtKind.Empty, sec: NO_SEC, label: NO_SYM, insn: NO_INSN,
+        data_first: 0i64, data_count: 0i64, times: NO_EXPR, elem_size: 0i64,
+        loc: NO_LOC, bits: 64i64, offset: 0u64, latch: 0i64 - 1i64 });
+    drop list_push(@s.insns, Insn{
+        mnem: NO_MNEM, ops: [NO_OPERAND, NO_OPERAND, NO_OPERAND, NO_OPERAND],
+        op_count: 0i64, prefixes: 0u8, loc: NO_LOC });
+    drop list_push(@s.exprs, ExprNode{
+        op: ExprOp.Const, lhs: NO_EXPR, rhs: NO_EXPR, third: NO_EXPR,
+        value: 0u64, sym: NO_SYM, loc: NO_LOC });
+    drop list_push(@s.procs, Proc{
+        name: NO_SYM, sec: NO_SEC, first_stmt: 0i64, last_stmt: 0i64,
+        nounwind: false, saves_mask: 0i64, locals: 0i64, loc: NO_LOC });
+    pass move(s);
+};
+
+// One file's bytes, or nothing with the reason said as SRC_READ.
+func:read_input = string(Session->:s, string:path, bool->:ok) never fails {
+    Result<cstring>:cr = to_cstring(path);
+    if (cr.is_error) { drop err(s, NO_LOC, SRC_READ, path); <-ok = false; pass ""; }
+    Result<string>:r = read_file(cr.value);
+    if (r.is_error) { drop err(s, NO_LOC, SRC_READ, path); <-ok = false; pass ""; }
+    <-ok = true;
+    pass move(r.value);
+};
+
+// The command line's -D and -U, as a file of %defines in front of the rest.
+func:defines_file = string(Session->:s) never fails {
+    string:content = "";
+    for (int64:i in 0i64...s.opt.defines.count) {
+        string:d = s.opt.defines[i] + "";
+        if (d.len > 0i64 && d.ptr[0i64] == 45u8) {
+            content = content + "%undef " + (string_slice(d, 1i64, d.len) ?| "") + "\n";
+        } else {
+            int64:eq = 0i64;
+            while (eq < d.len && d.ptr[eq] != 61u8) decreases d.len - eq { eq += 1i64; }
+            if (eq == d.len) { content = content + "%define " + d + " 1\n"; }
+            else {
+                content = content + "%define " + (string_slice(d, 0i64, eq) ?| "") + " " +
+                          (string_slice(d, eq + 1i64, d.len) ?| "") + "\n";
+            }
+        }
+    }
+    pass content;
+};
+
+// The finished bytes to their file, whole. 0 written, 2 couldn't be.
+func:write_output = int32(Session->:s, string:path) never fails {
+    int64:n = s.out_bytes.count;
+    wild int8->:buf = alloc(is (n > 0i64) : n : 1i64);
+    for (int64:i in 0i64...n) { buf[i] = s.out_bytes[i] =>! int8; }
+    string:owned = string_concat(string_from_bytes(buf, n), "");
+    dalloc(buf =>! wild int8->);
+    Result<cstring>:cr = to_cstring(path);
+    if (cr.is_error) { drop err(s, NO_LOC, OUT_WRITE, path); pass EXIT_USAGE; }
+    Result<NIL>:r = write_file(cr.value, owned);
+    if (r.is_error) { drop err(s, NO_LOC, OUT_WRITE, path); pass EXIT_USAGE; }
+    pass EXIT_OK;
+};
+
+func:main = int32(cstring[]:argv) {
+    Session:s = raw new_session();
+    int64:cli = raw parse_cli(@s, argv);
+    if (cli == 3i64) {
+        NioW:out = raw nio_stdout();
+        nio_line(@out, USAGE) ?! CannotWrite;
+        nio_end(@out) ?! CannotWrite;
+        nio_end(@s.err) ?! CannotWrite;
+        exit EXIT_OK;
+    }
+    if (cli != 0i64 || s.opt.input.len == 0i64) {
+        if (cli == 0i64) { drop fatal(@s, NO_LOC, CLI_USAGE, "no input file"); }
+        nio_end(@s.err) ?! CannotWrite;
+        exit EXIT_USAGE;
+    }
+    // The files, in the order they're assembled in.
+    List<FileId>:order = raw list_init::<FileId>(4i64);
+    if (s.opt.defines.count > 0i64) {
+        drop list_push(@order, raw add_file(@s, "<command line>", "<command line>", raw defines_file(@s), NO_LOC));
+    }
+    bool:ok = false;
+    for (int64:i in 0i64...s.opt.preincludes.count) {
+        string:content = raw read_input(@s, s.opt.preincludes[i] + "", @ok);
+        if (!ok) { nio_end(@s.err) ?! CannotWrite; exit EXIT_USAGE; }
+        drop list_push(@order, raw add_file(@s, s.opt.preincludes[i] + "", s.opt.preincludes[i] + "", content, NO_LOC));
+    }
+    string:main_content = raw read_input(@s, s.opt.input + "", @ok);
+    if (!ok) { nio_end(@s.err) ?! CannotWrite; exit EXIT_USAGE; }
+    FileId:main_file = raw add_file(@s, s.opt.input + "", s.opt.input + "", main_content, NO_LOC);
+    drop list_push(@order, main_file);
+    // Assemble.
+    List<InsnDesc>:rows = raw build_rows();
+    drop start_assembly(@s);
+    drop assemble(@s, @order);
+    int32:answer = EXIT_OK;
+    if (s.errors == 0i64) { drop layout(@s, @rows); }
+    if (s.errors == 0i64) { drop materialize(@s, @rows); }
+    if (s.errors == 0i64) {
+        drop emit_elf64(@s, main_file);
+    }
+    if (s.errors == 0i64) {
+        string:out_name = is (s.opt.output.len > 0i64) : s.opt.output + "" : raw default_output(s.opt.input + "");
+        answer = raw write_output(@s, out_name);
+    } else {
+        answer = is (s.defect) : EXIT_DEFECT : EXIT_SOURCE;
+    }
+    nio_end(@s.err) ?! CannotWrite;
+    exit answer;
+};
+
+func:failsafe = int32(Error:e) {
+    // A trap is a defect in npkasm: the exit code says so, whatever it was.
+    pick (e) {
+        (CannotWrite)       { exit 3i32; },
+        (RequiresViolated)  { exit 3i32; },
+        (EnsuresViolated)   { exit 3i32; },
+        (IntOverflow)       { exit 3i32; },
+        (OutOfBounds)       { exit 3i32; },
+        (DecreasesViolated) { exit 3i32; },
+        (ShiftRange)        { exit 3i32; },
+        (DivByZero)         { exit 3i32; },
+        (DivOverflow)       { exit 3i32; },
+        (LimitViolated)     { exit 3i32; },
+        (HeapOom)           { exit 3i32; },
+        (HeapBadRequest)    { exit 3i32; },
+        (Unreachable)       { exit 3i32; },
+        (WildLeak)          { exit 3i32; },
+        (StackExhausted)    { exit 3i32; },
+        (MachineFault)      { exit 3i32; },
+        (*)                 { exit 3i32; }
+    }
+    exit 3i32;
+};

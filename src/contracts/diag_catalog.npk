@@ -80,6 +80,7 @@ pub fixed int64:SYN_UNKNOWN     = SYN + 3i64;
 pub fixed int64:SYN_REDEFINED   = SYN + 4i64;
 pub fixed int64:SYN_UNDEFINED   = SYN + 5i64;
 pub fixed int64:SYN_BITS        = SYN + 6i64;
+pub fixed int64:SYN_RESB_PROGBITS = SYN + 7i64;
 pub fixed int64:SYN_ORPHAN_LOCAL = SYN + 12i64;
 
 pub fixed int64:EXP_DIV_ZERO  = EXP + 1i64;
@@ -128,7 +129,7 @@ pub func:diag_severity = DiagSeverity(int64:code) never fails {
     if (code == GEN_DEFECT) { pass DiagSeverity.Fatal; }
     if (code == SRC_READ || code == OUT_WRITE || code == CLI_USAGE ||
         code == CLI_OPTION || code == CLI_FORMAT) { pass DiagSeverity.Fatal; }
-    if (code == SYN_ORPHAN_LOCAL || code == MAC_CTX_OPEN || code == EXP_RANGE ||
+    if (code == SYN_ORPHAN_LOCAL || code == SYN_RESB_PROGBITS || code == MAC_CTX_OPEN || code == EXP_RANGE ||
         code == LAY_RELAX_LIMIT || code == ABI_MISALIGNED || code == ABI_NOT_RESTORED ||
         code == ABI_UNKNOWN_DEPTH || code == ABI_FALL_OFF || code == ABI_INDIRECT ||
         code == ABI_SAVES) { pass DiagSeverity.Warning; }
@@ -173,6 +174,7 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == SYN_REDEFINED) { pass "this symbol is defined twice with different values"; }
     if (code == SYN_UNDEFINED) { pass "this symbol is never defined"; }
     if (code == SYN_BITS) { pass "bits 16 and bits 32 go with -f bin only"; }
+    if (code == SYN_RESB_PROGBITS) { pass "reserved space outside a NOBITS section writes zeros"; }
     if (code == SYN_ORPHAN_LOCAL) { pass "a .local label before any ordinary label"; }
     if (code == EXP_DIV_ZERO) { pass "division by zero"; }
     if (code == EXP_SHIFT) { pass "a shift count outside 0 to 63"; }

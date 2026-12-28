@@ -1,1 +1,42 @@
 # NPKASM -- NASM inspired X86-64 Assembler in Nitpick
+
+A clean-room, NASM-inspired x86-64 Intel-syntax assembler written in
+Nitpick (`--extra-picky=no-wildx`), with a macro engine built to be at
+least as good as NASM's and a macro guide that explains it properly.
+The plan is in [`roadmap/plan/`](roadmap/plan/README.md) — six documents,
+36 work packages, 25 gates.
+
+**Status: Stage 0 is done.** The thin path assembles a NASM-profile
+subset (labels, `section`, `global`, `extern`, `common`, data and
+reserve directives, `equ`, `times`, `align`, `incbin`, `%define`,
+`%xdefine`, `%assign`, `%undef`, `%include`, and `%macro` with
+arguments, defaults, a greedy tail, ranges, `%0`, `%00`, condition
+codes and `%%local` labels) for ten instructions (`mov`, `lea`, `call`,
+`ret`, `push`, `pop`, `xor`, `add`, `sub`, `jmp`, plus `nop`) into an
+ELF64 object whose bytes and relocations equal NASM 3.01's. Gates AT-01
+(the seed), AT-02 (NIKOS over the seed's checks) and AT-25 (the thin
+path, linked with `ld.lld` and run) pass; `tests/stage0.sh` runs them
+all. What isn't built yet is refused by name, never guessed at: `-f bin`,
+`-g`, short branches, and the rest of the plan's stages 1–5.
+
+## Build it and test it
+
+You need LLVM 20.1.8 (`llc`, `opt`, `ld.lld`, under those names in
+`LLVM_BIN` or as `llc-20` and friends on PATH), git, and Python 3. For
+the gates you also need NASM 3.01, Clang 20.1.8, and NIKOS.
+
+```sh
+scripts/toolchain.sh          # the pinned Nitpick compiler, into .nitpick/
+scripts/build.sh src/npkasm.npk
+./build/npkasm --help
+tests/stage0.sh               # every Stage 0 gate
+```
+
+`scripts/toolchain.sh` clones the Nitpick commit pinned in
+[`tests/tools.toml`](tests/tools.toml) and checks the compiler it
+builds by the SHA-256 of its LLVM IR. `NITPICK_REPO` can name a local
+checkout instead; it's only read. `scripts/build.sh` is the build of
+record, because `npkg` can't yet build a project outside Nitpick's own
+tree (plan doc 00).
+
+Apache-2.0. See [`LICENSE`](LICENSE).

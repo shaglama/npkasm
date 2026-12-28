@@ -1,0 +1,407 @@
+// Choosing a form and writing its bytes (PORT-09, doc 03 sections 1-2).
+//
+// To choose: take the rows for the mnemonic, mode and enabled features
+// whose patterns accept the operands; of those take the shortest
+// encoding, and the first in the table when two have one length. Every
+// candidate is encoded whole, so "shortest" is measured, not guessed.
+// A field whose final value only layout knows (a displacement, an
+// immediate with a symbol in it, a branch's reach) is recorded in the
+// Encoded; a same-section PC-relative field is already patched here,
+// because the statement's offset and the encoding's length are both in
+// hand at the end.
+
+mod:x86_64;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../source/diag.npk".*;
+use "../pp/expr_eval.npk".*;
+
+func:imm_width = int64(ImmKind:k) never fails {
+    pick (k) {
+        (ImmKind.Ib) { pass 1i64; }, (ImmKind.IbSigned) { pass 1i64; },
+        (ImmKind.Iw) { pass 2i64; }, (ImmKind.Rel8) { pass 1i64; },
+        (ImmKind.Rel16) { pass 2i64; }, (ImmKind.Id) { pass 4i64; },
+        (ImmKind.IdSigned) { pass 4i64; }, (ImmKind.Rel32) { pass 4i64; },
+        (ImmKind.Iq) { pass 8i64; },
+        (*) { pass 0i64; }
+    }
+};
+
+func:opsize_bytes = int64(OpSize:sz) never fails {
+    pick (sz) {
+        (OpSize.O16) { pass 2i64; },
+        (OpSize.O32) { pass 4i64; },
+        (OpSize.O64) { pass 8i64; },
+        (OpSize.Default64) { pass 8i64; },
+        (*) { pass 1i64; }
+    }
+};
+
+func:imm_fits = bool(ImmKind:k, Value:v) never fails {
+    pick (k) {
+        (ImmKind.Ib) { pass v.class == ValueClass.Abs && (v.bits <= 0FFhexu64 || raw fits_i8(v.bits)); },
+        (ImmKind.IbSigned) { pass v.class == ValueClass.Abs && raw fits_i8(v.bits); },
+        (ImmKind.Iw) { pass v.class == ValueClass.Abs && (v.bits <= 0FFFFhexu64 || v.bits >= (~0u64 - 32767u64)); },
+        (ImmKind.Id) { pass v.class != ValueClass.Abs || raw fits_u32(v.bits); },
+        (ImmKind.IdSigned) { pass v.class != ValueClass.Abs || raw fits_i32s(v.bits); },
+        (*) { pass true; }
+    }
+};
+
+func:reg_pat_size = int64(OperandPat:p) never fails {
+    pick (p) {
+        (OperandPat.Reg8) { pass 1i64; }, (OperandPat.Rm8) { pass 1i64; }, (OperandPat.Mem8) { pass 1i64; },
+        (OperandPat.Reg16) { pass 2i64; }, (OperandPat.Rm16) { pass 2i64; }, (OperandPat.Mem16) { pass 2i64; },
+        (OperandPat.Reg32) { pass 4i64; }, (OperandPat.Rm32) { pass 4i64; }, (OperandPat.Mem32) { pass 4i64; },
+        (OperandPat.Reg64) { pass 8i64; }, (OperandPat.Rm64) { pass 8i64; }, (OperandPat.Mem64) { pass 8i64; },
+        (*) { pass 0i64; }
+    }
+};
+
+func:pat_matches = bool(OperandPat:p, Operand:o, OpSize:sz, Value:imm_val, ImmKind:ik) never fails {
+    int64:ps = raw reg_pat_size(p);
+    if (p == OperandPat.Reg8 || p == OperandPat.Reg16 || p == OperandPat.Reg32 || p == OperandPat.Reg64) {
+        pass o.kind == OperandKind.RegOp && (raw reg_size(o.reg)) == ps &&
+             ((raw reg_class(o.reg)) == REG_GPR8 || (raw reg_class(o.reg)) == REG_GPR8HI ||
+              (raw reg_class(o.reg)) == REG_GPR16 || (raw reg_class(o.reg)) == REG_GPR32 ||
+              (raw reg_class(o.reg)) == REG_GPR64);
+    }
+    if (p == OperandPat.FixedReg) {
+        pass o.kind == OperandKind.RegOp && (raw reg_index(o.reg)) == 0i64 &&
+             (raw reg_size(o.reg)) == (raw opsize_bytes(sz));
+    }
+    if (p == OperandPat.Rm8 || p == OperandPat.Rm16 || p == OperandPat.Rm32 || p == OperandPat.Rm64) {
+        if (o.kind == OperandKind.RegOp) { pass (raw reg_size(o.reg)) == ps; }
+        if (o.kind == OperandKind.MemOp) { pass o.size == 0i64 || o.size == ps; }
+        pass false;
+    }
+    if (p == OperandPat.Mem) { pass o.kind == OperandKind.MemOp; }
+    if (p == OperandPat.Mem8 || p == OperandPat.Mem16 || p == OperandPat.Mem32 || p == OperandPat.Mem64) {
+        pass o.kind == OperandKind.MemOp && (o.size == 0i64 || o.size == ps);
+    }
+    if (p == OperandPat.Imm) {
+        if (o.kind != OperandKind.ImmOp) { pass false; }
+        // A size said out loud (dword and kin) fixes the field's width.
+        int64:width = raw imm_width(ik);
+        if (o.size != 0i64 && width != 0i64 && width != o.size) { pass false; }
+        // The 32-bit row that serves a 64-bit register by clearing its top
+        // half is for plain numbers: a symbol there is written whole
+        // (mov rax, sym is 48 B8 with R_X86_64_64; doc 01 section 4), and
+        // `dword sym` is the sign-extending C7 with R_X86_64_32S.
+        if (ik == ImmKind.Id && imm_val.class != ValueClass.Abs &&
+            (sz == OpSize.O64 || (raw reg_pat_size(p)) == 8i64)) { pass false; }
+        if (ik == ImmKind.Id && o.size == 4i64 && sz == OpSize.O32) {
+            // Said as a dword for a 64-bit end: only the sign-extending
+            // row means that. (Its pattern's size decides above.)
+        }
+        pass raw imm_fits(ik, imm_val);
+    }
+    pass false;
+};
+
+func:pushb = bool(Encoded->:e, uint8:b) never fails {
+    if (e.count >= 15i64) { pass false; }
+    e.bytes[e.count] = b;
+    e.count += 1i64;
+    pass true;
+};
+
+func:push_le = bool(Encoded->:e, uint64:v, int64:width) never fails {
+    for (int64:i in 0i64...width) {
+        if (!(raw pushb(e, (v >> ((i * 8i64) =>! uint64)) =>! uint8))) { pass false; }
+    }
+    pass true;
+};
+
+func:write_le_at = NIL(Encoded->:e, int64:at, uint64:v, int64:width) never fails {
+    for (int64:i in 0i64...width) {
+        e.bytes[at + i] = (v >> ((i * 8i64) =>! uint64)) =>! uint8;
+    }
+    pass NIL;
+};
+
+// The operand standing at a route, or -1 when the row has none there.
+func:at_route = int64(InsnDesc->:row, OperandRoute:route, int64:nops) never fails {
+    for (int64:i in 0i64...nops) { if ((<-row).route[i] == route) { pass i; } }
+    pass 0i64 - 1i64;
+};
+
+func:seg_byte = uint8(int64:seg) never fails {
+    pick (seg) {
+        (0i64) { pass 026hexu8; }, (1i64) { pass 02Ehexu8; }, (2i64) { pass 036hexu8; },
+        (3i64) { pass 03Ehexu8; }, (4i64) { pass 064hexu8; }, (*) { pass 065hexu8; }
+    }
+};
+
+// 0 fits, 1 doesn't, 2 a high byte register where REX is needed, 3 a prefix
+// the row doesn't allow, 4 a displacement out of its width, 5 a branch
+// out of its width.
+func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uint64:at, int64:bits, Encoded->:out) never fails {
+    int64:nops = (<-insn).op_count;
+    // The immediate values first: matching asks what fits.
+    Value[2]:ivals = [ABS_ZERO, ABS_ZERO];
+    ExprId[2]:iexprs = [NO_EXPR, NO_EXPR];
+    int64:i0 = raw at_route(row, OperandRoute.Imm0, nops);
+    int64:i1 = raw at_route(row, OperandRoute.Imm1, nops);
+    if (i0 >= 0i64) {
+        iexprs[0i64] = (<-insn).ops[i0].imm;
+        ivals[0i64] = raw eval_expr(s, iexprs[0i64], sec, at);
+    }
+    if (i1 >= 0i64) {
+        iexprs[1i64] = (<-insn).ops[i1].imm;
+        ivals[1i64] = raw eval_expr(s, iexprs[1i64], sec, at);
+    }
+    // And `mov rax, sym` in particular is the whole 64-bit form, not the
+    // shorter sign-extending one: the C7 row serves a register only when
+    // a dword was said out loud (doc 01 section 4 again).
+    if ((<-insn).mnem.i == MNEM_MOV.i && nops >= 1i64) {
+        int64:rm_here = raw at_route(row, OperandRoute.ModRmRm, nops);
+        if (rm_here >= 0i64 && (<-insn).ops[rm_here].kind == OperandKind.RegOp &&
+            (raw reg_size((<-insn).ops[rm_here].reg)) == 8i64) {
+            for (int64:i in 0i64...nops) {
+                if ((<-insn).ops[i].kind == OperandKind.ImmOp && (<-insn).ops[i].size == 0i64) {
+                    Value:v = is (i == i0) : ivals[0i64] : ivals[1i64];
+                    if (v.class != ValueClass.Abs) { pass 1i64; }
+                }
+            }
+        }
+    }
+    // A symbol for a 64-bit destination is written whole or sign-extended,
+    // never through the zero-extending 32-bit row: `mov rax, sym` is
+    // 48 B8 with R_X86_64_64 (doc 01 section 4).
+    if (nops >= 1i64 && ((<-row).ops[0i64] == OperandPat.Reg64 || (<-row).ops[0i64] == OperandPat.Rm64)) {
+        for (int64:i in 0i64...nops) {
+            if ((<-insn).ops[i].kind == OperandKind.ImmOp) {
+                ImmKind:ik = is (i == i0) : (<-row).imm[0i64] : (<-row).imm[1i64];
+                Value:v = is (i == i0) : ivals[0i64] : ivals[1i64];
+                if (ik == ImmKind.Id && v.class != ValueClass.Abs) { pass 1i64; }
+            }
+        }
+    }
+    // `mov rax, dword sym` is the sign-extending form: a dword said out
+    // loud for a 64-bit destination refuses the zero-extending rows.
+    if (nops >= 1i64 && (<-insn).ops[0i64].kind == OperandKind.RegOp &&
+        (raw reg_size((<-insn).ops[0i64].reg)) == 8i64) {
+        for (int64:i in 0i64...nops) {
+            if ((<-insn).ops[i].kind == OperandKind.ImmOp && (<-insn).ops[i].size == 4i64) {
+                ImmKind:ik = is (i == i0) : (<-row).imm[0i64] : (<-row).imm[1i64];
+                if (ik == ImmKind.Id) { pass 1i64; }
+            }
+        }
+    }
+    for (int64:i in 0i64...nops) {
+        Value:v = ABS_ZERO;
+        ImmKind:ik = ImmKind.None;
+        if (i == i0) { v = ivals[0i64]; ik = (<-row).imm[0i64]; }
+        if (i == i1) { v = ivals[1i64]; ik = (<-row).imm[1i64]; }
+        if (!(raw pat_matches((<-row).ops[i], (<-insn).ops[i], (<-row).opsize, v, ik))) { pass 1i64; }
+    }
+    // Prefixes the row doesn't allow.
+    if (((<-insn).prefixes & ~(<-row).allow) != 0u8) { pass 3i64; }
+    int64:rm_at = raw at_route(row, OperandRoute.ModRmRm, nops);
+    int64:reg_at = raw at_route(row, OperandRoute.ModRmReg, nops);
+    int64:low3_at = raw at_route(row, OperandRoute.OpcodeLow3, nops);
+    if (((<-insn).prefixes & 01hexu8) != 0u8) {
+        if (rm_at < 0i64 || (<-insn).ops[rm_at].kind != OperandKind.MemOp) { pass 3i64; }
+    }
+    out.count = 0i64;
+    out.fields = [NO_FIELD, NO_FIELD];
+    int64:nfields = 0i64;
+    // The prefix bytes, in the order doc 03 section 2 names.
+    if (((<-insn).prefixes & 01hexu8) != 0u8) { discard(raw pushb(out, 0F0hexu8)); }
+    if (((<-insn).prefixes & 04hexu8) != 0u8 || (<-row).prefix == 0F2hexu8) { discard(raw pushb(out, 0F2hexu8)); }
+    else if (((<-insn).prefixes & 02hexu8) != 0u8 || (<-row).prefix == 0F3hexu8) { discard(raw pushb(out, 0F3hexu8)); }
+    if (rm_at >= 0i64 && (<-insn).ops[rm_at].kind == OperandKind.MemOp && (<-insn).ops[rm_at].ea.seg >= 0i64) {
+        discard(raw pushb(out, raw seg_byte((<-insn).ops[rm_at].ea.seg)));
+    }
+    if ((<-row).opsize == OpSize.O16 || (<-row).prefix == 066hexu8) {
+        if (bits == 64i64) { discard(raw pushb(out, 066hexu8)); }
+    }
+    if (rm_at >= 0i64 && (<-insn).ops[rm_at].kind == OperandKind.MemOp &&
+        (<-insn).ops[rm_at].ea.addr_size == 4i64 && bits == 64i64) {
+        discard(raw pushb(out, 067hexu8));
+    }
+    // REX.
+    bool:w = (<-row).opsize == OpSize.O64;
+    bool:rbit = reg_at >= 0i64 && (raw reg_index((<-insn).ops[reg_at].reg)) >= 8i64;
+    bool:xbit = rm_at >= 0i64 && (<-insn).ops[rm_at].kind == OperandKind.MemOp &&
+                (<-insn).ops[rm_at].ea.index.v != NO_REG.v && (raw reg_index((<-insn).ops[rm_at].ea.index)) >= 8i64;
+    bool:bbit = (rm_at >= 0i64 && (<-insn).ops[rm_at].kind == OperandKind.RegOp &&
+                 (raw reg_index((<-insn).ops[rm_at].reg)) >= 8i64) ||
+                (rm_at >= 0i64 && (<-insn).ops[rm_at].kind == OperandKind.MemOp &&
+                 (<-insn).ops[rm_at].ea.base.v != NO_REG.v && (raw reg_index((<-insn).ops[rm_at].ea.base)) >= 8i64) ||
+                (low3_at >= 0i64 && (raw reg_index((<-insn).ops[low3_at].reg)) >= 8i64);
+    bool:needs = false;
+    bool:has_hi = false;
+    for (int64:i in 0i64...nops) {
+        if ((<-insn).ops[i].kind == OperandKind.RegOp) {
+            if (raw reg_needs_rex((<-insn).ops[i].reg)) { needs = true; }
+            if (raw reg_is_hi((<-insn).ops[i].reg)) { has_hi = true; }
+        }
+    }
+    bool:has_rex = w || rbit || xbit || bbit || needs;
+    if (has_hi && has_rex) { pass 2i64; }
+    if (has_rex) { discard(raw pushb(out, raw pack_rex(w, rbit, xbit, bbit))); }
+    // The opcode.
+    if ((<-row).map == 1u8) { discard(raw pushb(out, 00Fhexu8)); }
+    if ((<-row).map == 2u8) { discard(raw pushb(out, 00Fhexu8)); discard(raw pushb(out, 038hexu8)); }
+    if ((<-row).map == 3u8) { discard(raw pushb(out, 00Fhexu8)); discard(raw pushb(out, 03Ahexu8)); }
+    uint8:opcode = (<-row).opcode;
+    if (low3_at >= 0i64) { opcode = opcode | (((raw reg_index((<-insn).ops[low3_at].reg)) & 7i64) =>! uint8); }
+    discard(raw pushb(out, opcode));
+    // ModR/M, SIB and displacement.
+    if ((<-row).modrm != ModRmKind.None && rm_at >= 0i64) {
+        uint8:reg_field = is ((<-row).modrm == ModRmKind.SlashR) :
+            (((raw reg_index((<-insn).ops[reg_at].reg)) & 7i64) =>! uint8) :
+            ((raw slash_digit((<-row).modrm)) =>! uint8);
+        Operand:rm = (<-insn).ops[rm_at];
+        if (rm.kind == OperandKind.RegOp) {
+            discard(raw pushb(out, raw pack_modrm(3u8, reg_field, ((raw reg_index(rm.reg)) & 7i64) =>! uint8)));
+        } else {
+            Value:disp_val = ABS_ZERO;
+            if (rm.ea.disp.i != 0i64) { disp_val = raw eval_expr(s, rm.ea.disp, sec, at); }
+            int64:dwidth = 0i64;
+            uint8:mod_bits = 0u8;
+            uint8:rm_bits = 5u8;
+            bool:sib = false;
+            uint8:sib_byte = 0u8;
+            int64:trailing = (raw imm_width((<-row).imm[0i64])) + (raw imm_width((<-row).imm[1i64]));
+            if (rm.ea.rel) {
+                mod_bits = 0u8; rm_bits = 5u8; dwidth = 4i64;
+            } else if (rm.ea.base.v == NO_REG.v && rm.ea.index.v == NO_REG.v) {
+                sib = true; sib_byte = raw pack_sib(0u8, 4u8, 5u8);
+                mod_bits = 0u8; rm_bits = 4u8; dwidth = 4i64;
+            } else if (rm.ea.base.v == NO_REG.v) {
+                sib = true;
+                sib_byte = raw pack_sib((is (rm.ea.scale == 8i64) : 3u8 : (is (rm.ea.scale == 4i64) : 2u8 : (is (rm.ea.scale == 2i64) : 1u8 : 0u8))),
+                                        ((raw reg_index(rm.ea.index)) & 7i64) =>! uint8, 5u8);
+                mod_bits = 0u8; rm_bits = 4u8; dwidth = 4i64;
+            } else {
+                int64:base_low = (raw reg_index(rm.ea.base)) & 7i64;
+                sib = rm.ea.index.v != NO_REG.v || base_low == 4i64;
+                if (rm.ea.width == DispWidth.Byte) { mod_bits = 1u8; dwidth = 1i64; }
+                else if (rm.ea.width == DispWidth.Dword || rm.ea.width == DispWidth.Qword) { mod_bits = 2u8; dwidth = 4i64; }
+                else if (disp_val.class != ValueClass.Abs) { mod_bits = 2u8; dwidth = 4i64; }
+                else if (disp_val.bits == 0u64 && base_low != 5i64) { mod_bits = 0u8; dwidth = 0i64; }
+                else if (raw fits_i8(disp_val.bits)) { mod_bits = 1u8; dwidth = 1i64; }
+                else { mod_bits = 2u8; dwidth = 4i64; }
+                rm_bits = is (sib) : 4u8 : (base_low =>! uint8);
+                if (sib) {
+                    uint8:index_bits = is (rm.ea.index.v == NO_REG.v) : 4u8 : (((raw reg_index(rm.ea.index)) & 7i64) =>! uint8);
+                    sib_byte = raw pack_sib((is (rm.ea.scale == 8i64) : 3u8 : (is (rm.ea.scale == 4i64) : 2u8 : (is (rm.ea.scale == 2i64) : 1u8 : 0u8))),
+                                            index_bits, base_low =>! uint8);
+                }
+            }
+            discard(raw pushb(out, raw pack_modrm(mod_bits, reg_field, rm_bits)));
+            if (sib) { discard(raw pushb(out, sib_byte)); }
+            if (dwidth > 0i64) {
+                if (dwidth == 1i64 && disp_val.class == ValueClass.Abs && !(raw fits_i8(disp_val.bits))) { pass 4i64; }
+                out.fields[nfields] = EncField{
+                    at: out.count, width: dwidth, kind: FieldKind.DispField,
+                    value: disp_val, expr: rm.ea.disp, bytes_after: trailing,
+                    wrt: rm.ea.wrt, imm_kind: ImmKind.None, pc_rel: rm.ea.rel };
+                nfields += 1i64;
+                if (!(raw push_le(out, disp_val.bits, dwidth))) { pass 1i64; }
+            }
+        }
+    }
+    // The immediates, in order.
+    for (int64:which in 0i64...2i64) {
+        int64:at_op = is (which == 0i64) : i0 : i1;
+        if (at_op < 0i64) { continue; }
+        ImmKind:ik = (<-row).imm[which];
+        int64:width = raw imm_width(ik);
+        if (width == 0i64) { continue; }
+        Value:v = ivals[which];
+        bool:is_rel = ik == ImmKind.Rel8 || ik == ImmKind.Rel16 || ik == ImmKind.Rel32;
+        if ((is_rel || v.class != ValueClass.Abs) && nfields < 2i64) {
+            out.fields[nfields] = EncField{
+                at: out.count, width: width, kind: is (is_rel) : FieldKind.RelField : FieldKind.ImmField,
+                value: v, expr: iexprs[which],
+                bytes_after: is (which == 0i64) : (raw imm_width((<-row).imm[1i64])) : 0i64,
+                wrt: (<-insn).ops[at_op].ea.wrt, imm_kind: ik, pc_rel: is_rel };
+            nfields += 1i64;
+        }
+        if (!(raw push_le(out, v.bits, width))) { pass 1i64; }
+    }
+    // A same-section PC-relative field is settled here: the operand's ea
+    // says which DispFields are RIP-relative.
+    bool:disp_is_rel = rm_at >= 0i64 && (<-insn).ops[rm_at].kind == OperandKind.MemOp && (<-insn).ops[rm_at].ea.rel;
+    for (int64:i in 0i64...nfields) {
+        EncField:f = out.fields[i];
+        bool:pc = f.kind == FieldKind.RelField || (f.kind == FieldKind.DispField && disp_is_rel);
+        if (!pc) { continue; }
+        // A weak symbol keeps its relocation even in its own section, so a
+        // strong definition elsewhere can still replace it (doc 01 s.1).
+        if (f.value.sym.i != 0i64 && s.syms[f.value.sym.i].bind == 2u8) { continue; }
+        uint64:total = out.count =>! uint64;
+        uint64:patched = 0u64;
+        bool:did = false;
+        if (f.value.class == ValueClass.Sec && f.value.sec.i == sec.i) {
+            patched = f.value.bits -% (at +% total);
+            did = true;
+        } else if (f.value.class == ValueClass.Diff && f.value.sec.i == sec.i) {
+            patched = f.value.bits -% total;
+            did = true;
+        } else if (f.kind == FieldKind.RelField && f.value.class == ValueClass.Abs) {
+            patched = f.value.bits -% (at +% total);
+            did = true;
+        }
+        if (did) {
+            if (f.width == 4i64 && !(raw fits_i32s(patched))) { pass 5i64; }
+            if (f.width == 1i64 && !(raw fits_i8(patched))) { pass 5i64; }
+            if (f.width == 2i64 && !(patched <= 07FFFhexu64 || patched >= (~0u64 - 32767u64))) { pass 5i64; }
+            drop write_le_at(out, f.at, patched, f.width);
+            out.fields[i].kind = FieldKind.NoField;
+        }
+    }
+    pass 0i64;
+};
+
+func:row_nops = int64(InsnDesc->:row) never fails {
+    int64:n = 0i64;
+    while (n < 4i64 && (<-row).ops[n] != OperandPat.None) decreases 4i64 - n { n += 1i64; }
+    pass n;
+};
+
+// Encodes one instruction at offset `at` in `sec`. False, with the reason
+// said, when no form takes its operands.
+pub func:encode_insn = bool(Session->:s, List<InsnDesc>->:rows, InsnId:id, SecId:sec, uint64:at, int64:bits, Encoded->:out) never fails {
+    Insn:insn = s.insns[id.i];
+    int64:mode_bit = is (bits == 16i64) : 01hexi64 : (is (bits == 32i64) : 02hexi64 : 04hexi64);
+    bool:found = false;
+    int64:best_len = 100i64;
+    int64:worst = 1i64;
+    for (int64:i in 0i64...(<-rows).count) {
+        InsnDesc:row = (<-rows)[i];
+        if (row.mnemonic.i != insn.mnem.i) { continue; }
+        if ((row.modes & (mode_bit =>! uint8)) == 0u8) { continue; }
+        if (row.feature != CpuFeature.Base) { continue; }
+        if ((raw row_nops(@row)) != insn.op_count) { continue; }
+        Encoded:cand = Encoded{ bytes: [], count: 0i64, fields: [NO_FIELD, NO_FIELD] };
+        int64:st = raw try_encode(s, @insn, @row, sec, at, bits, @cand);
+        if (st == 0i64) {
+            if (cand.count < best_len) {
+                best_len = cand.count;
+                out.bytes = cand.bytes;
+                out.count = cand.count;
+                out.fields = cand.fields;
+                found = true;
+            }
+        } else if (st > worst) { worst = st; }
+    }
+    if (!found) {
+        if (worst == 2i64) { drop err(s, insn.loc, ENC_HI_REX, ""); }
+        else if (worst == 3i64) { drop err(s, insn.loc, ENC_PREFIX, ""); }
+        else if (worst == 4i64) { drop err(s, insn.loc, LAY_DISP_RANGE, ""); }
+        else if (worst == 5i64) { drop err(s, insn.loc, LAY_REL_RANGE, ""); }
+        else { drop err(s, insn.loc, ENC_NO_FORM, ""); }
+        out.count = 0i64;
+    }
+    pass found;
+};

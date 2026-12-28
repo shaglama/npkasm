@@ -1,0 +1,192 @@
+// The expression rules of doc 01 section 3, shared by the preprocessor
+// and the parser (WP-10): one evaluator for both times. At preprocessor
+// time (`pp` true) a label or $ is refused, because no address exists yet.
+//
+// Every value is a 64-bit pattern with one class. + and - with an Abs keep
+// the class; Sec(s,a) - Sec(s,b) is Abs(a-b); an Ext or a Sec of another
+// section minus a place in the current section is Diff. Every other
+// operator wants Abs on both sides.
+
+mod:expr_eval;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../source/intern.npk".*;
+use "../source/diag.npk".*;
+
+func:abs_of = Value(uint64:bits) never fails {
+    pass Value{ class: ValueClass.Abs, bits: bits, sec: NO_SEC, sym: NO_SYM, place: NO_LOC };
+};
+
+func:as_signed = int64(uint64:bits) pure never fails { pass bits =>! int64; };
+
+func:eval_at = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, bool:pp, int64:depth) never fails {
+    ExprNode:n = s.exprs[e.i];
+    if (depth > 128i64) {
+        drop err(s, n.loc, EXP_CLASSES, "this expression refers to itself");
+        pass raw abs_of(0u64);
+    }
+    pick (n.op) {
+        (ExprOp.Const) { pass raw abs_of(n.value); },
+        (ExprOp.Dollar) {
+            if (pp) { drop err(s, n.loc, EXP_PP_LABEL, ""); pass raw abs_of(0u64); }
+            pass Value{ class: ValueClass.Sec, bits: at, sec: sec, sym: NO_SYM, place: n.loc };
+        },
+        (ExprOp.DollarDollar) {
+            if (pp) { drop err(s, n.loc, EXP_PP_LABEL, ""); pass raw abs_of(0u64); }
+            pass Value{ class: ValueClass.Sec, bits: 0u64, sec: sec, sym: NO_SYM, place: n.loc };
+        },
+        (ExprOp.Sym) {
+            if (pp) { drop err(s, n.loc, EXP_PP_LABEL, raw name_of(s, s.syms[n.sym.i].name)); pass raw abs_of(0u64); }
+            AsmSym:sym = s.syms[n.sym.i];
+            pick (sym.kind) {
+                (SymKind.LabelSym) {
+                    pass Value{ class: ValueClass.Sec, bits: sym.value, sec: sym.sec, sym: n.sym, place: n.loc };
+                },
+                (SymKind.EquSym) {
+                    pass raw eval_at(s, sym.equ, sec, at, pp, depth + 1i64);
+                },
+                (*) {
+                    // External, common, and not-yet-defined alike: the name
+                    // plus nothing. Layout says at the end which of them
+                    // were never defined.
+                    pass Value{ class: ValueClass.Ext, bits: 0u64, sec: NO_SEC, sym: n.sym, place: n.loc };
+                }
+            }
+        },
+        (*) { }
+    }
+    // One operand first, for the operators that have only one.
+    if (n.op == ExprOp.Neg || n.op == ExprOp.LogNot || n.op == ExprOp.BitNot) {
+        Value:a = raw eval_at(s, n.lhs, sec, at, pp, depth + 1i64);
+        if (a.class != ValueClass.Abs) {
+            drop err(s, n.loc, EXP_CLASSES, "");
+            pass raw abs_of(0u64);
+        }
+        if (n.op == ExprOp.Neg) { pass raw abs_of(0u64 -% a.bits); }
+        if (n.op == ExprOp.LogNot) { pass raw abs_of(is (a.bits == 0u64) : 1u64 : 0u64); }
+        pass raw abs_of(~a.bits);
+    }
+    Value:a = raw eval_at(s, n.lhs, sec, at, pp, depth + 1i64);
+    if (n.op == ExprOp.Ternary) {
+        if (a.class != ValueClass.Abs) {
+            drop err(s, n.loc, EXP_CLASSES, "");
+            pass raw abs_of(0u64);
+        }
+        pass raw eval_at(s, is (a.bits != 0u64) : n.rhs : n.third, sec, at, pp, depth + 1i64);
+    }
+    Value:b = raw eval_at(s, n.rhs, sec, at, pp, depth + 1i64);
+    if (n.op == ExprOp.Add || n.op == ExprOp.Sub) {
+        bool:add = n.op == ExprOp.Add;
+        uint64:joined = is (add) : a.bits +% b.bits : a.bits -% b.bits;
+        if (a.class == ValueClass.Abs && b.class == ValueClass.Abs) { pass raw abs_of(joined); }
+        if (b.class == ValueClass.Abs && a.class != ValueClass.Diff) {
+            Value:r = a;
+            r.bits = joined;
+            pass r;
+        }
+        if (add && a.class == ValueClass.Abs && b.class != ValueClass.Diff) {
+            Value:r = b;
+            r.bits = joined;
+            pass r;
+        }
+        if (!add && a.class == ValueClass.Sec && b.class == ValueClass.Sec) {
+            if (a.sec.i == b.sec.i) { pass raw abs_of(joined); }
+            if (b.sec.i == sec.i) {
+                pass Value{ class: ValueClass.Diff, bits: joined, sec: a.sec, sym: a.sym, place: n.loc };
+            }
+        }
+        if (!add && a.class == ValueClass.Ext && b.class == ValueClass.Sec && b.sec.i == sec.i) {
+            pass Value{ class: ValueClass.Diff, bits: joined, sec: NO_SEC, sym: a.sym, place: n.loc };
+        }
+        drop err(s, n.loc, EXP_CLASSES, "");
+        pass raw abs_of(0u64);
+    }
+    // Everything else wants numbers on both sides.
+    if (a.class != ValueClass.Abs || b.class != ValueClass.Abs) {
+        drop err(s, n.loc, EXP_CLASSES, "");
+        pass raw abs_of(0u64);
+    }
+    uint64:x = a.bits;
+    uint64:y = b.bits;
+    pick (n.op) {
+        (ExprOp.Mul) { pass raw abs_of(x *% y); },
+        (ExprOp.DivU) {
+            if (y == 0u64) { drop err(s, n.loc, EXP_DIV_ZERO, ""); pass raw abs_of(0u64); }
+            pass raw abs_of(x / y);
+        },
+        (ExprOp.ModU) {
+            if (y == 0u64) { drop err(s, n.loc, EXP_DIV_ZERO, ""); pass raw abs_of(0u64); }
+            pass raw abs_of(x % y);
+        },
+        (ExprOp.DivS) {
+            int64:sx = raw as_signed(x);
+            int64:sy = raw as_signed(y);
+            if (sy == 0i64) { drop err(s, n.loc, EXP_DIV_ZERO, ""); pass raw abs_of(0u64); }
+            if (sx == (0i64 - 9223372036854775807i64 - 1i64) && sy == 0i64 - 1i64) {
+                drop err(s, n.loc, EXP_DIV_OVER, "");
+                pass raw abs_of(0u64);
+            }
+            pass raw abs_of((sx / sy) =>! uint64);
+        },
+        (ExprOp.ModS) {
+            int64:sx = raw as_signed(x);
+            int64:sy = raw as_signed(y);
+            if (sy == 0i64) { drop err(s, n.loc, EXP_DIV_ZERO, ""); pass raw abs_of(0u64); }
+            if (sx == (0i64 - 9223372036854775807i64 - 1i64) && sy == 0i64 - 1i64) {
+                drop err(s, n.loc, EXP_DIV_OVER, "");
+                pass raw abs_of(0u64);
+            }
+            pass raw abs_of((sx % sy) =>! uint64);
+        },
+        (ExprOp.Shl) {
+            if (y > 63u64) { drop err(s, n.loc, EXP_SHIFT, ""); pass raw abs_of(0u64); }
+            pass raw abs_of(x << y);
+        },
+        (ExprOp.ShrL) {
+            if (y > 63u64) { drop err(s, n.loc, EXP_SHIFT, ""); pass raw abs_of(0u64); }
+            pass raw abs_of(x >> y);
+        },
+        (ExprOp.ShrA) {
+            if (y > 63u64) { drop err(s, n.loc, EXP_SHIFT, ""); pass raw abs_of(0u64); }
+            pass raw abs_of(((raw as_signed(x)) >> (y =>! int64)) =>! uint64);
+        },
+        (ExprOp.RotL) {
+            if (y > 63u64) { drop err(s, n.loc, EXP_SHIFT, ""); pass raw abs_of(0u64); }
+            pass raw abs_of(is (y == 0u64) : x : (x << y) | (x >> (64u64 - y)));
+        },
+        (ExprOp.BitAnd) { pass raw abs_of(x & y); },
+        (ExprOp.BitOr) { pass raw abs_of(x | y); },
+        (ExprOp.BitXor) { pass raw abs_of(x ^ y); },
+        (ExprOp.Eq) { pass raw abs_of(is (x == y) : 1u64 : 0u64); },
+        (ExprOp.Ne) { pass raw abs_of(is (x != y) : 1u64 : 0u64); },
+        (ExprOp.Lt) { pass raw abs_of(is ((raw as_signed(x)) < (raw as_signed(y))) : 1u64 : 0u64); },
+        (ExprOp.Le) { pass raw abs_of(is ((raw as_signed(x)) <= (raw as_signed(y))) : 1u64 : 0u64); },
+        (ExprOp.Gt) { pass raw abs_of(is ((raw as_signed(x)) > (raw as_signed(y))) : 1u64 : 0u64); },
+        (ExprOp.Ge) { pass raw abs_of(is ((raw as_signed(x)) >= (raw as_signed(y))) : 1u64 : 0u64); },
+        (ExprOp.Cmp3) {
+            int64:sx = raw as_signed(x);
+            int64:sy = raw as_signed(y);
+            pass raw abs_of(is (sx < sy) : ~0u64 : (is (sx > sy) : 1u64 : 0u64));
+        },
+        (ExprOp.LogAnd) { pass raw abs_of(is (x != 0u64 && y != 0u64) : 1u64 : 0u64); },
+        (ExprOp.LogOr) { pass raw abs_of(is (x != 0u64 || y != 0u64) : 1u64 : 0u64); },
+        (ExprOp.LogXor) { pass raw abs_of(is ((x != 0u64) != (y != 0u64)) : 1u64 : 0u64); },
+        (*) { pass raw abs_of(0u64); }
+    }
+};
+
+// The value of an expression at assembly time. `at` is the offset of the
+// statement it stands in, in `sec` — what $ means there.
+pub func:eval_expr = Value(Session->:s, ExprId:e, SecId:sec, uint64:at) never fails {
+    pass raw eval_at(s, e, sec, at, false, 0i64);
+};
+
+// The value of an expression at preprocessor time: numbers, strings and
+// macros, and never labels or $.
+pub func:eval_pp_expr = Value(Session->:s, ExprId:e) never fails {
+    pass raw eval_at(s, e, NO_SEC, 0u64, true, 0i64);
+};

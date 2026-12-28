@@ -177,6 +177,8 @@ pub struct:Session = {
     bool:stopped;               // too many errors, or one nothing can follow
     bool:broken_output;         // a message couldn't be written
     bool:defect;                // the mistake is in npkasm
+    bool:silent;                // layout's sizing passes: say nothing yet,
+                                // so a fault is reported once, on the last pass
 
     // text and names
     List<uint8>:text;

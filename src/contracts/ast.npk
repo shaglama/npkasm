@@ -176,12 +176,16 @@ pub struct:Section = {
     uint64:size;
 };
 
+// `sec` is the section the field stands in. The relocation names `sym`,
+// or, when `sym` is NO_SYM, the section symbol of `sym_sec` with the
+// offset carried in the addend (doc 03 section 4.1, which symbol).
 #[derive(Copy)]
 pub struct:Fixup = {
     SecId:sec;
     uint64:off;
     AsmRelocKind:kind;
     SymId:sym;
+    SecId:sym_sec;
     int64:addend;
 };
 
@@ -214,11 +218,14 @@ pub struct:EncField = {
     Value:value;
     ExprId:expr;
     int64:bytes_after; // bytes of the instruction after this field's end
+    WrtKind:wrt;       // what `wrt` said, for the relocation it becomes
+    ImmKind:imm_kind;  // an immediate field's kind: Id from IdSigned matters
+    bool:pc_rel;       // its value wants the field's own place taken away
 };
 
 pub fixed EncField:NO_FIELD = EncField{
     at: 0i64, width: 0i64, kind: FieldKind.NoField, value: ABS_ZERO,
-    expr: NO_EXPR, bytes_after: 0i64 };
+    expr: NO_EXPR, bytes_after: 0i64, wrt: WrtKind.None, imm_kind: ImmKind.None, pc_rel: false };
 
 // No Copy: it holds arrays. The encoder hands one out and layout reads it.
 pub struct:Encoded = {

@@ -1,0 +1,109 @@
+// Source files: reading them into the one pool, and saying where in them
+// a place is (PORT-03).
+//
+// Backslash-newline joining runs once here, while the file is read, before
+// comments are taken off, so a comment that ends in a backslash takes the
+// next line with it (doc 01 section 2). `lines` keeps, for each physical
+// line, the offset in the joined text at which it starts, so any byte maps
+// back to its physical line and column.
+
+mod:pool;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "./intern.npk".*;
+use "./diag.npk".*;
+
+#[derive(Copy)]
+pub struct:Place = {
+    FileId:file;
+    StrId:name;
+    int64:line;
+    int64:column;
+    int64:line_start;   // where the line starts, in the file's joined text
+};
+
+func:take_in = NIL(Session->:s, string:from) never fails {
+    int64:start = s.text.count;
+    drop list_push(@s.lines, 0i64);
+    int64:i = 0i64;
+    while (i < from.len) decreases from.len - i {
+        uint8:c = from.ptr[i];
+        if (c == 92u8) {
+            int64:j = i + 1i64;
+            if (j < from.len && from.ptr[j] == 13u8) { j += 1i64; }
+            if (j < from.len && from.ptr[j] == 10u8) {
+                // Joined: the next physical line starts where this one left off.
+                drop list_push(@s.lines, s.text.count - start);
+                i = j + 1i64;
+                continue;
+            }
+        }
+        drop list_push(@s.text, c);
+        i += 1i64;
+        if (c == 10u8) { drop list_push(@s.lines, s.text.count - start); }
+    }
+    if (s.text.count == start || s.text[s.text.count - 1i64] != 10u8) { drop list_push(@s.text, 10u8); }
+    pass NIL;
+};
+
+// Adds a file whose bytes are `content`. Its joined text ends with a
+// newline, and a 0 after it, so the lexer never runs off the end.
+pub func:add_file = FileId(Session->:s, string:name, string:path, string:content, Loc:from) never fails {
+    s.source_bytes += content.len;
+    if (s.source_bytes > s.opt.limit_source_bytes) {
+        drop fatal(s, from, LIM_SOURCE, "");
+    }
+    int64:at = s.text.count;
+    int64:first_line = s.lines.count;
+    drop take_in(s, content);
+    int64:len = s.text.count - at;
+    drop list_push(@s.text, 0u8);
+    if (len > LOC_OFF_MAX || s.files.count > LOC_ID_MAX) {
+        drop fatal(s, from, LIM_LOC, name);
+    }
+    StrId:name_id = raw intern(s, name);
+    StrId:path_id = raw intern(s, path);
+    int64:path_at = s.names[path_id.i].at;
+    int64:cut = 0i64;
+    for (int64:k in 0i64...s.names[path_id.i].len) { if (s.text[path_at + k] == 47u8) { cut = k + 1i64; } }
+    StrId:folder = raw intern_at(s, path_at, cut);
+    int64:id = s.files.count;
+    drop list_push(@s.files, SourceFile{
+        name: name_id, path: path_id, folder: folder, at: at, len: len,
+        first_line: first_line, line_count: s.lines.count - first_line, included_at: from });
+    pass FileId{ i: id };
+};
+
+// Where the outermost macro was called that put this here: the place a
+// diagnostic names first.
+pub func:in_file = Loc(Session->:s, Loc:loc) never fails {
+    Loc:l = loc;
+    while (raw is_expansion(l)) unbounded {     // each one was made before the one it leads to
+        l = s.exps[(raw loc_exp(l)).i].loc;
+    }
+    pass l;
+};
+
+pub func:place_of = Place(Session->:s, Loc:loc) never fails {
+    Loc:l = raw in_file(s, loc);
+    if (l.v == 0i64) {
+        pass Place{ file: NO_FILE, name: NO_STR, line: 0i64, column: 0i64, line_start: 0i64 };
+    }
+    FileId:f = raw loc_file(l);
+    int64:off = raw loc_offset(l);
+    int64:first = s.files[f.i].first_line;
+    int64:count = s.files[f.i].line_count;
+    // The greatest line whose start is at or before the offset.
+    int64:lo = 0i64;
+    int64:hi = count;
+    while (lo + 1i64 < hi) decreases hi - lo {
+        int64:mid = lo + (hi - lo) / 2i64;
+        if (s.lines[first + mid] <= off) { lo = mid; } else { hi = mid; }
+    }
+    int64:line_start = s.lines[first + lo];
+    pass Place{ file: f, name: s.files[f.i].name, line: lo + 1i64,
+                column: off - line_start + 1i64, line_start: line_start };
+};

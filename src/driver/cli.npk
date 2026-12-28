@@ -1,0 +1,136 @@
+// The command line (WP-05, thin form): the usage text and the parser in
+// one file, made from the one list of what npkasm takes (doc 00 section
+// 2). Options whose work isn't built yet are refused by name, never
+// silently taken.
+
+mod:cli;
+
+use "../../.nitpick/lib/nio.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../source/diag.npk".*;
+
+pub fixed string:USAGE = "usage: npkasm [-f elf64] [-o <out>] [-I <dir>] [-D <name>[=<val>]] [-U <name>]\n              [-p <preinclude>] [-Werror] [-w+orphan-local] [--rel-default] <input.asm>\nA NASM-inspired x86-64 assembler. Writes an ELF64 object, or <input>.o without -o.";
+
+pub func:default_options = Options() never fails {
+    pass Options{
+        format: OutFormat.Elf64, input: "", output: "", listing: "",
+        debug: false, expand_only: false, trace_macro: "",
+        abi_check: 1i64, relax_max_passes: 64i64, rel_default: false,
+        no_eh_frame: false, debug_macros: 0i64, allow_absolute_include: false,
+        json_diag: false, werror: false, warn_orphan_local: false,
+        warn_relax_limit: false, debug_prefix_was: "", debug_prefix_now: "",
+        include_dirs: raw list_init::<string>(4i64),
+        preincludes: raw list_init::<string>(2i64),
+        defines: raw list_init::<string>(4i64),
+        limit_include_depth: 64i64, limit_macro_depth: 256i64,
+        limit_tokens: 268435456i64, limit_rep: 16777216i64,
+        limit_source_bytes: 1073741824i64, limit_output_bytes: 2147483647i64,
+        limit_errors: 100i64 };
+};
+
+func:arg_string = string(cstring:a) never fails {
+    pass string_from_bytes(a.ptr, a.len) + "";
+};
+
+func:starts = bool(string:t, string:with_what) never fails {
+    if (t.len < with_what.len) { pass false; }
+    for (int64:i in 0i64...with_what.len) { if (t.ptr[i] != with_what.ptr[i]) { pass false; } }
+    pass true;
+};
+
+func:part = string(string:t, int64:from) never fails {
+    pass (string_slice(t, from, t.len) ?| "") + "";
+};
+
+// 0 go on, 2 a wrong command line (said), 3 just print the usage (the
+// caller does, to stdout, and exits 0).
+pub func:parse_cli = int64(Session->:s, cstring[]:argv) never fails {
+    int64:i = 1i64;
+    while (i < argv.len) decreases argv.len - i {
+        string:a = raw arg_string(argv[i]);
+        i += 1i64;
+        if (raw a.eq("--help") || raw a.eq("-h")) { pass 3i64; }
+        else if (raw a.eq("-f")) {
+            if (i >= argv.len) { drop fatal(s, NO_LOC, CLI_OPTION, "\"-f\" needs a format after it"); pass 2i64; }
+            string:f = raw arg_string(argv[i]);
+            i += 1i64;
+            if (raw f.eq("elf64")) { s.opt.format = OutFormat.Elf64; }
+            else if (raw f.eq("bin")) {
+                drop fatal(s, NO_LOC, CLI_FORMAT, "bin comes with the flat-file writer, which isn't built yet");
+                pass 2i64;
+            } else { drop fatal(s, NO_LOC, CLI_FORMAT, f); pass 2i64; }
+        }
+        else if (raw starts(a, "-f")) {
+            string:f = raw part(a, 2i64);
+            if (raw f.eq("elf64")) { s.opt.format = OutFormat.Elf64; }
+            else if (raw f.eq("bin")) {
+                drop fatal(s, NO_LOC, CLI_FORMAT, "bin comes with the flat-file writer, which isn't built yet");
+                pass 2i64;
+            } else { drop fatal(s, NO_LOC, CLI_FORMAT, f); pass 2i64; }
+        }
+        else if (raw a.eq("-o")) {
+            if (i >= argv.len) { drop fatal(s, NO_LOC, CLI_OPTION, "\"-o\" needs a file after it"); pass 2i64; }
+            s.opt.output = raw arg_string(argv[i]);
+            i += 1i64;
+        }
+        else if (raw a.eq("-I")) {
+            if (i >= argv.len) { drop fatal(s, NO_LOC, CLI_OPTION, "\"-I\" needs a folder after it"); pass 2i64; }
+            drop list_push(@s.opt.include_dirs, raw arg_string(argv[i]));
+            i += 1i64;
+        }
+        else if (raw starts(a, "-I") && a.len > 2i64) { drop list_push(@s.opt.include_dirs, raw part(a, 2i64)); }
+        else if (raw a.eq("-D")) {
+            if (i >= argv.len) { drop fatal(s, NO_LOC, CLI_OPTION, "\"-D\" needs a name after it"); pass 2i64; }
+            drop list_push(@s.opt.defines, raw arg_string(argv[i]));
+            i += 1i64;
+        }
+        else if (raw starts(a, "-D") && a.len > 2i64) { drop list_push(@s.opt.defines, raw part(a, 2i64)); }
+        else if (raw a.eq("-U")) {
+            if (i >= argv.len) { drop fatal(s, NO_LOC, CLI_OPTION, "\"-U\" needs a name after it"); pass 2i64; }
+            drop list_push(@s.opt.defines, "-" + raw arg_string(argv[i]));
+            i += 1i64;
+        }
+        else if (raw starts(a, "-U") && a.len > 2i64) { drop list_push(@s.opt.defines, "-" + raw part(a, 2i64)); }
+        else if (raw a.eq("-p")) {
+            if (i >= argv.len) { drop fatal(s, NO_LOC, CLI_OPTION, "\"-p\" needs a file after it"); pass 2i64; }
+            drop list_push(@s.opt.preincludes, raw arg_string(argv[i]));
+            i += 1i64;
+        }
+        else if (raw a.eq("-g")) {
+            drop fatal(s, NO_LOC, CLI_OPTION, "-g comes with the DWARF writer, which isn't built yet");
+            pass 2i64;
+        }
+        else if (raw a.eq("-Werror") || raw a.eq("-w+error")) { s.opt.werror = true; }
+        else if (raw a.eq("-w+orphan-local")) { s.opt.warn_orphan_local = true; }
+        else if (raw a.eq("-w+relax-limit")) { s.opt.warn_relax_limit = true; }
+        else if (raw a.eq("-w+all")) { s.opt.warn_orphan_local = true; s.opt.warn_relax_limit = true; }
+        else if (raw a.eq("--rel-default")) { s.opt.rel_default = true; }
+        else if (raw a.eq("--allow-absolute-include")) { s.opt.allow_absolute_include = true; }
+        else if (raw starts(a, "-")) {
+            drop fatal(s, NO_LOC, CLI_OPTION, a);
+            pass 2i64;
+        }
+        else if (s.opt.input.len == 0i64) { s.opt.input = a + ""; }
+        else {
+            drop fatal(s, NO_LOC, CLI_USAGE, "one input file is assembled at a time");
+            pass 2i64;
+        }
+    }
+    pass 0i64;
+};
+
+// The output's name when -o didn't say: the input's last part, its
+// ending swapped for .o.
+pub func:default_output = string(string:input) never fails {
+    int64:base = 0i64;
+    for (int64:i in 0i64...input.len) { if (input.ptr[i] == 47u8) { base = i + 1i64; } }
+    int64:dot = input.len;
+    int64:k = input.len;
+    while (k > base) decreases k - base {
+        k -= 1i64;
+        if (input.ptr[k] == 46u8) { dot = k; break; }
+    }
+    pass (string_slice(input, base, dot) ?| "") + ".o";
+};

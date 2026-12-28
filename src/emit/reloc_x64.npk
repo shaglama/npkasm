@@ -1,0 +1,147 @@
+// Which relocation a field becomes (WP-27, doc 03 section 4.1): the nine
+// types, which symbol one names, and which need none.
+//
+// A value names its symbol directly when the symbol is global, weak,
+// external or common; a local one names its section's symbol, with the
+// offset in the addend. For a PC-relative field the addend is the written
+// offset minus 4 minus the bytes of immediate that follow the field.
+// What needs none was already settled by the encoder's patch; a field
+// that still stands here gets its relocation or a refusal by name.
+
+mod:reloc_x64;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../source/intern.npk".*;
+use "../source/diag.npk".*;
+
+// Breaks a value into the symbol its relocation names (NO_SYM for a
+// section's own symbol, with `sym_sec` saying which) and the addend's
+// base: the value is that symbol plus the base.
+func:decompose = NIL(Session->:s, Value:v, Loc:loc, SymId->:rsym, SecId->:sym_sec, int64->:base) never fails {
+    <-rsym = NO_SYM;
+    <-sym_sec = v.sec;
+    <-base = v.bits =>! int64;
+    if (v.class == ValueClass.Ext) {
+        SymId:sym = v.sym;
+        if (s.syms[sym.i].kind == SymKind.Undef) {
+            drop err(s, loc, SYN_UNDEFINED, raw name_of(s, s.syms[sym.i].name));
+        }
+        <-rsym = sym;
+        <-base = v.bits =>! int64;
+        pass NIL;
+    }
+    if (v.class == ValueClass.Sec) {
+        if (v.sym.i != 0i64 && s.syms[v.sym.i].bind != 0u8) {
+            <-rsym = v.sym;
+            <-base = (v.bits -% s.syms[v.sym.i].value) =>! int64;
+        }
+        pass NIL;
+    }
+    pass NIL;
+};
+
+func:add_fixup = NIL(Session->:s, SecId:sec, uint64:off, AsmRelocKind:kind, SymId:sym, SecId:sym_sec, int64:addend) never fails {
+    drop list_push(@s.fixups, Fixup{
+        sec: sec, off: off, kind: kind, sym: sym, sym_sec: sym_sec, addend: addend });
+    pass NIL;
+};
+
+// An instruction field that the encoder left standing. `off` is where the
+// field stands in its section; `stmt_at` its statement's offset.
+pub func:field_fixup = NIL(Session->:s, SecId:sec, uint64:off, EncField:f, uint64:stmt_at, Loc:loc) never fails {
+    Value:v = f.value;
+    if (v.class == ValueClass.Abs) { pass NIL; }
+    bool:pc = f.pc_rel;
+    // A Diff's bits are the difference at its statement; the symbol part
+    // is that plus the statement's offset again.
+    Value:whole = v;
+    int64:extra = 0i64;
+    if (v.class == ValueClass.Diff) {
+        whole.bits = v.bits +% stmt_at;
+        whole.class = is (v.sec.i == 0i64) : ValueClass.Ext : ValueClass.Sec;
+        extra = (off -% stmt_at) =>! int64;
+    }
+    SymId:rsym = NO_SYM;
+    SecId:sym_sec = NO_SEC;
+    int64:base = 0i64;
+    drop decompose(s, whole, loc, @rsym, @sym_sec, @base);
+    if (f.kind == FieldKind.RelField) {
+        AsmRelocKind:kind = AsmRelocKind.Pc32;
+        if (f.wrt == WrtKind.Plt) { kind = AsmRelocKind.Plt32; }
+        else if (f.wrt != WrtKind.None) {
+            drop err(s, loc, REL_REFUSED, "a branch takes no wrt but ..plt");
+            pass NIL;
+        }
+        drop add_fixup(s, sec, off, kind, rsym, sym_sec, base - f.width - f.bytes_after + extra);
+        pass NIL;
+    }
+    if (f.kind == FieldKind.DispField) {
+        if (f.wrt == WrtKind.TpOff) {
+            drop add_fixup(s, sec, off, AsmRelocKind.TpOff32, rsym, sym_sec, base);
+            pass NIL;
+        }
+        if (pc) {
+            AsmRelocKind:kind = AsmRelocKind.Pc32;
+            if (f.wrt == WrtKind.Got) { kind = AsmRelocKind.GotPcRel; }
+            else if (f.wrt == WrtKind.GotTpOff) { kind = AsmRelocKind.GotTpOff; }
+            else if (f.wrt != WrtKind.None) {
+                drop err(s, loc, REL_REFUSED, "this wrt needs rel");
+                pass NIL;
+            }
+            drop add_fixup(s, sec, off, kind, rsym, sym_sec, base - f.width - f.bytes_after + extra);
+            pass NIL;
+        }
+        if (f.wrt != WrtKind.None) {
+            drop err(s, loc, REL_REFUSED, "this wrt needs rel");
+            pass NIL;
+        }
+        // [abs sym] and [reg + sym]: a signed 32-bit absolute address.
+        drop add_fixup(s, sec, off, AsmRelocKind.Abs32S, rsym, sym_sec, base);
+        pass NIL;
+    }
+    // An immediate field.
+    if (f.width == 8i64) {
+        drop add_fixup(s, sec, off, AsmRelocKind.Abs64, rsym, sym_sec, base);
+    } else if (f.width == 4i64) {
+        AsmRelocKind:kind = is (f.imm_kind == ImmKind.IdSigned) : AsmRelocKind.Abs32S : AsmRelocKind.Abs32;
+        drop add_fixup(s, sec, off, kind, rsym, sym_sec, base);
+    } else {
+        drop err(s, loc, REL_REFUSED, "an 8- or 16-bit relocation");
+    }
+    pass NIL;
+};
+
+// A data item's value at `off`, `width` bytes wide.
+pub func:data_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, Loc:loc) never fails {
+    if (v.class == ValueClass.Abs) { pass NIL; }
+    if (v.class == ValueClass.Diff) {
+        // In one section it needs none, a weak symbol aside: its bits
+        // were written as they stand.
+        bool:weak = v.sym.i != 0i64 && s.syms[v.sym.i].bind == 2u8;
+        if (v.sec.i == sec.i && !weak) { pass NIL; }
+        Value:whole = v;
+        whole.bits = v.bits +% off;
+        whole.class = is (v.sec.i == 0i64) : ValueClass.Ext : ValueClass.Sec;
+        SymId:rsym = NO_SYM;
+        SecId:sym_sec = NO_SEC;
+        int64:base = 0i64;
+        drop decompose(s, whole, loc, @rsym, @sym_sec, @base);
+        if (width == 8i64) { drop add_fixup(s, sec, off, AsmRelocKind.Pc64, rsym, sym_sec, base); }
+        else if (width == 4i64) { drop add_fixup(s, sec, off, AsmRelocKind.Pc32, rsym, sym_sec, base); }
+        else { drop err(s, loc, REL_REFUSED, "an 8- or 16-bit relocation"); }
+        pass NIL;
+    }
+    SymId:rsym = NO_SYM;
+    SecId:sym_sec = NO_SEC;
+    int64:base = 0i64;
+    drop decompose(s, v, loc, @rsym, @sym_sec, @base);
+    if (width == 8i64) { drop add_fixup(s, sec, off, AsmRelocKind.Abs64, rsym, sym_sec, base); }
+    else if (width == 4i64) { drop add_fixup(s, sec, off, AsmRelocKind.Abs32, rsym, sym_sec, base); }
+    else { drop err(s, loc, REL_REFUSED, "an 8- or 16-bit relocation"); }
+    pass NIL;
+};

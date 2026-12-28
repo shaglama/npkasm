@@ -43,7 +43,7 @@ func:types_round_trip = bool() never fails {
     if (st.kind != StmtKind.InsnStmt || st.bits != 64i64) { pass false; }
 
     Fixup:f = Fixup{ sec: SecId{ i: 1i64 }, off: 12u64, kind: AsmRelocKind.Pc32,
-                     sym: SymId{ i: 9i64 }, addend: 0i64 - 4i64 };
+                     sym: SymId{ i: 9i64 }, sym_sec: NO_SEC, addend: 0i64 - 4i64 };
     if (f.kind != AsmRelocKind.Pc32 || f.addend != (0i64 - 4i64)) { pass false; }
 
     CfiOp:c = CfiOp{ proc: ProcId{ i: 1i64 }, after_off: 1u64, op: CfiOpKind.OffsetReg,
@@ -51,7 +51,8 @@ func:types_round_trip = bool() never fails {
     if (c.op != CfiOpKind.OffsetReg || c.value != 2i64) { pass false; }
 
     EncField:field = EncField{ at: 3i64, width: 4i64, kind: FieldKind.RelField,
-                               value: v, expr: ExprId{ i: 1i64 }, bytes_after: 0i64 };
+                               value: v, expr: ExprId{ i: 1i64 }, bytes_after: 0i64,
+                               wrt: WrtKind.None, imm_kind: ImmKind.Rel32, pc_rel: true };
     if (field.kind != FieldKind.RelField || field.value.bits != 8u64) { pass false; }
 
     InsnDesc:row = InsnDesc{

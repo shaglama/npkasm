@@ -1,0 +1,306 @@
+// Layout (PORT-10), thin-path form: passes over the statements giving
+// each an offset in its section, until the offsets stop moving, then the
+// sections' bytes and the fixups are written. The sizing passes run
+// silent; faults are said once, on the last pass.
+//
+// The latch machinery of doc 03 section 3 — one-way choices for branches,
+// displacements and immediates, with --relax-max-passes forcing the long
+// forms — is WP-26's work and takes this file over behind the same
+// `layout` and `materialize`. Until then a branch has one width, so a
+// pass's sizes depend on the offsets alone and the passes meet. The
+// pass limit here is a guard, not the documented one.
+
+mod:relax;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../source/intern.npk".*;
+use "../source/pool.npk".*;
+use "../source/diag.npk".*;
+use "../pp/expr_eval.npk".*;
+use "../encode/x86_64.npk".*;
+use "../emit/reloc_x64.npk".*;
+
+// A critical expression's number: its value must be a plain number known
+// here (doc 01 section 3.3). -1 with the reason said, unless silent.
+func:critical = int64(Session->:s, ExprId:e, SecId:sec, uint64:at, Loc:loc) never fails {
+    if (e.i == 0i64) { pass 1i64; }
+    Value:v = raw eval_expr(s, e, sec, at);
+    if (v.class != ValueClass.Abs) {
+        drop err(s, loc, EXP_FORWARD, "");
+        pass 0i64;
+    }
+    if ((v.bits =>! int64) < 0i64) {
+        drop err(s, loc, SYN_TOKEN, "a count can't be negative");
+        pass 0i64;
+    }
+    pass v.bits =>! int64;
+};
+
+func:align_up = uint64(uint64:off, int64:align) never fails {
+    if (align <= 1i64) { pass off; }
+    uint64:a = align =>! uint64;
+    pass (off + a - 1u64) / a * a;
+};
+
+// Finds an incbin file: the folder of the file that holds the directive,
+// then each -I folder. Its bytes come back; false was said already.
+func:read_incbin = bool(Session->:s, DataItem:it, string->:content) never fails {
+    string:wanted = raw text_of(s, it.str_off, it.str_len);
+    Loc:place = raw in_file(s, it.loc);
+    StrId:folder = is (place.v > 0i64) : s.files[(raw loc_file(place)).i].folder : NO_STR;
+    int64:tries = s.opt.include_dirs.count + 1i64;
+    for (int64:i in 0i64...tries) {
+        string:dir = is (i == 0i64) : (is (folder.i != 0i64) : raw name_of(s, folder) : "") : s.opt.include_dirs[i - 1i64] + "/";
+        Result<cstring>:cr = to_cstring(dir + wanted);
+        if (cr.is_error) { continue; }
+        Result<string>:r = read_file(cr.value);
+        if (!r.is_error) { <-content = move(r.value); pass true; }
+    }
+    drop err(s, it.loc, SRC_INCLUDE, wanted);
+    pass false;
+};
+
+// How much of the incbin file stands in the section, or -1 said already.
+func:incbin_range = int64(Session->:s, Stmt:st, string:content, uint64:at) never fails {
+    int64:start = 0i64;
+    int64:len = content.len;
+    if (st.data_count >= 2i64) {
+        start = raw critical(s, s.data_items[st.data_first + 1i64].expr, st.sec, at, st.loc);
+    }
+    if (st.data_count >= 3i64) {
+        len = raw critical(s, s.data_items[st.data_first + 2i64].expr, st.sec, at, st.loc);
+    } else {
+        len = len - start;
+    }
+    if (start < 0i64 || len < 0i64 || start + len > content.len) {
+        drop err(s, st.loc, SRC_INCBIN_RANGE, "");
+        pass 0i64;
+    }
+    pass len;
+};
+
+// One statement's size at offset `cur` in its section.
+func:stmt_size = uint64(Session->:s, List<InsnDesc>->:rows, Stmt:st, uint64:cur) never fails {
+    pick (st.kind) {
+        (StmtKind.Empty) { pass 0u64; },
+        (StmtKind.OrgStmt) { pass 0u64; },
+        (StmtKind.AlignStmt) {
+            int64:a = raw critical(s, st.times, st.sec, cur, st.loc);
+            pass (raw align_up(cur, a)) - cur;
+        },
+        (StmtKind.DataStmt) {
+            uint64:total = 0u64;
+            for (int64:i in 0i64...st.data_count) {
+                DataItem:it = s.data_items[st.data_first + i];
+                if (it.kind == DataKind.StrItem) {
+                    int64:elem = st.elem_size;
+                    total = total + (((it.str_len + elem - 1i64) / elem * elem) =>! uint64);
+                } else {
+                    total = total + (st.elem_size =>! uint64);
+                }
+            }
+            int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
+            pass total * (times =>! uint64);
+        },
+        (StmtKind.ResStmt) {
+            int64:count = raw critical(s, s.data_items[st.data_first].expr, st.sec, cur, st.loc);
+            int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
+            pass ((count * st.elem_size * times)) =>! uint64;
+        },
+        (StmtKind.IncbinStmt) {
+            string:content = "";
+            if (!(raw read_incbin(s, s.data_items[st.data_first], @content))) { pass 0u64; }
+            int64:len = raw incbin_range(s, st, content, cur);
+            int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
+            pass (len * times) =>! uint64;
+        },
+        (StmtKind.InsnStmt) {
+            Encoded:enc = Encoded{ bytes: [], count: 0i64, fields: [NO_FIELD, NO_FIELD] };
+            bool:ok = raw encode_insn(s, rows, st.insn, st.sec, cur, st.bits, @enc);
+            int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
+            if (!ok) { pass 0u64; }
+            pass (enc.count =>! uint64) * (times =>! uint64);
+        },
+        (*) { pass 0u64; }
+    }
+};
+
+// Gives every statement its offset and every label its value, and the
+// sections their sizes.
+pub func:layout = NIL(Session->:s, List<InsnDesc>->:rows) never fails {
+    s.silent = true;
+    int64:passNo = 0i64;
+    bool:changed = true;
+    while (changed && passNo < 64i64) decreases 64i64 - passNo {
+        passNo += 1i64;
+        changed = false;
+        List<uint64>:cursors = raw list_init::<uint64>(s.sections.count);
+        for (int64:i in 0i64...s.sections.count) { drop list_push(@cursors, 0u64); }
+        for (int64:i in 1i64...s.stmts.count) {
+            Stmt:st = s.stmts[i];
+            uint64:cur = cursors[st.sec.i];
+            uint64:size = raw stmt_size(s, rows, st, cur);
+            uint64:label_at = cur;
+            if (st.kind == StmtKind.AlignStmt) { label_at = cur + size; }
+            if (st.offset != cur) { changed = true; }
+            s.stmts[i].offset = cur;
+            if (st.label.i != 0i64) { s.syms[st.label.i].value = label_at; }
+            cursors[st.sec.i] = cur + size;
+            if (cur + size > (s.opt.limit_output_bytes =>! uint64)) {
+                s.silent = false;
+                drop fatal(s, st.loc, LIM_OUTPUT, raw name_of(s, s.sections[st.sec.i].name));
+                pass NIL;
+            }
+        }
+        for (int64:i in 1i64...s.sections.count) { s.sections[i].size = cursors[i]; }
+    }
+    s.silent = false;
+    if (changed) {
+        // No latch can force the long forms yet; sizing that never meets
+        // is a defect to name, never a program to refuse late.
+        drop fatal(s, NO_LOC, GEN_DEFECT, "layout never settled");
+    }
+    pass NIL;
+};
+
+// --- writing the sections' bytes -------------------------------------------
+
+func:write_byte = NIL(Session->:s, Stmt:st, uint8:b) never fails {
+    if (s.sections[st.sec.i].sec_type == 8i64) { pass NIL; }   // NOBITS has no bytes
+    drop list_push(@s.sections[st.sec.i].bytes, b);
+    pass NIL;
+};
+
+func:write_zeros = NIL(Session->:s, Stmt:st, int64:n) never fails {
+    for (int64:i in 0i64...n) { drop write_byte(s, st, 0u8); }
+    pass NIL;
+};
+
+// Whether a value fits a width the way db and its kin accept it:
+// -2^(8w-1) to 2^(8w)-1, cut to the width with a warning outside it.
+func:data_value = NIL(Session->:s, Stmt:st, uint64:at, int64:width, Value:v, Loc:loc) never fails {
+    if (v.class == ValueClass.Abs && width < 8i64) {
+        uint64:top = (1u64 << ((width * 8i64) =>! uint64)) - 1u64;
+        uint64:bottom = ~0u64 - (top / 2u64);
+        if (v.bits > top && v.bits < bottom) {
+            drop err(s, loc, EXP_RANGE, "");
+        }
+    }
+    drop data_fixup(s, st.sec, at, width, v, loc);
+    bool:zero_it = v.class != ValueClass.Abs &&
+                   !(v.class == ValueClass.Diff && v.sec.i == st.sec.i &&
+                     !(v.sym.i != 0i64 && s.syms[v.sym.i].bind == 2u8));
+    for (int64:i in 0i64...width) {
+        drop write_byte(s, st, is (zero_it) : 0u8 : ((v.bits >> ((i * 8i64) =>! uint64)) =>! uint8));
+    }
+    pass NIL;
+};
+
+// Writes one statement at its laid-out offset; `cur` has to agree.
+func:write_stmt = NIL(Session->:s, List<InsnDesc>->:rows, Stmt:st) never fails {
+    uint64:cur = st.offset;
+    pick (st.kind) {
+        (StmtKind.AlignStmt) {
+            int64:a = raw critical(s, st.times, st.sec, cur, st.loc);
+            if (a > 0i64 && (a & (a - 1i64)) != 0i64) {
+                drop err(s, st.loc, SYN_TOKEN, "align wants a power of two");
+            }
+            int64:pad = ((raw align_up(cur, a)) - cur) =>! int64;
+            if (st.elem_size == 1i64) { drop write_zeros(s, st, pad); }
+            else { for (int64:i in 0i64...pad) { drop write_byte(s, st, 090hexu8); } }
+        },
+        (StmtKind.DataStmt) {
+            if (s.sections[st.sec.i].sec_type == 8i64) {
+                drop err(s, st.loc, SYN_TOKEN, "data in a NOBITS section");
+                pass NIL;
+            }
+            int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
+            for (int64:rep in 0i64...times) {
+                discard(rep);
+                for (int64:i in 0i64...st.data_count) {
+                    DataItem:it = s.data_items[st.data_first + i];
+                    if (it.kind == DataKind.StrItem) {
+                        int64:elem = st.elem_size;
+                        int64:whole = (it.str_len + elem - 1i64) / elem * elem;
+                        for (int64:k in 0i64...whole) {
+                            drop write_byte(s, st, is (k < it.str_len) : s.text[it.str_off + k] : 0u8);
+                        }
+                    } else {
+                        uint64:here = (s.sections[st.sec.i].bytes.count) =>! uint64;
+                        Value:v = raw eval_expr(s, it.expr, st.sec, here);
+                        drop data_value(s, st, here, st.elem_size, v, it.loc);
+                    }
+                }
+            }
+        },
+        (StmtKind.ResStmt) {
+            int64:count = raw critical(s, s.data_items[st.data_first].expr, st.sec, cur, st.loc);
+            int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
+            if (s.sections[st.sec.i].sec_type != 8i64) {
+                drop err(s, st.loc, SYN_RESB_PROGBITS, raw name_of(s, s.sections[st.sec.i].name));
+                drop write_zeros(s, st, count * st.elem_size * times);
+            }
+        },
+        (StmtKind.IncbinStmt) {
+            string:content = "";
+            if (!(raw read_incbin(s, s.data_items[st.data_first], @content))) { pass NIL; }
+            int64:start = 0i64;
+            if (st.data_count >= 2i64) {
+                start = raw critical(s, s.data_items[st.data_first + 1i64].expr, st.sec, cur, st.loc);
+            }
+            int64:len = raw incbin_range(s, st, content, cur);
+            int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
+            for (int64:rep in 0i64...times) {
+                discard(rep);
+                for (int64:k in 0i64...len) { drop write_byte(s, st, content.ptr[start + k]); }
+            }
+        },
+        (StmtKind.InsnStmt) {
+            int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
+            uint64:here = cur;
+            for (int64:rep in 0i64...times) {
+                discard(rep);
+                Encoded:enc = Encoded{ bytes: [], count: 0i64, fields: [NO_FIELD, NO_FIELD] };
+                bool:ok = raw encode_insn(s, rows, st.insn, st.sec, here, st.bits, @enc);
+                if (!ok) { continue; }
+                for (int64:fi in 0i64...2i64) {
+                    EncField:f = enc.fields[fi];
+                    if (f.kind == FieldKind.NoField) { continue; }
+                    // Bytes under a relocation are zeros, as the reference
+                    // writes them; the addend lives in the rela entry.
+                    for (int64:k in 0i64...f.width) {
+                        if (f.value.class != ValueClass.Abs) { enc.bytes[f.at + k] = 0u8; }
+                    }
+                    drop field_fixup(s, st.sec, here + (f.at =>! uint64), f, here, st.loc);
+                }
+                for (int64:k in 0i64...enc.count) { drop write_byte(s, st, enc.bytes[k]); }
+                here = here + (enc.count =>! uint64);
+            }
+        },
+        (StmtKind.OrgStmt) {
+            if (s.opt.format == OutFormat.Elf64) {
+                drop err(s, st.loc, SYN_TOKEN, "org goes with -f bin");
+            }
+        },
+        (*) { }
+    }
+    pass NIL;
+};
+
+// Writes every section's bytes and every fixup, in statement order.
+pub func:materialize = NIL(Session->:s, List<InsnDesc>->:rows) never fails {
+    for (int64:i in 1i64...s.sections.count) { drop list_clear(@s.sections[i].bytes); }
+    drop list_clear(@s.fixups);
+    for (int64:i in 1i64...s.stmts.count) {
+        if (s.stopped) { break; }
+        drop write_stmt(s, rows, s.stmts[i]);
+    }
+    // A symbol's size from `global name:function (end - name)`-style sizes
+    // is resolved by the ELF writer from size_expr; plain sizes stand.
+    pass NIL;
+};

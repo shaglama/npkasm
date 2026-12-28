@@ -1,0 +1,110 @@
+// Text and names: putting them in the session's one pool, and getting them
+// out again. A name is interned once; its StrId names the spelling, and
+// the entry says what the name currently stands for.
+
+mod:intern;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/ast.npk".*;
+
+pub fixed uint64:HASH_START = (3421674724u64 << 32u64) + 2216829733u64;     // FNV-1a's
+pub fixed uint64:HASH_STEP = 1099511628211u64;
+
+pub func:hash_byte = uint64(uint64:h, uint8:b) pure never fails { pass (h ^ (b => uint64)) *% HASH_STEP; };
+
+pub func:hash_of = uint64(string:what) never fails {
+    uint64:h = HASH_START;
+    for (int64:i in 0i64...what.len) { h = raw hash_byte(h, what.ptr[i]); }
+    pass h;
+};
+
+// The table of names doubles when it's three quarters full.
+func:grow_names = NIL(Session->:s) never fails {
+    int64:n = s.name_slots.count * 2i64;
+    drop list_clear(@s.name_slots);
+    for (int64:i in 0i64...n) { drop list_push(@s.name_slots, 0i32); }
+    uint64:mask = (n - 1i64) =>! uint64;
+    for (int64:i in 1i64...s.names.count) {
+        uint64:slot = s.names[i].hash & mask;
+        while (s.name_slots[slot =>! int64] != 0i32) unbounded { slot = (slot + 1u64) & mask; }  // a slot in four is free
+        s.name_slots[slot =>! int64] = i =>! int32;
+    }
+    pass NIL;
+};
+
+func:same_text = bool(Session->:s, int64:a, int64:b, int64:len) never fails {
+    for (int64:i in 0i64...len) { if (s.text[a + i] != s.text[b + i]) { pass false; } }
+    pass true;
+};
+
+// The name spelled by `len` bytes of the pool from `at`, whose hash is `hash`.
+pub func:intern_hashed = StrId(Session->:s, int64:at, int64:len, uint64:hash) never fails {
+    uint64:mask = (s.name_slots.count - 1i64) =>! uint64;
+    uint64:slot = hash & mask;
+    while (true) unbounded {                    // a slot in four is free
+        int64:i = s.name_slots[slot =>! int64] => int64;
+        if (i == 0i64) { break; }
+        if (s.names[i].hash == hash && s.names[i].len == len && raw same_text(s, s.names[i].at, at, len)) { pass StrId{ i: i }; }
+        slot = (slot + 1u64) & mask;
+    }
+    int64:n = s.names.count;
+    s.name_slots[slot =>! int64] = n =>! int32;
+    drop list_push(@s.names, NameEntry{
+        at: at, len: len, hash: hash, sym: NO_SYM, macro_id: NO_MACRO, sec: NO_SEC });
+    if (n * 4i64 > s.name_slots.count * 3i64) { drop grow_names(s); }
+    pass StrId{ i: n };
+};
+
+pub func:intern_at = StrId(Session->:s, int64:at, int64:len) never fails {
+    uint64:h = HASH_START;
+    for (int64:i in 0i64...len) { h = raw hash_byte(h, s.text[at + i]); }
+    pass raw intern_hashed(s, at, len, h);
+};
+
+pub func:add_text = int64(Session->:s, string:what) never fails {
+    int64:at = s.text.count;
+    for (int64:i in 0i64...what.len) { drop list_push(@s.text, what.ptr[i]); }
+    pass at;
+};
+
+pub func:intern = StrId(Session->:s, string:name) never fails {
+    int64:at = raw add_text(s, name);
+    StrId:id = raw intern_at(s, at, name.len);
+    // It was there already: take the text out again.
+    if (s.names[id.i].at != at) { drop list_truncate(@s.text, at); }
+    pass id;
+};
+
+pub func:text_of = string(Session->:s, int64:at, int64:len) never fails {
+    if (len <= 0i64) { pass ""; }
+    uint8[]:view = s.text[at...at + len];
+    string:lent = string_from_bytes(view.ptr, view.len);
+    pass lent + "";
+};
+
+pub func:name_of = string(Session->:s, StrId:id) never fails {
+    pass raw text_of(s, s.names[id.i].at, s.names[id.i].len);
+};
+
+// Whether a name is spelled `what`, without interning anything.
+pub func:name_reads = bool(Session->:s, StrId:id, string:what) never fails {
+    if (s.names[id.i].len != what.len) { pass false; }
+    int64:at = s.names[id.i].at;
+    for (int64:i in 0i64...what.len) { if (s.text[at + i] != what.ptr[i]) { pass false; } }
+    pass true;
+};
+
+// The assembler symbol of a name, made on first sight as an undefined one.
+pub func:symbol_of = SymId(Session->:s, StrId:name) never fails {
+    SymId:known = s.names[name.i].sym;
+    if (known.i != 0i64) { pass known; }
+    int64:n = s.syms.count;
+    drop list_push(@s.syms, AsmSym{
+        name: name, kind: SymKind.Undef, sec: NO_SEC, value: 0u64, equ: NO_EXPR,
+        size: 0u64, size_expr: NO_EXPR, common_align: 0i64,
+        bind: 0u8, vis: 0u8, typ: 0u8, defined: false, defined_at: NO_LOC });
+    s.names[name.i].sym = SymId{ i: n };
+    pass SymId{ i: n };
+};
