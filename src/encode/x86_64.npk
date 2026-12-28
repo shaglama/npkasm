@@ -76,6 +76,21 @@ func:pat_matches = bool(OperandPat:p, Operand:o, OpSize:sz, Value:imm_val, ImmKi
         pass o.kind == OperandKind.RegOp && (raw reg_index(o.reg)) == 0i64 &&
              (raw reg_size(o.reg)) == (raw opsize_bytes(sz));
     }
+    if (p == OperandPat.RegXmm || p == OperandPat.RegYmm) {
+        int64:want = is (p == OperandPat.RegXmm) : REG_XMM : REG_YMM;
+        pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == want;
+    }
+    if (p == OperandPat.RmXmm || p == OperandPat.RmYmm) {
+        int64:want = is (p == OperandPat.RmXmm) : REG_XMM : REG_YMM;
+        int64:ps2 = is (p == OperandPat.RmXmm) : 16i64 : 32i64;
+        if (o.kind == OperandKind.RegOp) { pass (raw reg_class(o.reg)) == want; }
+        if (o.kind == OperandKind.MemOp) { pass o.size == 0i64 || o.size == ps2; }
+        pass false;
+    }
+    if (p == OperandPat.MemXmm || p == OperandPat.MemYmm) {
+        int64:ps2 = is (p == OperandPat.MemXmm) : 16i64 : 32i64;
+        pass o.kind == OperandKind.MemOp && (o.size == 0i64 || o.size == ps2);
+    }
     if (p == OperandPat.RegCl) {
         pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_GPR8 && (raw reg_index(o.reg)) == 1i64;
     }
@@ -219,14 +234,18 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
     out.count = 0i64;
     out.fields = [NO_FIELD, NO_FIELD];
     int64:nfields = 0i64;
-    // The prefix bytes, in the order doc 03 section 2 names.
-    if (((<-insn).prefixes & 01hexu8) != 0u8) { discard(raw pushb(out, 0F0hexu8)); }
-    if (((<-insn).prefixes & 04hexu8) != 0u8 || (<-row).prefix == 0F2hexu8) { discard(raw pushb(out, 0F2hexu8)); }
-    else if (((<-insn).prefixes & 02hexu8) != 0u8 || (<-row).prefix == 0F3hexu8) { discard(raw pushb(out, 0F3hexu8)); }
+    bool:is_vex = (<-row).enc == EncKind.Vex;
+    int64:vvvv_at = raw at_route(row, OperandRoute.VexVvvv, nops);
+    // The prefix bytes, in the order doc 03 section 2 names. A VEX row
+    // folds its own into the VEX bytes; only a segment override and an
+    // address-size byte may stand in front of those.
+    if (!is_vex && ((<-insn).prefixes & 01hexu8) != 0u8) { discard(raw pushb(out, 0F0hexu8)); }
+    if (!is_vex && (((<-insn).prefixes & 04hexu8) != 0u8 || (<-row).prefix == 0F2hexu8)) { discard(raw pushb(out, 0F2hexu8)); }
+    else if (!is_vex && (((<-insn).prefixes & 02hexu8) != 0u8 || (<-row).prefix == 0F3hexu8)) { discard(raw pushb(out, 0F3hexu8)); }
     if (rm_at >= 0i64 && (<-insn).ops[rm_at].kind == OperandKind.MemOp && (<-insn).ops[rm_at].ea.seg >= 0i64) {
         discard(raw pushb(out, raw seg_byte((<-insn).ops[rm_at].ea.seg)));
     }
-    if ((<-row).opsize == OpSize.O16 || (<-row).prefix == 066hexu8) {
+    if (!is_vex && ((<-row).opsize == OpSize.O16 || (<-row).prefix == 066hexu8)) {
         if (bits == 64i64) { discard(raw pushb(out, 066hexu8)); }
     }
     if (rm_at >= 0i64 && (<-insn).ops[rm_at].kind == OperandKind.MemOp &&
@@ -252,12 +271,39 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
         }
     }
     bool:has_rex = w || rbit || xbit || bbit || needs;
-    if (has_hi && has_rex) { pass 2i64; }
-    if (has_rex) { discard(raw pushb(out, raw pack_rex(w, rbit, xbit, bbit))); }
+    if (!is_vex) {
+        if (has_hi && has_rex) { pass 2i64; }
+        if (has_rex) { discard(raw pushb(out, raw pack_rex(w, rbit, xbit, bbit))); }
+    } else {
+        // The VEX bytes: two when nothing needs the third.
+        uint8:pp = is ((<-row).prefix == 066hexu8) : 1u8 :
+                   (is ((<-row).prefix == 0F3hexu8) : 2u8 : (is ((<-row).prefix == 0F2hexu8) : 3u8 : 0u8));
+        bool:vl = false;
+        if ((<-row).vex_l == VexL.L1) { vl = true; }
+        if ((<-row).vex_l == VexL.Lig && reg_at >= 0i64 && (raw reg_size((<-insn).ops[reg_at].reg)) == 32i64) { vl = true; }
+        bool:vw = (<-row).vex_w == VexW.W1;
+        int64:vv_idx = 0i64;
+        if ((<-row).vvvv == VvvvUse.Used) {
+            vv_idx = is (vvvv_at >= 0i64) : (raw reg_index((<-insn).ops[vvvv_at].reg)) :
+                                            (raw reg_index((<-insn).ops[reg_at].reg));
+        }
+        uint8:vvvv_bits = (vv_idx & 15i64) =>! uint8;
+        if ((<-row).map == 1u8 && !vw && !xbit && !bbit) {
+            uint16:v2 = raw pack_vex2(rbit, vvvv_bits, vl, pp);
+            discard(raw pushb(out, ((v2 >> 8u16) & 0FFhexu16) =>! uint8));
+            discard(raw pushb(out, (v2 & 0FFhexu16) =>! uint8));
+        } else {
+            uint8:mm = is ((<-row).map == 2u8) : 2u8 : (is ((<-row).map == 3u8) : 3u8 : 1u8);
+            uint32:v3 = raw pack_vex3(rbit, xbit, bbit, mm, vw, vvvv_bits, vl, pp);
+            discard(raw pushb(out, ((v3 >> 16u32) & 0FFhexu32) =>! uint8));
+            discard(raw pushb(out, ((v3 >> 8u32) & 0FFhexu32) =>! uint8));
+            discard(raw pushb(out, (v3 & 0FFhexu32) =>! uint8));
+        }
+    }
     // The opcode.
-    if ((<-row).map == 1u8) { discard(raw pushb(out, 00Fhexu8)); }
-    if ((<-row).map == 2u8) { discard(raw pushb(out, 00Fhexu8)); discard(raw pushb(out, 038hexu8)); }
-    if ((<-row).map == 3u8) { discard(raw pushb(out, 00Fhexu8)); discard(raw pushb(out, 03Ahexu8)); }
+    if (!is_vex && (<-row).map == 1u8) { discard(raw pushb(out, 00Fhexu8)); }
+    if (!is_vex && (<-row).map == 2u8) { discard(raw pushb(out, 00Fhexu8)); discard(raw pushb(out, 038hexu8)); }
+    if (!is_vex && (<-row).map == 3u8) { discard(raw pushb(out, 00Fhexu8)); discard(raw pushb(out, 03Ahexu8)); }
     uint8:opcode = (<-row).opcode;
     if (low3_at >= 0i64) { opcode = opcode | (((raw reg_index((<-insn).ops[low3_at].reg)) & 7i64) =>! uint8); }
     discard(raw pushb(out, opcode));
