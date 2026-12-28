@@ -64,7 +64,9 @@ func:write_message = NIL(Session->:s, DiagSeverity:severity, Loc:loc, int64:code
         int64:left = 8i64;
         while (left > 0i64 && raw is_expansion(l)) decreases left {
             MacroId:m = s.exps[(raw loc_exp(l)).i].which;
-            relay nio_line(@s.err, `  in expansion of macro "&{raw name_of(s, s.macros[m.i].name)}"`);
+            if (m.i != 0i64) {
+                relay nio_line(@s.err, `  in expansion of macro "&{raw name_of(s, s.macros[m.i].name)}"`);
+            }
             l = s.exps[(raw loc_exp(l)).i].loc;
             left -= 1i64;
         }

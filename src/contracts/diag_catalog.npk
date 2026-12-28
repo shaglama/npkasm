@@ -72,6 +72,7 @@ pub fixed int64:MAC_REP_COUNT   = MAC + 6i64;
 pub fixed int64:MAC_CONDCODE    = MAC + 7i64;
 pub fixed int64:MAC_SCOPE       = MAC + 8i64;
 pub fixed int64:MAC_PARAM       = MAC + 21i64;
+pub fixed int64:MAC_CTX_EMPTY   = MAC + 9i64;
 pub fixed int64:MAC_CTX_OPEN    = MAC + 30i64;
 
 pub fixed int64:SYN_TOKEN       = SYN + 1i64;
@@ -159,13 +160,14 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == LEX_NUL) { pass "a NUL byte outside a string"; }
     if (code == LEX_LONG_STR) { pass "a string in an expression holds at most 8 bytes"; }
     if (code == MAC_ARITY) { pass "the wrong number of arguments for this macro"; }
-    if (code == MAC_UNTERMINATED) { pass "this %macro has no %endmacro"; }
+    if (code == MAC_UNTERMINATED) { pass "a block opened here doesn't end"; }
     if (code == MAC_DIRECTIVE) { pass "npkasm has no such %directive"; }
     if (code == MAC_BALANCE) { pass "this %directive ends nothing that's open"; }
     if (code == MAC_ERROR_DIR) { pass "%error"; }
     if (code == MAC_REP_COUNT) { pass "a repetition count must be a number"; }
     if (code == MAC_CONDCODE) { pass "a condition code is needed here"; }
     if (code == MAC_SCOPE) { pass "this %scope is not balanced"; }
+    if (code == MAC_CTX_EMPTY) { pass "there is no context for this %$name to stand in"; }
     if (code == MAC_PARAM) { pass "this argument doesn't match the macro's contract"; }
     if (code == MAC_CTX_OPEN) { pass "this %push context is still open at the end of the file"; }
     if (code == SYN_TOKEN) { pass "this token can't stand here"; }

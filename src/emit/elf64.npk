@@ -109,10 +109,22 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
     drop list_push(@syms, ElfSym{
         sym: NO_SYM, sec_sym: NO_SEC, bind: 0u8, typ: 4u8, vis: 0u8,
         shndx: 065521i64, value: 0u64, size: 0u64, name_off: file_name_off });
+    // Which sections are written: every one the source named, and the
+    // unnamed default only once something stands in it (doc 01 s.6).
+    List<int64>:elf_index = raw list_init::<int64>(s.sections.count);
+    for (int64:i in 0i64...s.sections.count) { drop list_push(@elf_index, 0i64); }
+    int64:next_index = 1i64;
     for (int64:i in 1i64...s.sections.count) {
+        if (s.sections[i].named || s.sections[i].size > 0u64) {
+            elf_index[i] = next_index;
+            next_index += 1i64;
+        }
+    }
+    for (int64:i in 1i64...s.sections.count) {
+        if (elf_index[i] == 0i64) { continue; }
         drop list_push(@syms, ElfSym{
             sym: NO_SYM, sec_sym: SecId{ i: i }, bind: 0u8, typ: 3u8, vis: 0u8,
-            shndx: i, value: 0u64, size: 0u64, name_off: 0i64 });
+            shndx: elf_index[i], value: 0u64, size: 0u64, name_off: 0i64 });
     }
     int64:first_global = 0i64;
     for (int64:round in 0i64...2i64) {
@@ -126,13 +138,13 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
             sym_index[i] = syms.count;
             int64:shndx = 0i64;
             uint64:value = sym.value;
-            if (sym.kind == SymKind.LabelSym) { shndx = sym.sec.i; }
+            if (sym.kind == SymKind.LabelSym) { shndx = elf_index[sym.sec.i]; }
             else if (sym.kind == SymKind.CommonSym) {
                 shndx = 065522i64;
                 value = is (sym.common_align > 0i64) : (sym.common_align =>! uint64) : 1u64;
             } else if (sym.kind == SymKind.EquSym) {
                 Value:v = raw eval_expr(s, sym.equ, s.cur_sec, 0u64);
-                if (v.class == ValueClass.Sec) { shndx = v.sec.i; value = v.bits; }
+                if (v.class == ValueClass.Sec) { shndx = elf_index[v.sec.i]; value = v.bits; }
                 else { shndx = 065521i64; value = v.bits; }
             }
             drop list_push(@syms, ElfSym{
@@ -146,6 +158,7 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
     List<OutSec>:outs = raw list_init::<OutSec>(16i64);
     int64:symtab_at = 0i64;     // indexes into `outs`, with 0 kept for null
     for (int64:i in 1i64...s.sections.count) {
+        if (elf_index[i] == 0i64) { continue; }
         drop list_push(@outs, OutSec{
             kind: 0i64, from: SecId{ i: i }, sec_type: s.sections[i].sec_type,
             flags: s.sections[i].flags, align: s.sections[i].align,
@@ -164,7 +177,7 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
         if (rela_count[i] == 0i64) { continue; }
         drop list_push(@outs, OutSec{
             kind: 1i64, from: SecId{ i: i }, sec_type: 4i64, flags: 040hexu64, align: 8i64,
-            entsize: 24i64, link: 0i64, info: i,
+            entsize: 24i64, link: 0i64, info: elf_index[i],
             offset: 0u64, size: (rela_count[i] * 24i64) =>! uint64, name_off: 0i64 });
     }
     symtab_at = outs.count;
@@ -226,7 +239,7 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
             for (int64:k in 0i64...s.fixups.count) {
                 Fixup:f = s.fixups[k];
                 if (f.sec.i != o.from.i) { continue; }
-                int64:si = is (f.sym.i != 0i64) : sym_index[f.sym.i] : (1i64 + f.sym_sec.i);
+                int64:si = is (f.sym.i != 0i64) : sym_index[f.sym.i] : (1i64 + elf_index[f.sym_sec.i]);
                 drop app_u64(@s.out_bytes, f.off);
                 drop app_u64(@s.out_bytes, ((si =>! uint64) << 32u64) | ((raw reloc_elf_type(f.kind)) =>! uint64));
                 drop app_u64(@s.out_bytes, f.addend =>! uint64);

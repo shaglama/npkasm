@@ -168,6 +168,7 @@ pub struct:Latch = {
 
 pub struct:Section = {
     StrId:name;
+    bool:named;         // the source named it: kept even empty (doc 01 s.6)
     int64:sec_type;     // an ELF SHT_ value
     uint64:flags;       // ELF SHF_ values
     int64:align;

@@ -119,6 +119,7 @@ pub func:write_report = NIL(Session->:s, int64:exit_code) never fails {
                 guard += 1i64;
                 ExpId:e = raw loc_exp(l);
                 MacroId:m = s.exps[e.i].which;
+                if (m.i == 0i64) { l = s.exps[e.i].loc; continue; }
                 if (!first) { drop app(@buf, ", "); }
                 first = false;
                 drop app(@buf, "{\"macroName\": ");

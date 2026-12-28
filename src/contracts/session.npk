@@ -303,7 +303,7 @@ pub func:new_session = Session(move Options:opt) never fails {
     drop list_push(@s.exps, Expansion{ which: NO_MACRO, loc: NO_LOC, first: 0i64, count: 0i64 });
     List<uint8>:no_bytes = raw list_init::<uint8>(1i64);
     drop list_push(@s.sections, Section{
-        name: NO_STR, sec_type: 0i64, flags: 0u64, align: 0i64, entsize: 0i64,
+        name: NO_STR, named: false, sec_type: 0i64, flags: 0u64, align: 0i64, entsize: 0i64,
         bytes: move(no_bytes), size: 0u64 });
     drop list_push(@s.stmts, Stmt{
         kind: StmtKind.Empty, sec: NO_SEC, label: NO_SYM, insn: NO_INSN,

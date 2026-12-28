@@ -65,7 +65,7 @@ pub func:ensure_section = SecId(Session->:s, StrId:name) never fails {
     List<uint8>:bytes = raw list_init::<uint8>(64i64);
     int64:id = s.sections.count;
     drop list_push(@s.sections, Section{
-        name: name, sec_type: sec_type, flags: flags, align: align,
+        name: name, named: false, sec_type: sec_type, flags: flags, align: align,
         entsize: entsize, bytes: move(bytes), size: 0u64 });
     s.names[name.i].sec = SecId{ i: id };
     pass SecId{ i: id };
@@ -692,6 +692,7 @@ pub func:parse_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:coun
             if (name_tok.kind == TokKind.Ident) {
                 pos += 1i64;
                 s.cur_sec = raw ensure_section(s, raw tok_name(s, name_tok));
+                s.sections[s.cur_sec.i].named = true;
             } else {
                 drop err(s, name_tok.loc, SYN_TOKEN, "a section name was wanted here");
             }
