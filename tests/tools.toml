@@ -1,0 +1,34 @@
+# What npkasm is built and checked with. scripts/pins.sh reads this file, and
+# the test runners refuse a tool of any other version: a gate whose tools are
+# missing has not passed (plan doc 04 section 1).
+
+[nitpick]
+repo = "https://github.com/alternative-intelligence-cp/nitpick.git"
+commit = "2ab8d2c4b258d516400371dc8211d513b915d3cf"
+# The SHA-256 of the LLVM IR the pinned compiler makes of itself. It is the
+# same on every machine, so it is what scripts/toolchain.sh compares.
+npkc_ll_sha256 = "31d899c566849f8e892cb79d47076b7f87964defffe71cc67b4e224a6d41d92a"
+
+[llvm]
+version = "20.1.8"
+
+# The reference assembler. 3.01 is the release the plan proposes (doc 05
+# section 5, open point 1); the behaviour the plan relies on was checked
+# against 2.16.01 as well.
+[nasm]
+version = "3.01"
+
+[gnu_as]
+version = "2.46"
+
+[gdb]
+version = "17.1"
+
+[clang]
+version = "20.1.8"
+
+[nikos]
+version = "2.5.2"
+
+[z3]
+version = "4.16.0"

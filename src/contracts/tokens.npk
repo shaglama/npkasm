@@ -1,0 +1,57 @@
+// One token kind for the preprocessor and the parser (plan doc 01
+// section 2, PORT-04), as npkcee does.
+//
+// A token's spelling lives in the session's one byte pool: `text_off` and
+// `text_len` say where. A number's value is in `num`; a register's Reg is
+// in `num` too. `space_before` says whether anything stood in front of the
+// token on its line, which -E and listings need.
+
+mod:tokens;
+
+use "./loc.npk".*;
+
+#[derive(Copy)]
+pub enum:TokKind = {
+    End;            // the end of everything
+    Newline;        // the end of a joined line
+    Ident;          // a name; its spelling is in the pool
+    Number;         // `num` holds the value
+    Str;            // a string's bytes, in the pool
+    Reg;            // a register; `num` holds its Reg value
+
+    // Only the preprocessor makes or reads these.
+    PpName;         // %name: a directive or a single-line macro use
+    Param;          // %1 .. %{10}, and %0; `num` is the argument number
+    ParamLabel;     // %00: a label written before the macro call
+    ParamRange;     // %{a:b}; `num` is (a + 64) * 256 + (b + 64), -1 as 63
+    CondPos;        // %+1: the argument as a condition code
+    CondNeg;        // %-1: the opposite condition code
+    MacroLocal;     // %%name inside a macro body
+    CtxRef;         // %$name: a name in the current %push context
+    CtxParentRef;   // %$$name: a name in the context below
+    Paste;          // %+: join the two neighbouring tokens
+    SpliceOpen;     // %[ : work out what follows, here and now
+
+    // Punctuation and operators.
+    Comma; Colon; LBracket; RBracket; LParen; RParen;
+    Plus; Minus; Star; Slash; DblSlash; Mod; DblMod;
+    Dollar; DblDollar;
+    Assign; EqCmp; NeCmp; Lt; Le; Gt; Ge; Cmp3;
+    Amp; DAmp; Pipe; DPipe; Caret; DCaret; Tilde; Bang;
+    Shl; ShrL; RotL; ShrA;
+    Question;
+};
+
+#[derive(Copy)]
+pub struct:Tok = {
+    TokKind:kind;
+    Loc:loc;
+    int64:text_off;
+    int64:text_len;
+    uint64:num;
+    bool:space_before;
+};
+
+pub fixed Tok:NO_TOK = Tok{
+    kind: TokKind.End, loc: NO_LOC, text_off: 0i64, text_len: 0i64,
+    num: 0u64, space_before: false };

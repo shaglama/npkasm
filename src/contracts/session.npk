@@ -1,0 +1,223 @@
+// Everything npkasm knows while it assembles one file (PORT-02). One of
+// these is made in `main`, and a pointer to it goes down to every function.
+//
+// ALL TEXT IS IN ONE POOL. Source files, pasted spellings and expanded
+// macro text are appended to `text` and never taken out, and everything
+// else says where in it its spelling is (doc 00 section 1). So reading a
+// token copies nothing, and nothing holds a view of a list that can grow.
+
+mod:session;
+
+use "../../.nitpick/lib/nio.npk".*;
+use "./handles.npk".*;
+use "./loc.npk".*;
+use "./tokens.npk".*;
+use "./encoder_spec.npk".*;
+use "./ast.npk".*;
+
+#[derive(Copy)]
+pub enum:OutFormat = { Elf64; Bin; };
+
+pub struct:Options = {
+    OutFormat:format;
+    string:input;
+    string:output;
+    string:listing;
+    bool:debug;                 // -g
+    bool:expand_only;           // -E
+    string:trace_macro;         // --trace-macro <name>, or ""
+    int64:abi_check;            // 0 off, 1 warn, 2 error
+    int64:relax_max_passes;
+    bool:rel_default;           // --rel-default
+    bool:no_eh_frame;
+    int64:debug_macros;         // 0 the call's line, 1 the body's line
+    bool:allow_absolute_include;
+    bool:json_diag;
+    bool:werror;
+    bool:warn_orphan_local;     // -w+orphan-local
+    bool:warn_relax_limit;      // -w+relax-limit
+    string:debug_prefix_was;    // --debug-prefix-map=<old>=<new>
+    string:debug_prefix_now;
+    List<string>:include_dirs;  // -I, in order
+    List<string>:preincludes;   // -p
+    List<string>:defines;       // -D and -U, as "name", "name=value", "-name"
+    // The limits of doc 00 section 2; --limit-<name>=<N> changes one.
+    int64:limit_include_depth;
+    int64:limit_macro_depth;
+    int64:limit_tokens;
+    int64:limit_rep;
+    int64:limit_source_bytes;
+    int64:limit_output_bytes;
+    int64:limit_errors;
+};
+
+#[derive(Copy)]
+pub struct:SourceFile = {
+    StrId:name;         // as messages show it
+    StrId:path;         // as it was opened
+    StrId:folder;       // %include looks here first
+    int64:at;           // its joined text, in the pool
+    int64:len;
+    int64:first_line;   // where its physical lines start, in `lines`
+    int64:line_count;
+    Loc:included_at;    // the %include that brought it in, or NO_LOC
+};
+
+// An interned spelling. `sym` and `macro_id` say what the name currently
+// stands for; both are "none" until something defines them.
+#[derive(Copy)]
+pub struct:NameEntry = {
+    int64:at;
+    int64:len;
+    uint64:hash;
+    SymId:sym;
+    MacroId:macro_id;
+    SecId:sec;
+};
+
+#[derive(Copy)]
+pub enum:SymKind = { Undef; LabelSym; EquSym; ExternSym; CommonSym; };
+
+// Binding and visibility hold ELF's own numbers: bind 0 local, 1 global,
+// 2 weak; visibility 0 default, 1 internal, 2 hidden, 3 protected; type
+// 0 NOTYPE, 1 OBJECT, 2 FUNC, 6 TLS.
+#[derive(Copy)]
+pub struct:AsmSym = {
+    StrId:name;
+    SymKind:kind;
+    SecId:sec;
+    uint64:value;       // a label's offset in its section, a common's size
+    ExprId:equ;         // an equ's expression, or NO_EXPR
+    uint64:size;        // from `global name:function size`, once known
+    ExprId:size_expr;
+    int64:common_align;
+    uint8:bind;
+    uint8:vis;
+    uint8:typ;
+    bool:defined;
+    Loc:defined_at;
+};
+
+// Each time a macro was expanded. A token's expansion Loc refers to one of
+// these; `first` and `count` are its tokens in `exp_tokens`.
+#[derive(Copy)]
+pub struct:Expansion = {
+    MacroId:which;
+    Loc:loc;            // where it was called
+    int64:first;
+    int64:count;
+};
+
+#[derive(Copy)]
+pub enum:MacroKind = { Single; Multi; };
+
+#[derive(Copy)]
+pub struct:MacroParam = {
+    StrId:name;
+    int64:kinds;        // an MPK_* bitmask; 0 when untyped
+    int64:def_first;    // its default's tokens in `macro_tokens`
+    int64:def_count;
+    Loc:loc;
+};
+
+#[derive(Copy)]
+pub struct:MacroDef = {
+    StrId:name;
+    MacroKind:kind;
+    int64:body_first;   // in `macro_tokens`, as (first, count) slices
+    int64:body_count;
+    int64:min_args;
+    int64:max_args;     // -1 for *
+    bool:greedy;
+    bool:is_assign;     // %assign: the body is one number, in `assign_value`
+    uint64:assign_value;
+    int64:params_first; // in `macro_params`; -1 when there is no contract
+    int64:params_count;
+    bool:active;        // it's being expanded, so its name stays as it is
+    Loc:loc;
+};
+
+// One %push. Names made in it are ordinary interned names with the
+// context's mark in them; the stack itself is only here.
+#[derive(Copy)]
+pub struct:CtxFrame = {
+    StrId:tag;
+    int64:id;
+    Loc:loc;
+};
+
+// One %if that's still open.
+#[derive(Copy)]
+pub struct:CondFrame = {
+    bool:active;        // the part being read is kept
+    bool:taken;         // one of its parts has been kept
+    bool:had_else;
+    Loc:loc;
+};
+
+// One %proc. `saves_mask` has a bit per GPR64 register number for each
+// register in the `saves` list.
+#[derive(Copy)]
+pub struct:Proc = {
+    SymId:name;
+    SecId:sec;
+    int64:first_stmt;
+    int64:last_stmt;
+    bool:nounwind;
+    int64:saves_mask;
+    int64:locals;
+    Loc:loc;
+};
+
+pub struct:Session = {
+    Options:opt;
+    NioW:err;
+    int64:errors;
+    int64:warnings;
+    bool:stopped;               // too many errors, or one nothing can follow
+    bool:broken_output;         // a message couldn't be written
+    bool:defect;                // the mistake is in npkasm
+
+    // text and names
+    List<uint8>:text;
+    List<SourceFile>:files;
+    List<int64>:lines;          // physical line starts, as pool offsets per file
+    List<NameEntry>:names;
+    List<int32>:name_slots;     // the hash table over them, a power of two long
+    List<AsmSym>:syms;
+
+    // the preprocessor
+    List<MacroDef>:macros;
+    List<MacroParam>:macro_params;
+    List<Tok>:macro_tokens;     // macro bodies and defaults, by slice
+    List<Tok>:exp_tokens;       // what expansions emitted, by expansion
+    List<Expansion>:exps;
+    List<CtxFrame>:ctx_stack;
+    int64:ctx_counter;
+    List<CondFrame>:conds;
+    int64:macro_depth;
+    int64:include_depth;
+    int64:tokens_made;
+    int64:source_bytes;
+    int64:macro_serial;         // the number the next %%local is made from
+
+    // what the parser makes
+    List<Section>:sections;
+    List<Stmt>:stmts;
+    List<Insn>:insns;
+    List<ExprNode>:exprs;
+    List<DataItem>:data_items;
+    List<Latch>:latches;
+    List<Proc>:procs;
+    SecId:cur_sec;
+    SymId:cur_global;           // the label .locals belong to
+    int64:bits;                 // 64, 32 or 16
+    bool:default_rel;
+    uint64:org_value;
+    bool:has_org;
+
+    // what layout and the emitters make
+    List<Fixup>:fixups;
+    List<CfiOp>:cfi_ops;
+    List<uint8>:out_bytes;      // the file being put together
+};

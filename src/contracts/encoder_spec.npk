@@ -1,0 +1,272 @@
+// The encoder's vocabulary: registers, instruction rows, relocations, and
+// the bit packers (plan doc 03 sections 1-2, WP-03).
+//
+// One row of InsnDesc is one form of one instruction, and says everything
+// the encoder needs, so no instruction needs code of its own. The packers
+// are `pure never fails` with bounded masks; tests/proofs.py (WP-32) holds
+// them to formulas written separately from Intel's manual.
+
+mod:encoder_spec;
+
+// --- registers ---------------------------------------------------------------
+//
+// A Reg is (class * 32 + index). The index is the register's number 0..15
+// as the encoding sees it before REX extension bits are split off: r8 is
+// index 8. The high byte registers ah, ch, dh, bh are their own class with
+// indices 4..7, so the encoder can refuse them next to a REX byte.
+
+#[derive(Copy)]
+pub struct:Reg = { int64:v; };
+
+pub fixed Reg:NO_REG = Reg{ v: 0i64 - 1i64 };
+
+pub fixed int64:REG_GPR8   = 0i64;
+pub fixed int64:REG_GPR8HI = 1i64;
+pub fixed int64:REG_GPR16  = 2i64;
+pub fixed int64:REG_GPR32  = 3i64;
+pub fixed int64:REG_GPR64  = 4i64;
+pub fixed int64:REG_XMM    = 5i64;
+pub fixed int64:REG_YMM    = 6i64;
+pub fixed int64:REG_RIP    = 7i64;
+pub fixed int64:REG_SEG    = 8i64;
+
+pub func:make_reg = Reg(int64:class, int64:index) pure never fails
+    requires class >= 0i64
+    requires class <= 8i64
+    requires index >= 0i64
+    requires index <= 15i64 {
+    pass Reg{ v: class * 32i64 + index };
+};
+
+pub func:reg_class = int64(Reg:r) pure never fails { pass r.v / 32i64; };
+pub func:reg_index = int64(Reg:r) pure never fails { pass r.v % 32i64; };
+
+pub func:reg_size = int64(Reg:r) pure never fails {
+    int64:c = raw reg_class(r);
+    if (c == REG_GPR8 || c == REG_GPR8HI) { pass 1i64; }
+    if (c == REG_GPR16 || c == REG_SEG) { pass 2i64; }
+    if (c == REG_GPR32) { pass 4i64; }
+    if (c == REG_XMM) { pass 16i64; }
+    if (c == REG_YMM) { pass 32i64; }
+    pass 8i64;
+};
+
+// spl, bpl, sil and dil need a REX byte even when all four of its bits are 0.
+pub func:reg_needs_rex = bool(Reg:r) pure never fails {
+    pass (raw reg_class(r)) == REG_GPR8 && (raw reg_index(r)) >= 4i64 && (raw reg_index(r)) <= 7i64;
+};
+
+pub func:reg_is_hi = bool(Reg:r) pure never fails { pass (raw reg_class(r)) == REG_GPR8HI; };
+
+// A high byte register cannot be used with a REX byte, and a REX byte is
+// there when anything in the instruction needs one (doc 03 section 2).
+pub func:rex_reg_conflict = bool(bool:has_rex, Reg:r) pure never fails {
+    pass has_rex && raw reg_is_hi(r);
+};
+
+// --- range tests -------------------------------------------------------------
+//
+// Values are 64-bit patterns. Whether one fits is asked where it is used,
+// never in the middle of an expression (doc 01 section 3.2).
+
+// The negative edges are built, not spelled: a literal at the very top of
+// 64 bits is outside the literal envelope.
+pub func:fits_i8 = bool(uint64:v) pure never fails {
+    pass v <= 127u64 || v >= (~0u64 - 127u64);
+};
+
+pub func:fits_i32s = bool(uint64:v) pure never fails {
+    pass v <= 07FFFFFFFhexu64 || v >= (~07FFFFFFFhexu64);
+};
+
+pub func:fits_u32 = bool(uint64:v) pure never fails {
+    pass v <= 0FFFFFFFFhexu64;
+};
+
+// Sign-extending the low byte gives back the value: what IbSigned asks.
+pub func:fits_ib_signed = bool(uint64:v, int64:size) pure never fails {
+    if (size == 1i64) { pass v <= 0FFhexu64 || v >= (~0u64 - 127u64); }
+    pass raw fits_i8(v);
+};
+
+// --- bit packers -------------------------------------------------------------
+
+pub func:pack_rex = uint8(bool:w, bool:r, bool:x, bool:b) pure never fails {
+    uint8:v = 040hexu8;
+    if (w) { v = v | 08hexu8; }
+    if (r) { v = v | 04hexu8; }
+    if (x) { v = v | 02hexu8; }
+    if (b) { v = v | 01hexu8; }
+    pass v;
+};
+
+pub func:pack_modrm = uint8(uint8:mod_bits, uint8:reg_bits, uint8:rm_bits) pure never fails {
+    pass ((mod_bits & 03hexu8) << 6u8) | ((reg_bits & 07hexu8) << 3u8) | (rm_bits & 07hexu8);
+};
+
+// `scale_log2` is 0, 1, 2 or 3 for a scale of 1, 2, 4 or 8.
+pub func:pack_sib = uint8(uint8:scale_log2, uint8:index_bits, uint8:base_bits) pure never fails {
+    pass ((scale_log2 & 03hexu8) << 6u8) | ((index_bits & 07hexu8) << 3u8) | (base_bits & 07hexu8);
+};
+
+// The two VEX bytes, C5 in the high byte. Bits written "not" in Intel's
+// diagrams hold the inverse of the value, inside their own width.
+pub func:pack_vex2 = uint16(bool:r, uint8:vvvv, bool:l, uint8:pp) pure never fails {
+    uint8:b = (is (r) : 0u8 : 080hexu8) | (((~vvvv) & 0Fhexu8) << 3u8) | (is (l) : 04hexu8 : 0u8) | (pp & 03hexu8);
+    pass (0C5hexu16 << 8u16) | (b => uint16);
+};
+
+// The three VEX bytes, C4 first: (C4 << 16) | (byte1 << 8) | byte2.
+pub func:pack_vex3 = uint32(bool:r, bool:x, bool:b, uint8:map,
+                            bool:w, uint8:vvvv, bool:l, uint8:pp) pure never fails {
+    uint8:b1 = (is (r) : 0u8 : 080hexu8) | (is (x) : 0u8 : 040hexu8) | (is (b) : 0u8 : 020hexu8) | (map & 01Fhexu8);
+    uint8:b2 = (is (w) : 080hexu8 : 0u8) | (((~vvvv) & 0Fhexu8) << 3u8) | (is (l) : 04hexu8 : 0u8) | (pp & 03hexu8);
+    pass (0C4hexu32 << 16u32) | ((b1 => uint32) << 8u32) | (b2 => uint32);
+};
+
+// --- instruction rows --------------------------------------------------------
+
+#[derive(Copy)]
+pub struct:MnemId = { int64:i; };
+
+pub fixed MnemId:NO_MNEM = MnemId{ i: 0i64 };
+
+// Mnemonic numbers are written here and never change meaning between runs;
+// new mnemonics are appended. The thin path's ten come first.
+pub fixed MnemId:MNEM_MOV  = MnemId{ i: 1i64 };
+pub fixed MnemId:MNEM_LEA  = MnemId{ i: 2i64 };
+pub fixed MnemId:MNEM_CALL = MnemId{ i: 3i64 };
+pub fixed MnemId:MNEM_RET  = MnemId{ i: 4i64 };
+pub fixed MnemId:MNEM_PUSH = MnemId{ i: 5i64 };
+pub fixed MnemId:MNEM_POP  = MnemId{ i: 6i64 };
+pub fixed MnemId:MNEM_XOR  = MnemId{ i: 7i64 };
+pub fixed MnemId:MNEM_ADD  = MnemId{ i: 8i64 };
+pub fixed MnemId:MNEM_SUB  = MnemId{ i: 9i64 };
+pub fixed MnemId:MNEM_JMP  = MnemId{ i: 10i64 };
+pub fixed MnemId:MNEM_NOP  = MnemId{ i: 11i64 };
+
+#[derive(Copy)]
+pub enum:CpuFeature = {
+    Base; Sse; Sse2; Sse3; Ssse3; Sse41; Sse42; Avx; Avx2; Bmi1; Bmi2; Lzcnt; Popcnt;
+};
+
+#[derive(Copy)]
+pub enum:OperandPat = {
+    None;
+    Reg8; Reg16; Reg32; Reg64; RegXmm; RegYmm;
+    Rm8; Rm16; Rm32; Rm64; RmXmm; RmYmm;
+    Mem8; Mem16; Mem32; Mem64; MemXmm; MemYmm; Mem;
+    Imm; FixedReg;
+};
+
+#[derive(Copy)]
+pub enum:OperandRoute = {
+    None; ModRmReg; ModRmRm; VexVvvv; OpcodeLow3; Imm0; Imm1; VexIs4; Fixed;
+};
+
+#[derive(Copy)]
+pub enum:EncKind = { Legacy; Vex; };
+
+#[derive(Copy)]
+pub enum:ModRmKind = {
+    None; SlashR; Slash0; Slash1; Slash2; Slash3; Slash4; Slash5; Slash6; Slash7;
+};
+
+#[derive(Copy)]
+pub enum:ImmKind = {
+    None; Ib; IbSigned; Iw; Id; IdSigned; Iq; Rel8; Rel16; Rel32;
+};
+
+#[derive(Copy)]
+pub enum:OpSize = { O16; O32; O64; Default64; Fixed; };
+
+#[derive(Copy)]
+pub enum:VexW = { W0; W1; Wig; };
+
+#[derive(Copy)]
+pub enum:VexL = { L0; L1; Lig; };
+
+#[derive(Copy)]
+pub enum:VvvvUse = { Used; Unused; };
+
+// `allow`: bit 0 lock, bit 1 rep, bit 2 repne. `modes`: bit 0 16-bit,
+// bit 1 32-bit, bit 2 64-bit. `map`: 0 one byte, 1 0F, 2 0F38, 3 0F3A.
+// No Copy: its fields are arrays of enums, and a row is only ever read
+// where it stands in its table.
+pub struct:InsnDesc = {
+    MnemId:mnemonic;
+    uint8:modes;
+    CpuFeature:feature;
+    OperandPat[4]:ops;
+    OperandRoute[4]:route;
+    EncKind:enc;
+    uint8:prefix;
+    uint8:map;
+    uint8:opcode;
+    ModRmKind:modrm;
+    ImmKind[2]:imm;
+    OpSize:opsize;
+    VexW:vex_w;
+    VexL:vex_l;
+    VvvvUse:vvvv;
+    uint8:allow;
+};
+
+// The /digit of a ModRmKind, or -1 when it has none.
+pub func:slash_digit = int64(ModRmKind:k) pure never fails {
+    pick (k) {
+        (ModRmKind.Slash0) { pass 0i64; },
+        (ModRmKind.Slash1) { pass 1i64; },
+        (ModRmKind.Slash2) { pass 2i64; },
+        (ModRmKind.Slash3) { pass 3i64; },
+        (ModRmKind.Slash4) { pass 4i64; },
+        (ModRmKind.Slash5) { pass 5i64; },
+        (ModRmKind.Slash6) { pass 6i64; },
+        (ModRmKind.Slash7) { pass 7i64; },
+        (*) { pass 0i64 - 1i64; }
+    }
+};
+
+// --- relocations -------------------------------------------------------------
+//
+// The nine of doc 03 section 4.1, and RelNone, which never reaches a file.
+
+#[derive(Copy)]
+pub enum:AsmRelocKind = {
+    RelNone; Abs64; Pc32; Plt32; GotPcRel; Abs32; Abs32S; GotTpOff; TpOff32; Pc64;
+};
+
+// The ELF type number of a relocation kind.
+pub func:reloc_elf_type = int64(AsmRelocKind:k) pure never fails {
+    pick (k) {
+        (AsmRelocKind.Abs64)    { pass 1i64; },
+        (AsmRelocKind.Pc32)     { pass 2i64; },
+        (AsmRelocKind.Plt32)    { pass 4i64; },
+        (AsmRelocKind.GotPcRel) { pass 9i64; },
+        (AsmRelocKind.Abs32)    { pass 10i64; },
+        (AsmRelocKind.Abs32S)   { pass 11i64; },
+        (AsmRelocKind.GotTpOff) { pass 22i64; },
+        (AsmRelocKind.TpOff32)  { pass 23i64; },
+        (AsmRelocKind.Pc64)     { pass 24i64; },
+        (*)                     { pass 0i64; }
+    }
+};
+
+// --- typed macro parameters --------------------------------------------------
+//
+// A parameter contract is a set of these, written with | between them in the
+// source (doc 02 section 4A), so a contract is one bitmask.
+
+pub fixed int64:MPK_ANY   = 01hexi64;
+pub fixed int64:MPK_REG8  = 02hexi64;
+pub fixed int64:MPK_REG16 = 04hexi64;
+pub fixed int64:MPK_REG32 = 08hexi64;
+pub fixed int64:MPK_REG64 = 010hexi64;
+pub fixed int64:MPK_XMM   = 020hexi64;
+pub fixed int64:MPK_YMM   = 040hexi64;
+pub fixed int64:MPK_MEM   = 080hexi64;
+pub fixed int64:MPK_IMM   = 0100hexi64;
+pub fixed int64:MPK_LABEL = 0200hexi64;
+pub fixed int64:MPK_IDENT = 0400hexi64;
+pub fixed int64:MPK_STR   = 0800hexi64;
+pub fixed int64:MPK_EXPR  = 01000hexi64;

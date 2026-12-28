@@ -1,0 +1,66 @@
+// Where a token came from, in one 64-bit word (plan doc 00 section 1,
+// PORT-01).
+//
+// A value >= 0 is a place in a file: (file_id << 32) | byte_offset, the
+// offset in the joined text of that file. A value < 0 is a place in a macro
+// expansion: ~((exp_id << 32) | tok_idx), the index of the token in the
+// expansion's token list. NO_LOC is 0, which no real place has, because ids
+// begin at 1.
+//
+// The constructors do not mask. A file_id or exp_id is 1 to 2^31 - 1 and an
+// offset or token index 0 to 2^32 - 1; the source pool refuses the file or
+// expansion that would pass a limit (NPKASM-LIM-001) before any Loc is made
+// for it, and the constructors carry that as a `requires`. Each reader
+// requires its own kind of Loc, so asking an expansion for a file offset is
+// a proof failure and not a wrong number.
+
+mod:loc;
+
+use "./handles.npk".*;
+
+#[derive(Copy)]
+pub struct:Loc = { int64:v; };
+
+pub fixed Loc:NO_LOC = Loc{ v: 0i64 };
+
+pub fixed int64:LOC_ID_MAX = 07FFFFFFFhexi64;        // 2^31 - 1
+pub fixed int64:LOC_OFF_MAX = 0FFFFFFFFhexi64;       // 2^32 - 1
+fixed int64:HALF = 0100000000hexi64;                 // 2^32
+
+pub func:loc_in_file = Loc(FileId:f, int64:offset) pure never fails
+    requires f.i >= 1i64
+    requires f.i <= LOC_ID_MAX
+    requires offset >= 0i64
+    requires offset <= LOC_OFF_MAX {
+    pass Loc{ v: (f.i << 32i64) | offset };
+};
+
+pub func:loc_in_expansion = Loc(ExpId:e, int64:token) pure never fails
+    requires e.i >= 1i64
+    requires e.i <= LOC_ID_MAX
+    requires token >= 0i64
+    requires token <= LOC_OFF_MAX {
+    pass Loc{ v: ~((e.i << 32i64) | token) };
+};
+
+pub func:is_expansion = bool(Loc:l) pure never fails { pass l.v < 0i64; };
+
+pub func:loc_file = FileId(Loc:l) pure never fails
+    requires l.v > 0i64 {
+    pass FileId{ i: (l.v >> 32i64) & (HALF - 1i64) };
+};
+
+pub func:loc_offset = int64(Loc:l) pure never fails
+    requires l.v > 0i64 {
+    pass l.v & (HALF - 1i64);
+};
+
+pub func:loc_exp = ExpId(Loc:l) pure never fails
+    requires l.v < 0i64 {
+    pass ExpId{ i: (~l.v >> 32i64) & (HALF - 1i64) };
+};
+
+pub func:loc_exp_token = int64(Loc:l) pure never fails
+    requires l.v < 0i64 {
+    pass ~l.v & (HALF - 1i64);
+};

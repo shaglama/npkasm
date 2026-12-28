@@ -1,0 +1,37 @@
+// The handles: small structs that each name a row in one of the session's
+// tables (plan doc 00 section 1, PORT-01).
+//
+// Slot 0 of every table is a dummy, so a handle whose `i` is 0 means "none".
+// A handle is a type of its own, so a section's number can't be used where a
+// symbol's is wanted. The index is an `int64` because that's what a list is
+// indexed with, so no narrowing conversion can fail.
+
+mod:handles;
+
+#[derive(Copy)] pub struct:FileId  = { int64:i; };
+#[derive(Copy)] pub struct:ExpId   = { int64:i; };
+#[derive(Copy)] pub struct:SymId   = { int64:i; };
+#[derive(Copy)] pub struct:MacroId = { int64:i; };
+#[derive(Copy)] pub struct:ScopeId = { int64:i; };
+#[derive(Copy)] pub struct:SecId   = { int64:i; };
+#[derive(Copy)] pub struct:StmtId  = { int64:i; };
+#[derive(Copy)] pub struct:InsnId  = { int64:i; };
+#[derive(Copy)] pub struct:RelocId = { int64:i; };
+#[derive(Copy)] pub struct:LabelId = { int64:i; };
+#[derive(Copy)] pub struct:StrId   = { int64:i; };
+#[derive(Copy)] pub struct:ProcId  = { int64:i; };
+#[derive(Copy)] pub struct:ExprId  = { int64:i; };
+
+pub fixed FileId:NO_FILE   = FileId{ i: 0i64 };
+pub fixed ExpId:NO_EXP     = ExpId{ i: 0i64 };
+pub fixed SymId:NO_SYM     = SymId{ i: 0i64 };
+pub fixed MacroId:NO_MACRO = MacroId{ i: 0i64 };
+pub fixed ScopeId:NO_SCOPE = ScopeId{ i: 0i64 };
+pub fixed SecId:NO_SEC     = SecId{ i: 0i64 };
+pub fixed StmtId:NO_STMT   = StmtId{ i: 0i64 };
+pub fixed InsnId:NO_INSN   = InsnId{ i: 0i64 };
+pub fixed RelocId:NO_RELOC = RelocId{ i: 0i64 };
+pub fixed LabelId:NO_LABEL = LabelId{ i: 0i64 };
+pub fixed StrId:NO_STR     = StrId{ i: 0i64 };
+pub fixed ProcId:NO_PROC   = ProcId{ i: 0i64 };
+pub fixed ExprId:NO_EXPR   = ExprId{ i: 0i64 };

@@ -1,0 +1,120 @@
+// The contracts fixture (plan doc 00 section 3): build one of every shared
+// type and read it back. It also pins the diagnostic catalog's shape: each
+// named code has text, a severity, and the subsystem its number says.
+
+mod:contracts;
+
+use "../../.nitpick/lib/nio.npk".*;
+use "../../src/contracts/handles.npk".*;
+use "../../src/contracts/loc.npk".*;
+use "../../src/contracts/tokens.npk".*;
+use "../../src/contracts/encoder_spec.npk".*;
+use "../../src/contracts/ast.npk".*;
+use "../../src/contracts/diag_catalog.npk".*;
+use "../../src/contracts/session.npk".*;
+
+error:E9;
+
+func:types_round_trip = bool() never fails {
+    Tok:t = Tok{ kind: TokKind.Number, loc: raw loc_in_file(FileId{ i: 3i64 }, 40i64),
+                 text_off: 100i64, text_len: 2i64, num: 42u64, space_before: true };
+    if (t.kind != TokKind.Number || t.num != 42u64 || !t.space_before) { pass false; }
+    if ((raw loc_file(t.loc)).i != 3i64 || (raw loc_offset(t.loc)) != 40i64) { pass false; }
+
+    ExprNode:e = ExprNode{ op: ExprOp.Add, lhs: ExprId{ i: 1i64 }, rhs: ExprId{ i: 2i64 },
+                           third: NO_EXPR, value: 0u64, sym: NO_SYM, loc: t.loc };
+    if (e.op != ExprOp.Add || e.lhs.i != 1i64) { pass false; }
+
+    Value:v = Value{ class: ValueClass.Sec, bits: 8u64, sec: SecId{ i: 2i64 },
+                     sym: SymId{ i: 5i64 }, place: t.loc };
+    if (v.class != ValueClass.Sec || v.bits != 8u64 || v.sec.i != 2i64) { pass false; }
+
+    EffAddr:ea = EffAddr{ base: raw make_reg(REG_GPR64, 5i64), index: NO_REG, scale: 1i64,
+                          disp: ExprId{ i: 1i64 }, rel: false, wrt: WrtKind.None,
+                          seg: 0i64 - 1i64, width: DispWidth.Free, addr_size: 8i64 };
+    Operand:o = Operand{ kind: OperandKind.MemOp, reg: NO_REG, ea: ea, imm: NO_EXPR,
+                         size: 8i64, strict: false, loc: t.loc };
+    if (o.kind != OperandKind.MemOp || (raw reg_index(o.ea.base)) != 5i64) { pass false; }
+
+    Stmt:st = Stmt{ kind: StmtKind.InsnStmt, sec: SecId{ i: 1i64 }, label: NO_SYM,
+                    insn: InsnId{ i: 1i64 }, data_first: 0i64, data_count: 0i64,
+                    times: NO_EXPR, elem_size: 0i64, loc: t.loc, bits: 64i64,
+                    offset: 0u64, latch: 0i64 - 1i64 };
+    if (st.kind != StmtKind.InsnStmt || st.bits != 64i64) { pass false; }
+
+    Fixup:f = Fixup{ sec: SecId{ i: 1i64 }, off: 12u64, kind: AsmRelocKind.Pc32,
+                     sym: SymId{ i: 9i64 }, addend: 0i64 - 4i64 };
+    if (f.kind != AsmRelocKind.Pc32 || f.addend != (0i64 - 4i64)) { pass false; }
+
+    CfiOp:c = CfiOp{ proc: ProcId{ i: 1i64 }, after_off: 1u64, op: CfiOpKind.OffsetReg,
+                     reg: raw make_reg(REG_GPR64, 3i64), value: 2i64 };
+    if (c.op != CfiOpKind.OffsetReg || c.value != 2i64) { pass false; }
+
+    EncField:field = EncField{ at: 3i64, width: 4i64, kind: FieldKind.RelField,
+                               value: v, expr: ExprId{ i: 1i64 }, bytes_after: 0i64 };
+    if (field.kind != FieldKind.RelField || field.value.bits != 8u64) { pass false; }
+
+    InsnDesc:row = InsnDesc{
+        mnemonic: MNEM_MOV, modes: 04hexu8, feature: CpuFeature.Base,
+        ops: [OperandPat.Reg64, OperandPat.Rm64, OperandPat.None, OperandPat.None],
+        route: [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None],
+        enc: EncKind.Legacy, prefix: 0u8, map: 0u8, opcode: 08Bhexu8,
+        modrm: ModRmKind.SlashR, imm: [ImmKind.None, ImmKind.None],
+        opsize: OpSize.O64, vex_w: VexW.Wig, vex_l: VexL.Lig,
+        vvvv: VvvvUse.Unused, allow: 0u8 };
+    if (row.mnemonic.i != MNEM_MOV.i || row.opcode != 08Bhexu8 || row.ops[1i64] != OperandPat.Rm64) { pass false; }
+
+    // A section owns its bytes: make one, push, read back.
+    List<uint8>:bytes = raw list_init::<uint8>(4i64);
+    drop list_push(@bytes, 090hexu8);
+    Section:sec = Section{ name: StrId{ i: 1i64 }, sec_type: 1i64, flags: 06hexu64,
+                           align: 16i64, entsize: 0i64, bytes: move(bytes), size: 1u64 };
+    if (sec.bytes.count != 1i64 || sec.bytes[0i64] != 090hexu8 || sec.align != 16i64) { pass false; }
+    pass true;
+};
+
+func:catalog_holds = bool() never fails {
+    string:sub = raw subsystem_name(EXP_CLASSES);
+    if (!(raw sub.eq("EXP"))) { pass false; }
+    sub = raw subsystem_name(MAC_PARAM);
+    if (!(raw sub.eq("MAC"))) { pass false; }
+    sub = raw subsystem_name(ENC_HI_REX);
+    if (!(raw sub.eq("ENC"))) { pass false; }
+    if ((raw diag_severity(GEN_DEFECT)) != DiagSeverity.Fatal) { pass false; }
+    if ((raw diag_severity(SYN_ORPHAN_LOCAL)) != DiagSeverity.Warning) { pass false; }
+    if ((raw diag_severity(EXP_FORWARD)) != DiagSeverity.Error) { pass false; }
+    if ((raw diag_text(LIM_LOC)).len == 0i64) { pass false; }
+    if (EXIT_OK != 0i32 || EXIT_SOURCE != 1i32 || EXIT_USAGE != 2i32 || EXIT_DEFECT != 3i32) { pass false; }
+    pass true;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    if (!(raw types_round_trip())) { exit 81i32; }
+    if (!(raw catalog_holds())) { exit 82i32; }
+    NioW:out = raw nio_stdout();
+    nio_line(@out, "npkasm contracts: all types round-trip") ?! E9;
+    nio_end(@out) ?! E9;
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 83i32; },
+        (LimitViolated)     { exit 91i32; },
+        (RequiresViolated)  { exit 84i32; },
+        (IntOverflow)       { exit 85i32; },
+        (OutOfBounds)       { exit 86i32; },
+        (DecreasesViolated) { exit 87i32; },
+        (ShiftRange)        { exit 88i32; },
+        (DivByZero)         { exit 89i32; },
+        (DivOverflow)       { exit 90i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

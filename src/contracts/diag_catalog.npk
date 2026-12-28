@@ -1,0 +1,217 @@
+// Every diagnostic code there is: its number, severity and text (plan
+// doc 00 section 2). docs/DIAGNOSTICS.md is made from this file, and a
+// test checks that each code is raised by at least one fixture.
+//
+// A number's thousands say which part of npkasm it's from and the rest
+// which message it is: NPKASM-EXP-009 is EXP + 9. The text here is the
+// whole message but for the names a call site fills in after ": ".
+
+mod:diag_catalog;
+
+#[derive(Copy)]
+pub enum:DiagSeverity = { Note; Warning; Error; Fatal; };
+
+pub fixed int64:GEN = 0i64;
+pub fixed int64:CLI = 1000i64;
+pub fixed int64:LIM = 2000i64;
+pub fixed int64:SRC = 3000i64;
+pub fixed int64:LEX = 4000i64;
+pub fixed int64:MAC = 5000i64;
+pub fixed int64:SYN = 6000i64;
+pub fixed int64:EXP = 7000i64;
+pub fixed int64:EA  = 8000i64;
+pub fixed int64:STR = 9000i64;
+pub fixed int64:ABI = 10000i64;
+pub fixed int64:ENC = 11000i64;
+pub fixed int64:LAY = 12000i64;
+pub fixed int64:REL = 13000i64;
+pub fixed int64:OUT = 14000i64;
+
+pub func:subsystem_name = string(int64:code) never fails {
+    pick (code / 1000i64) {
+        (0i64) { pass "GEN"; }, (1i64) { pass "CLI"; }, (2i64) { pass "LIM"; },
+        (3i64) { pass "SRC"; }, (4i64) { pass "LEX"; }, (5i64) { pass "MAC"; },
+        (6i64) { pass "SYN"; }, (7i64) { pass "EXP"; }, (8i64) { pass "EA"; },
+        (9i64) { pass "STR"; }, (10i64) { pass "ABI"; }, (11i64) { pass "ENC"; },
+        (12i64) { pass "LAY"; }, (13i64) { pass "REL"; }, (*) { pass "OUT"; }
+    }
+};
+
+pub fixed int64:GEN_DEFECT        = GEN + 1i64;
+
+pub fixed int64:CLI_USAGE         = CLI + 1i64;
+pub fixed int64:CLI_OPTION        = CLI + 2i64;
+pub fixed int64:CLI_FORMAT        = CLI + 3i64;
+
+pub fixed int64:LIM_LOC           = LIM + 1i64;
+pub fixed int64:LIM_INCLUDE_DEPTH = LIM + 2i64;
+pub fixed int64:LIM_MACRO_DEPTH   = LIM + 3i64;
+pub fixed int64:LIM_TOKENS        = LIM + 4i64;
+pub fixed int64:LIM_REP           = LIM + 5i64;
+pub fixed int64:LIM_SOURCE       = LIM + 6i64;
+pub fixed int64:LIM_OUTPUT       = LIM + 7i64;
+pub fixed int64:LIM_ERRORS       = LIM + 8i64;
+
+pub fixed int64:SRC_READ         = SRC + 1i64;
+pub fixed int64:SRC_INCLUDE      = SRC + 2i64;
+pub fixed int64:SRC_ABSOLUTE     = SRC + 3i64;
+pub fixed int64:SRC_INCBIN_RANGE = SRC + 4i64;
+
+pub fixed int64:LEX_CHARACTER = LEX + 1i64;
+pub fixed int64:LEX_STRING    = LEX + 2i64;
+pub fixed int64:LEX_NUMBER    = LEX + 3i64;
+pub fixed int64:LEX_NUL       = LEX + 4i64;
+pub fixed int64:LEX_LONG_STR  = LEX + 5i64;
+
+pub fixed int64:MAC_ARITY       = MAC + 1i64;
+pub fixed int64:MAC_UNTERMINATED = MAC + 2i64;
+pub fixed int64:MAC_DIRECTIVE   = MAC + 3i64;
+pub fixed int64:MAC_BALANCE     = MAC + 4i64;
+pub fixed int64:MAC_ERROR_DIR   = MAC + 5i64;
+pub fixed int64:MAC_REP_COUNT   = MAC + 6i64;
+pub fixed int64:MAC_CONDCODE    = MAC + 7i64;
+pub fixed int64:MAC_SCOPE       = MAC + 8i64;
+pub fixed int64:MAC_PARAM       = MAC + 21i64;
+pub fixed int64:MAC_CTX_OPEN    = MAC + 30i64;
+
+pub fixed int64:SYN_TOKEN       = SYN + 1i64;
+pub fixed int64:SYN_NEWLINE     = SYN + 2i64;
+pub fixed int64:SYN_UNKNOWN     = SYN + 3i64;
+pub fixed int64:SYN_REDEFINED   = SYN + 4i64;
+pub fixed int64:SYN_UNDEFINED   = SYN + 5i64;
+pub fixed int64:SYN_BITS        = SYN + 6i64;
+pub fixed int64:SYN_ORPHAN_LOCAL = SYN + 12i64;
+
+pub fixed int64:EXP_DIV_ZERO  = EXP + 1i64;
+pub fixed int64:EXP_SHIFT     = EXP + 2i64;
+pub fixed int64:EXP_RANGE     = EXP + 3i64;
+pub fixed int64:EXP_DIV_OVER  = EXP + 4i64;
+pub fixed int64:EXP_CLASSES   = EXP + 9i64;
+pub fixed int64:EXP_FORWARD   = EXP + 11i64;
+pub fixed int64:EXP_PP_LABEL  = EXP + 12i64;
+
+pub fixed int64:EA_SHAPE     = EA + 2i64;
+pub fixed int64:EA_MIXED     = EA + 3i64;
+pub fixed int64:EA_RIP_FORM  = EA + 4i64;
+
+pub fixed int64:STR_FIELD_KIND = STR + 1i64;
+pub fixed int64:STR_FILL       = STR + 4i64;
+
+pub fixed int64:ABI_MISALIGNED   = ABI + 1i64;
+pub fixed int64:ABI_NOT_RESTORED = ABI + 2i64;
+pub fixed int64:ABI_UNKNOWN_DEPTH = ABI + 3i64;
+pub fixed int64:ABI_UNKNOWN_CFA  = ABI + 4i64;
+pub fixed int64:ABI_FALL_OFF     = ABI + 5i64;
+pub fixed int64:ABI_INDIRECT     = ABI + 6i64;
+pub fixed int64:ABI_SAVES        = ABI + 7i64;
+
+pub fixed int64:ENC_NO_FORM   = ENC + 1i64;
+pub fixed int64:ENC_PREFIX    = ENC + 2i64;
+pub fixed int64:ENC_IMM_RANGE = ENC + 3i64;
+pub fixed int64:ENC_HI_REX    = ENC + 4i64;
+
+pub fixed int64:LAY_REL_RANGE   = LAY + 1i64;
+pub fixed int64:LAY_DISP_RANGE  = LAY + 2i64;
+pub fixed int64:LAY_TOO_BIG     = LAY + 3i64;
+pub fixed int64:LAY_SHORT_RANGE = LAY + 4i64;
+pub fixed int64:LAY_RELAX_LIMIT = LAY + 5i64;
+
+pub fixed int64:REL_REFUSED = REL + 1i64;
+pub fixed int64:REL_ADDEND  = REL + 2i64;
+
+pub fixed int64:OUT_WRITE     = OUT + 1i64;
+pub fixed int64:OUT_NOT_IN_BIN = OUT + 2i64;
+pub fixed int64:OUT_FIELD     = OUT + 3i64;
+pub fixed int64:OUT_SECTIONS  = OUT + 4i64;
+
+pub func:diag_severity = DiagSeverity(int64:code) never fails {
+    if (code == GEN_DEFECT) { pass DiagSeverity.Fatal; }
+    if (code == SRC_READ || code == OUT_WRITE || code == CLI_USAGE ||
+        code == CLI_OPTION || code == CLI_FORMAT) { pass DiagSeverity.Fatal; }
+    if (code == SYN_ORPHAN_LOCAL || code == MAC_CTX_OPEN || code == EXP_RANGE ||
+        code == LAY_RELAX_LIMIT || code == ABI_MISALIGNED || code == ABI_NOT_RESTORED ||
+        code == ABI_UNKNOWN_DEPTH || code == ABI_FALL_OFF || code == ABI_INDIRECT ||
+        code == ABI_SAVES) { pass DiagSeverity.Warning; }
+    pass DiagSeverity.Error;
+};
+
+pub func:diag_text = string(int64:code) never fails {
+    if (code == GEN_DEFECT) { pass "a defect in npkasm"; }
+    if (code == CLI_USAGE) { pass "a wrong command line"; }
+    if (code == CLI_OPTION) { pass "npkasm has no such option"; }
+    if (code == CLI_FORMAT) { pass "npkasm writes elf64 and bin, and no other format"; }
+    if (code == LIM_LOC) { pass "a file or expansion is too big to name a place in"; }
+    if (code == LIM_INCLUDE_DEPTH) { pass "too many files are open at once"; }
+    if (code == LIM_MACRO_DEPTH) { pass "too many macro calls are open at once"; }
+    if (code == LIM_TOKENS) { pass "the preprocessor has made too many tokens"; }
+    if (code == LIM_REP) { pass "one repetition has too many turns"; }
+    if (code == LIM_SOURCE) { pass "too many source bytes have been read"; }
+    if (code == LIM_OUTPUT) { pass "one section is too big"; }
+    if (code == LIM_ERRORS) { pass "that's enough errors; this is the last one shown"; }
+    if (code == SRC_READ) { pass "the file can't be read"; }
+    if (code == SRC_INCLUDE) { pass "the file can't be found"; }
+    if (code == SRC_ABSOLUTE) { pass "an absolute path is refused here; --allow-absolute-include allows it"; }
+    if (code == SRC_INCBIN_RANGE) { pass "incbin's start or length is past the end of the file"; }
+    if (code == LEX_CHARACTER) { pass "this character starts no token"; }
+    if (code == LEX_STRING) { pass "this string doesn't end on its line"; }
+    if (code == LEX_NUMBER) { pass "this number needs more than 64 bits"; }
+    if (code == LEX_NUL) { pass "a NUL byte outside a string"; }
+    if (code == LEX_LONG_STR) { pass "a string in an expression holds at most 8 bytes"; }
+    if (code == MAC_ARITY) { pass "the wrong number of arguments for this macro"; }
+    if (code == MAC_UNTERMINATED) { pass "this %macro has no %endmacro"; }
+    if (code == MAC_DIRECTIVE) { pass "npkasm has no such %directive"; }
+    if (code == MAC_BALANCE) { pass "this %directive ends nothing that's open"; }
+    if (code == MAC_ERROR_DIR) { pass "%error"; }
+    if (code == MAC_REP_COUNT) { pass "a repetition count must be a number"; }
+    if (code == MAC_CONDCODE) { pass "a condition code is needed here"; }
+    if (code == MAC_SCOPE) { pass "this %scope is not balanced"; }
+    if (code == MAC_PARAM) { pass "this argument doesn't match the macro's contract"; }
+    if (code == MAC_CTX_OPEN) { pass "this %push context is still open at the end of the file"; }
+    if (code == SYN_TOKEN) { pass "this token can't stand here"; }
+    if (code == SYN_NEWLINE) { pass "the line should have ended here"; }
+    if (code == SYN_UNKNOWN) { pass "npkasm knows no such instruction or directive"; }
+    if (code == SYN_REDEFINED) { pass "this symbol is defined twice with different values"; }
+    if (code == SYN_UNDEFINED) { pass "this symbol is never defined"; }
+    if (code == SYN_BITS) { pass "bits 16 and bits 32 go with -f bin only"; }
+    if (code == SYN_ORPHAN_LOCAL) { pass "a .local label before any ordinary label"; }
+    if (code == EXP_DIV_ZERO) { pass "division by zero"; }
+    if (code == EXP_SHIFT) { pass "a shift count outside 0 to 63"; }
+    if (code == EXP_RANGE) { pass "this value is cut to fit"; }
+    if (code == EXP_DIV_OVER) { pass "this division overflows"; }
+    if (code == EXP_CLASSES) { pass "these two values can't be combined so"; }
+    if (code == EXP_FORWARD) { pass "this must be known here, and it names something defined below"; }
+    if (code == EXP_PP_LABEL) { pass "the preprocessor can't read a label or $"; }
+    if (code == EA_SHAPE) { pass "this address can't be written as base + index*scale + value"; }
+    if (code == EA_MIXED) { pass "base and index must both be 64-bit, or both 32-bit"; }
+    if (code == EA_RIP_FORM) { pass "write [rel symbol] for a RIP-relative address"; }
+    if (code == STR_FIELD_KIND) { pass "a struc field may only reserve space"; }
+    if (code == STR_FILL) { pass "this at goes backwards, or its value is longer than its place"; }
+    if (code == ABI_MISALIGNED) { pass "rsp isn't a multiple of 16 from the frame's start at this call"; }
+    if (code == ABI_NOT_RESTORED) { pass "a callee-saved register isn't as it was at entry"; }
+    if (code == ABI_UNKNOWN_DEPTH) { pass "the stack's depth isn't known at this call"; }
+    if (code == ABI_UNKNOWN_CFA) { pass "the frame's start isn't known, so no unwind record can be right"; }
+    if (code == ABI_FALL_OFF) { pass "control falls off the end of this %proc"; }
+    if (code == ABI_INDIRECT) { pass "this jump's targets aren't listed with %jumps_to"; }
+    if (code == ABI_SAVES) { pass "the saves list and the body disagree"; }
+    if (code == ENC_NO_FORM) { pass "no form of this instruction takes these operands"; }
+    if (code == ENC_PREFIX) { pass "this prefix doesn't go with this instruction"; }
+    if (code == ENC_IMM_RANGE) { pass "this immediate doesn't fit its field"; }
+    if (code == ENC_HI_REX) { pass "a high byte register can't be used where a REX byte is needed"; }
+    if (code == LAY_REL_RANGE) { pass "this branch's target is out of reach"; }
+    if (code == LAY_DISP_RANGE) { pass "this displacement doesn't fit its field"; }
+    if (code == LAY_TOO_BIG) { pass "a section or file is longer than 2^31 - 1 bytes"; }
+    if (code == LAY_SHORT_RANGE) { pass "this short branch's target is out of reach"; }
+    if (code == LAY_RELAX_LIMIT) { pass "layout took its long forms at the pass limit"; }
+    if (code == REL_REFUSED) { pass "npkasm writes no relocation for this"; }
+    if (code == REL_ADDEND) { pass "this addend doesn't fit its field"; }
+    if (code == OUT_WRITE) { pass "the output file can't be written"; }
+    if (code == OUT_NOT_IN_BIN) { pass "this has no place in a flat binary"; }
+    if (code == OUT_FIELD) { pass "this address doesn't fit its field"; }
+    if (code == OUT_SECTIONS) { pass "too many sections for one object file"; }
+    pass "something is wrong";
+};
+
+pub fixed int32:EXIT_OK     = 0i32;
+pub fixed int32:EXIT_SOURCE = 1i32;    // an error in the source, a limit included
+pub fixed int32:EXIT_USAGE  = 2i32;    // a wrong command line, or a file that can't be read or written
+pub fixed int32:EXIT_DEFECT = 3i32;    // a defect in npkasm (failsafe)

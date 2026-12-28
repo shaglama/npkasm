@@ -1,0 +1,228 @@
+// What the parser makes and the later stages read (plan doc 00 section 3,
+// PORT-07's types): expressions, values, effective addresses, operands,
+// statements, sections, fixups, unwind operations and encoded bytes.
+
+mod:ast;
+
+use "./handles.npk".*;
+use "./loc.npk".*;
+use "./encoder_spec.npk".*;
+
+// --- expressions -------------------------------------------------------------
+//
+// An expression is a list of nodes in the session; an ExprId names one node.
+// `third` is only for the ?: operator (lhs is the condition, rhs and third
+// the two arms).
+
+#[derive(Copy)]
+pub enum:ExprOp = {
+    Const; Sym; Dollar; DollarDollar;
+    Neg; LogNot; BitNot;
+    Add; Sub; Mul; DivU; DivS; ModU; ModS;
+    Shl; ShrL; ShrA; RotL;
+    BitAnd; BitOr; BitXor;
+    Eq; Ne; Lt; Le; Gt; Ge; Cmp3;
+    LogAnd; LogOr; LogXor;
+    Ternary;
+};
+
+#[derive(Copy)]
+pub struct:ExprNode = {
+    ExprOp:op;
+    ExprId:lhs;
+    ExprId:rhs;
+    ExprId:third;
+    uint64:value;
+    SymId:sym;
+    Loc:loc;
+};
+
+// A value is a 64-bit pattern together with one class (doc 01 section 3.1).
+#[derive(Copy)]
+pub enum:ValueClass = { Abs; Sec; Ext; Diff; };
+
+#[derive(Copy)]
+pub struct:Value = {
+    ValueClass:class;
+    uint64:bits;
+    SecId:sec;
+    SymId:sym;
+    Loc:place;
+};
+
+pub fixed Value:ABS_ZERO = Value{
+    class: ValueClass.Abs, bits: 0u64, sec: NO_SEC, sym: NO_SYM, place: NO_LOC };
+
+// --- effective addresses and operands ----------------------------------------
+
+#[derive(Copy)]
+pub enum:WrtKind = { None; Plt; Got; GotTpOff; TpOff; };
+
+// A displacement whose width the source fixed: Free lets layout choose.
+#[derive(Copy)]
+pub enum:DispWidth = { Free; Byte; Dword; Qword; };
+
+#[derive(Copy)]
+pub struct:EffAddr = {
+    Reg:base;
+    Reg:index;
+    int64:scale;        // 1, 2, 4 or 8
+    ExprId:disp;
+    bool:rel;           // RIP-relative
+    WrtKind:wrt;
+    int64:seg;          // -1 for none, else 0..5 for es cs ss ds fs gs
+    DispWidth:width;
+    int64:addr_size;    // 8, 4 or 2 bytes
+};
+
+#[derive(Copy)]
+pub enum:OperandKind = { RegOp; MemOp; ImmOp; };
+
+#[derive(Copy)]
+pub struct:Operand = {
+    OperandKind:kind;
+    Reg:reg;
+    EffAddr:ea;
+    ExprId:imm;
+    int64:size;         // bytes; 0 when the source doesn't say
+    bool:strict;
+    Loc:loc;
+};
+
+pub fixed EffAddr:NO_EA = EffAddr{
+    base: NO_REG, index: NO_REG, scale: 1i64, disp: NO_EXPR, rel: false,
+    wrt: WrtKind.None, seg: 0i64 - 1i64, width: DispWidth.Free, addr_size: 8i64 };
+
+pub fixed Operand:NO_OPERAND = Operand{
+    kind: OperandKind.ImmOp, reg: NO_REG, ea: NO_EA, imm: NO_EXPR,
+    size: 0i64, strict: false, loc: NO_LOC };
+
+// --- instructions and statements ----------------------------------------------
+
+// `prefixes`: bit 0 lock, bit 1 rep, bit 2 repne, as in InsnDesc.allow.
+// No Copy: it holds an array of operands, and is read where it stands.
+pub struct:Insn = {
+    MnemId:mnem;
+    Operand[4]:ops;
+    int64:op_count;
+    uint8:prefixes;
+    Loc:loc;
+};
+
+#[derive(Copy)]
+pub enum:StmtKind = {
+    Empty;      // a label alone, or nothing
+    InsnStmt;
+    DataStmt;   // db..dy; `elem_size` is the element's width
+    ResStmt;    // resb..resy; `times` is the count expression
+    IncbinStmt; // file and range in the data items' string fields
+    AlignStmt;  // align/alignb; `times` is the alignment expression
+    OrgStmt;    // `times` is the address expression
+};
+
+#[derive(Copy)]
+pub struct:Stmt = {
+    StmtKind:kind;
+    SecId:sec;
+    SymId:label;
+    InsnId:insn;
+    int64:data_first;   // its data items, in the session's list
+    int64:data_count;
+    ExprId:times;       // the count for `times n stmt`, or NO_EXPR
+    int64:elem_size;
+    Loc:loc;
+    int64:bits;         // 64, 32 or 16
+    uint64:offset;      // filled in by layout, in its section
+    int64:latch;        // its layout latch, or -1
+};
+
+#[derive(Copy)]
+pub enum:DataKind = { ExprItem; StrItem; FloatItem; };
+
+#[derive(Copy)]
+pub struct:DataItem = {
+    DataKind:kind;
+    ExprId:expr;
+    int64:str_off;      // string or float text, in the pool
+    int64:str_len;
+    Loc:loc;
+};
+
+// A layout latch: one choice between a short and a long form (doc 03
+// section 3.1). It goes from short to long and never back.
+#[derive(Copy)]
+pub enum:LatchKind = { BranchLatch; DispLatch; ImmLatch; };
+
+#[derive(Copy)]
+pub struct:Latch = {
+    LatchKind:kind;
+    StmtId:stmt;
+    bool:long_form;
+    bool:forced_short;  // `short`, loop, jrcxz: no long form exists
+};
+
+// --- sections, fixups, unwind ---------------------------------------------------
+//
+// A section owns its bytes, so it is not Copy. `size` counts NOBITS bytes
+// past the end of `bytes` too. Alignments are the number itself.
+
+pub struct:Section = {
+    StrId:name;
+    int64:sec_type;     // an ELF SHT_ value
+    uint64:flags;       // ELF SHF_ values
+    int64:align;
+    int64:entsize;
+    List<uint8>:bytes;
+    uint64:size;
+};
+
+#[derive(Copy)]
+pub struct:Fixup = {
+    SecId:sec;
+    uint64:off;
+    AsmRelocKind:kind;
+    SymId:sym;
+    int64:addend;
+};
+
+#[derive(Copy)]
+pub enum:CfiOpKind = {
+    DefCfaOffset; DefCfaRegister; OffsetReg; RestoreReg;
+};
+
+#[derive(Copy)]
+pub struct:CfiOp = {
+    ProcId:proc;
+    uint64:after_off;   // bytes from the start of the %proc
+    CfiOpKind:op;
+    Reg:reg;
+    int64:value;
+};
+
+// --- encoded bytes --------------------------------------------------------------
+//
+// Up to 15 bytes and up to two fields whose final values only layout knows.
+
+#[derive(Copy)]
+pub enum:FieldKind = { NoField; DispField; ImmField; RelField; };
+
+#[derive(Copy)]
+pub struct:EncField = {
+    int64:at;
+    int64:width;
+    FieldKind:kind;
+    Value:value;
+    ExprId:expr;
+    int64:bytes_after; // bytes of the instruction after this field's end
+};
+
+pub fixed EncField:NO_FIELD = EncField{
+    at: 0i64, width: 0i64, kind: FieldKind.NoField, value: ABS_ZERO,
+    expr: NO_EXPR, bytes_after: 0i64 };
+
+// No Copy: it holds arrays. The encoder hands one out and layout reads it.
+pub struct:Encoded = {
+    uint8[15]:bytes;
+    int64:count;
+    EncField[2]:fields;
+};

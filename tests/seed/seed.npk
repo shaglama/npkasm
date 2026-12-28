@@ -1,0 +1,92 @@
+// The seed (plan doc 05 section 6): the smallest program that proves the
+// pinned toolchain and the contracts it stands on. It checks pack_vex2,
+// pack_vex3, ModR/M, SIB and REX against the known answers of doc 03
+// section 2 (the bytes NASM 3.01 writes), the limits of Loc from doc 00
+// section 1, and the range tests. It prints one line and exits 0 when all
+// of them hold; a failed check exits with its own code from 81 up. Those
+// codes are the seed's alone and no part of npkasm's CLI contract.
+
+mod:seed;
+
+use "../../.nitpick/lib/nio.npk".*;
+use "../../src/contracts/handles.npk".*;
+use "../../src/contracts/loc.npk".*;
+use "../../src/contracts/encoder_spec.npk".*;
+
+error:E9;
+
+// Every check the seed makes, as one value, so that a static analyser's
+// "safe" says something about the values and not only about the bounds
+// (gate AT-02).
+func:seed_checks_hold = bool() never fails {
+    // mov rax, [r13+r12] is 4B 8B 44 25 00: REX.W|X|B, ModR/M, SIB.
+    if ((raw pack_rex(true, false, true, true)) != 04Bhexu8) { pass false; }
+    if ((raw pack_modrm(1u8, 0u8, 4u8)) != 044hexu8) { pass false; }
+    if ((raw pack_sib(0u8, 4u8, 5u8)) != 025hexu8) { pass false; }
+    // vpxor ymm1, ymm2, ymm3 is C5 ED: R=0, vvvv=2, L=1, pp=1 (66).
+    if ((raw pack_vex2(false, 2u8, true, 1u8)) != 0C5EDhexu16) { pass false; }
+    // vpxor ymm9, ymm2, ymm3 is C5 6D: R alone still fits in two bytes.
+    if ((raw pack_vex2(true, 2u8, true, 1u8)) != 0C56Dhexu16) { pass false; }
+    // vpxor ymm1, ymm2, ymm11 is C4 C1 6D: B needs three bytes.
+    if ((raw pack_vex3(false, false, true, 1u8, false, 2u8, true, 1u8)) != 0C4C16Dhexu32) { pass false; }
+    // andn rax, rbx, rcx is C4 E2 E0: map 2 and W, vvvv=3.
+    if ((raw pack_vex3(false, false, false, 2u8, true, 3u8, false, 0u8)) != 0C4E2E0hexu32) { pass false; }
+    // rorx rax, rbx, 5 is C4 E3 FB: map 3, W, unused vvvv, pp=3 (F2).
+    if ((raw pack_vex3(false, false, false, 3u8, true, 0u8, false, 3u8)) != 0C4E3FBhexu32) { pass false; }
+    // Loc at its limits: id 1 and 2^31-1, offset 0 and 2^32-1.
+    Loc:a = raw loc_in_file(FileId{ i: 1i64 }, 0i64);
+    if ((raw loc_file(a)).i != 1i64 || (raw loc_offset(a)) != 0i64) { pass false; }
+    Loc:b = raw loc_in_file(FileId{ i: LOC_ID_MAX }, LOC_OFF_MAX);
+    if ((raw loc_file(b)).i != LOC_ID_MAX || (raw loc_offset(b)) != LOC_OFF_MAX) { pass false; }
+    if (raw is_expansion(b)) { pass false; }
+    Loc:c = raw loc_in_expansion(ExpId{ i: LOC_ID_MAX }, LOC_OFF_MAX);
+    if (!(raw is_expansion(c))) { pass false; }
+    if ((raw loc_exp(c)).i != LOC_ID_MAX || (raw loc_exp_token(c)) != LOC_OFF_MAX) { pass false; }
+    if (NO_LOC.v != 0i64 || raw is_expansion(NO_LOC)) { pass false; }
+    // The range tests at their edges.
+    if (!(raw fits_i8(127u64)) || raw fits_i8(128u64)) { pass false; }
+    if (!(raw fits_i8(~0u64 - 127u64))) { pass false; }
+    if (raw fits_i8(~0u64 - 128u64)) { pass false; }
+    if (!(raw fits_i32s(07FFFFFFFhexu64)) || raw fits_i32s(080000000hexu64)) { pass false; }
+    if (!(raw fits_u32(0FFFFFFFFhexu64)) || raw fits_u32(0100000000hexu64)) { pass false; }
+    // Registers: r12 is GPR64 index 12; spl needs REX; ah beside REX is a conflict.
+    Reg:r12 = raw make_reg(REG_GPR64, 12i64);
+    if ((raw reg_index(r12)) != 12i64 || (raw reg_size(r12)) != 8i64) { pass false; }
+    if (!(raw reg_needs_rex(raw make_reg(REG_GPR8, 4i64)))) { pass false; }
+    if (!(raw rex_reg_conflict(true, raw make_reg(REG_GPR8HI, 4i64)))) { pass false; }
+    if (raw rex_reg_conflict(false, raw make_reg(REG_GPR8HI, 4i64))) { pass false; }
+    // Relocation numbers and slash digits.
+    if ((raw reloc_elf_type(AsmRelocKind.Pc32)) != 2i64) { pass false; }
+    if ((raw reloc_elf_type(AsmRelocKind.TpOff32)) != 23i64) { pass false; }
+    if ((raw slash_digit(ModRmKind.Slash5)) != 5i64) { pass false; }
+    pass true;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    if (!(raw seed_checks_hold())) { exit 81i32; }
+    NioW:out = raw nio_stdout();
+    nio_line(@out, "npkasm seed: all checks pass") ?! E9;
+    nio_end(@out) ?! E9;
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 82i32; },
+        (RequiresViolated)  { exit 83i32; },
+        (IntOverflow)       { exit 84i32; },
+        (OutOfBounds)       { exit 85i32; },
+        (DecreasesViolated) { exit 86i32; },
+        (ShiftRange)        { exit 87i32; },
+        (DivByZero)         { exit 88i32; },
+        (DivOverflow)       { exit 89i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
