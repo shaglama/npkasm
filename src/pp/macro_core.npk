@@ -66,6 +66,54 @@ pub func:number_token = Tok(Session->:s, uint64:value, Loc:loc, bool:space_befor
               text_len: s.text.count - at, num: value, space_before: space_before };
 };
 
+// Chases a token's recorded origin through nested expansions to the
+// source file Loc it was written at (for -l macro body line numbers).
+func:origin_file_loc = Loc(Session->:s, Loc:loc) never fails {
+    Loc:l = loc;
+    while (raw is_expansion(l)) unbounded {
+        ExpId:e = raw loc_exp(l);
+        int64:ti = raw loc_exp_token(l);
+        if (s.exps[e.i].count == 0i64 || ti >= s.exps[e.i].count) {
+            l = s.exps[e.i].loc;
+        } else {
+            l = s.exp_origins[s.exps[e.i].first + ti];
+        }
+    }
+    pass l;
+};
+
+// Records one expanded line from `exp_tokens[from..last)` in `list_lines`.
+func:record_exp_list_line = NIL(Session->:s, int64:depth, int64:from, int64:last) never fails {
+    if (last <= from) { pass NIL; }
+    Loc:orig = s.exp_origins[last - 1i64];
+    if (orig.v == 0i64) {
+        // Synthetic label line emitted before a macro call (lbl: m ...).
+        Loc:fl = raw origin_file_loc(s, s.exp_origins[from]);
+        int64:lno = is (fl.v > 0i64) : (raw place_of(s, fl)).line : 0i64;
+        string:lbl = raw text_of(s, s.exp_tokens[from].text_off, s.exp_tokens[from].text_len) + ": ";
+        int64:at = raw add_text(s, lbl);
+        drop list_push(@s.list_lines, ListLine{
+            line_no: lno, depth: depth, text_off: at, text_len: lbl.len,
+            trim_indent: false, first_stmt: s.stmts.count, last_stmt: s.stmts.count });
+        pass NIL;
+    }
+    Loc:floc = raw origin_file_loc(s, orig);
+    if (floc.v <= 0i64) { pass NIL; }
+    FileId:f = raw loc_file(floc);
+    int64:off = raw loc_offset(floc);
+    int64:base = s.files[f.i].at;
+    int64:flen = s.files[f.i].len;
+    int64:ls = is (off > flen) : flen : off;
+    while (ls > 0i64 && s.text[base + ls - 1i64] != 10u8) decreases ls { ls -= 1i64; }
+    int64:le = ls;
+    while (le < flen && s.text[base + le] != 10u8) decreases flen - le { le += 1i64; }
+    int64:lno = (raw place_of(s, raw loc_in_file(f, ls))).line;
+    drop list_push(@s.list_lines, ListLine{
+        line_no: lno, depth: depth, text_off: base + ls, text_len: le - ls,
+        trim_indent: true, first_stmt: s.stmts.count, last_stmt: s.stmts.count });
+    pass NIL;
+};
+
 // The next raw line, tokens and their Newline, into `out`. False: no more.
 pub func:next_line = bool(Session->:s, PpState->:pp, List<Tok>->:out) never fails {
     while ((<-pp).frames.count > 0i64) unbounded {
@@ -80,6 +128,12 @@ pub func:next_line = bool(Session->:s, PpState->:pp, List<Tok>->:out) never fail
             int64:base_at = s.files[fr.file.i].at;
             int64:last = fr.cursor;
             while (last < flen && s.text[base_at + last] != 10u8) decreases flen - last { last += 1i64; }
+            if (s.listing_on) {
+                int64:lno = (raw place_of(s, raw loc_in_file(fr.file, fr.cursor))).line;
+                drop list_push(@s.list_lines, ListLine{
+                    line_no: lno, depth: top, text_off: base_at + fr.cursor, text_len: last - fr.cursor,
+                    trim_indent: false, first_stmt: s.stmts.count, last_stmt: s.stmts.count });
+            }
             drop list_clear(out);
             drop lex_line(s, fr.file, fr.cursor, last, out);
             (<-pp).frames[top].cursor = last + 1i64;
@@ -97,6 +151,7 @@ pub func:next_line = bool(Session->:s, PpState->:pp, List<Tok>->:out) never fail
             int64:last = fr.cursor;
             while (last < fr.stop && s.exp_tokens[last].kind != TokKind.Newline) decreases fr.stop - last { last += 1i64; }
             if (last < fr.stop) { last += 1i64; }   // the Newline goes too
+            if (s.listing_on) { drop record_exp_list_line(s, top, fr.cursor, last); }
             drop list_clear(out);
             for (int64:i in fr.cursor...last) { drop list_push(out, s.exp_tokens[i]); }
             (<-pp).frames[top].cursor = last;
@@ -1328,6 +1383,8 @@ func:do_assign = NIL(Session->:s, PpState->:pp) never fails {
 pub func:assemble = NIL(Session->:s, List<FileId>->:files) never fails {
     for (int64:f in 0i64...(<-files).count) {
         if (s.stopped) { break; }
+        s.listing_on = s.opt.listing.len > 0i64 &&
+                       !(raw name_reads_ci(s, s.files[(<-files)[f].i].name, "<command line>"));
         List<InputFrame>:frames = raw list_init::<InputFrame>(8i64);
         List<Tok>:line = raw list_init::<Tok>(64i64);
         List<Tok>:work = raw list_init::<Tok>(64i64);
@@ -1338,6 +1395,7 @@ pub func:assemble = NIL(Session->:s, List<FileId>->:files) never fails {
             drop process_line(s, @pp);
         }
     }
+    s.listing_on = false;
     for (int64:i in 0i64...s.conds.count) {
         drop err(s, s.conds[i].loc, MAC_UNTERMINATED, "%if has no %endif");
     }

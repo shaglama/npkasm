@@ -8,6 +8,7 @@ mod:table_gpr;
 use "../contracts/session.npk".*;
 use "../contracts/encoder_spec.npk".*;
 use "../lex/reg_keywords.npk".*;
+use "./legacy_16_32.npk".*;
 use "./table_simd_vex.npk".*;
 
 // The mnemonic a spelling names, or NO_MNEM.
@@ -68,6 +69,10 @@ pub func:mnemonic_of = MnemId(Session->:s, int64:at, int64:len) never fails {
     if (raw text_reads_ci(s, at, len, "loope")) { pass MNEM_LOOPE; }
     if (raw text_reads_ci(s, at, len, "loopne")) { pass MNEM_LOOPNE; }
     if (raw text_reads_ci(s, at, len, "jrcxz")) { pass MNEM_JRCXZ; }
+    if (raw text_reads_ci(s, at, len, "jcxz")) { pass MNEM_JCXZ; }
+    if (raw text_reads_ci(s, at, len, "jecxz")) { pass MNEM_JECXZ; }
+    if (raw text_reads_ci(s, at, len, "in")) { pass MNEM_IN; }
+    if (raw text_reads_ci(s, at, len, "out")) { pass MNEM_OUT; }
     if (raw text_reads_ci(s, at, len, "pushf")) { pass MNEM_PUSHF; }
     if (raw text_reads_ci(s, at, len, "popf")) { pass MNEM_POPF; }
     if (raw text_reads_ci(s, at, len, "lahf")) { pass MNEM_LAHF; }
@@ -1028,7 +1033,26 @@ func:rows_core = NIL(List<InsnDesc>->:rows) never fails {
     r.ops = [OperandPat.Reg16, OperandPat.FixedReg, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.OpcodeLow3, OperandRoute.Fixed, OperandRoute.None, OperandRoute.None];
     drop list_push(rows, r);
-    // The one-operand groups.
+    // The one-operand groups. In 16- and 32-bit modes inc/dec reg16/32
+    // have one-byte opcode+reg forms (40+r / 48+r).
+    InsnDesc:id16 = raw base_row(MNEM_INC, 040hexu8);
+    id16.modes = 03hexu8;
+    id16.opsize = OpSize.O32;
+    id16.ops = [OperandPat.Reg32, OperandPat.None, OperandPat.None, OperandPat.None];
+    id16.route = [OperandRoute.OpcodeLow3, OperandRoute.None, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, id16);
+    id16.opsize = OpSize.O16;
+    id16.ops = [OperandPat.Reg16, OperandPat.None, OperandPat.None, OperandPat.None];
+    drop list_push(rows, id16);
+    id16 = raw base_row(MNEM_DEC, 048hexu8);
+    id16.modes = 03hexu8;
+    id16.opsize = OpSize.O32;
+    id16.ops = [OperandPat.Reg32, OperandPat.None, OperandPat.None, OperandPat.None];
+    id16.route = [OperandRoute.OpcodeLow3, OperandRoute.None, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, id16);
+    id16.opsize = OpSize.O16;
+    id16.ops = [OperandPat.Reg16, OperandPat.None, OperandPat.None, OperandPat.None];
+    drop list_push(rows, id16);
     drop m_unary(rows, MNEM_INC, 0FEhexu8, 0FFhexu8, ModRmKind.Slash0, 1u8);
     drop m_unary(rows, MNEM_DEC, 0FEhexu8, 0FFhexu8, ModRmKind.Slash1, 1u8);
     drop m_unary(rows, MNEM_NOT, 0F6hexu8, 0F7hexu8, ModRmKind.Slash2, 1u8);
@@ -1194,7 +1218,17 @@ func:rows_core = NIL(List<InsnDesc>->:rows) never fails {
                          MNEM_CMOVS, MNEM_CMOVNS, MNEM_CMOVP, MNEM_CMOVNP, MNEM_CMOVL, MNEM_CMOVGE, MNEM_CMOVLE, MNEM_CMOVG];
     for (int64:cc in 0i64...16i64) {
         drop m_rel(rows, jcc[cc], 0u8, 070hexu8 + (cc =>! uint8), ImmKind.Rel8);
-        drop m_rel(rows, jcc[cc], 1u8, 080hexu8 + (cc =>! uint8), ImmKind.Rel32);
+        InsnDesc:j16 = raw base_row(jcc[cc], 080hexu8 + (cc =>! uint8));
+        j16.modes = 01hexu8;
+        j16.map = 1u8;
+        j16.ops = [OperandPat.Imm, OperandPat.None, OperandPat.None, OperandPat.None];
+        j16.route = [OperandRoute.Imm0, OperandRoute.None, OperandRoute.None, OperandRoute.None];
+        j16.imm = [ImmKind.Rel16, ImmKind.None];
+        drop list_push(rows, j16);
+        InsnDesc:j32 = j16;
+        j32.modes = 06hexu8;
+        j32.imm = [ImmKind.Rel32, ImmKind.None];
+        drop list_push(rows, j32);
         drop m_rm(rows, setcc[cc], 1u8, 0u8, 090hexu8 + (cc =>! uint8), ModRmKind.Slash0, OperandPat.Rm8, OpSize.Fixed, 0u8);
         drop m_rm_reg(rows, cmovcc[cc], 1u8, 0u8, 040hexu8 + (cc =>! uint8), OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, true, 0u8);
         drop m_rm_reg(rows, cmovcc[cc], 1u8, 0u8, 040hexu8 + (cc =>! uint8), OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, true, 0u8);
@@ -1206,9 +1240,49 @@ func:rows_core = NIL(List<InsnDesc>->:rows) never fails {
     drop m_rel(rows, MNEM_LOOPE, 0u8, 0E1hexu8, ImmKind.Rel8);
     drop m_rel(rows, MNEM_LOOPNE, 0u8, 0E0hexu8, ImmKind.Rel8);
     drop m_rel(rows, MNEM_JRCXZ, 0u8, 0E3hexu8, ImmKind.Rel8);
+    InsnDesc:jc = raw base_row(MNEM_JCXZ, 0E3hexu8);
+    jc.modes = 01hexu8;
+    jc.ops = [OperandPat.Imm, OperandPat.None, OperandPat.None, OperandPat.None];
+    jc.route = [OperandRoute.Imm0, OperandRoute.None, OperandRoute.None, OperandRoute.None];
+    jc.imm = [ImmKind.Rel8, ImmKind.None];
+    drop list_push(rows, jc);
+    jc.mnemonic = MNEM_JECXZ;
+    jc.modes = 02hexu8;
+    drop list_push(rows, jc);
+    // Port I/O: in al/ax/eax, imm8|dx; out imm8|dx, al/ax/eax.
+    InsnDesc:io = raw base_row(MNEM_IN, 0E4hexu8);
+    io.modes = 07hexu8;
+    io.ops = [OperandPat.FixedReg, OperandPat.Imm, OperandPat.None, OperandPat.None];
+    io.route = [OperandRoute.Fixed, OperandRoute.Imm0, OperandRoute.None, OperandRoute.None];
+    io.imm = [ImmKind.Ib, ImmKind.None];
+    drop list_push(rows, io);
+    io.opcode = 0E5hexu8; io.opsize = OpSize.O16; drop list_push(rows, io);
+    io.opsize = OpSize.O32; drop list_push(rows, io);
+    io = raw base_row(MNEM_IN, 0EChexu8);
+    io.modes = 07hexu8;
+    io.ops = [OperandPat.FixedReg, OperandPat.FixedDx, OperandPat.None, OperandPat.None];
+    io.route = [OperandRoute.Fixed, OperandRoute.Fixed, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, io);
+    io.opcode = 0EDhexu8; io.opsize = OpSize.O16; drop list_push(rows, io);
+    io.opsize = OpSize.O32; drop list_push(rows, io);
+    io = raw base_row(MNEM_OUT, 0E6hexu8);
+    io.modes = 07hexu8;
+    io.ops = [OperandPat.Imm, OperandPat.FixedReg, OperandPat.None, OperandPat.None];
+    io.route = [OperandRoute.Imm0, OperandRoute.Fixed, OperandRoute.None, OperandRoute.None];
+    io.imm = [ImmKind.Ib, ImmKind.None];
+    drop list_push(rows, io);
+    io.opcode = 0E7hexu8; io.opsize = OpSize.O16; drop list_push(rows, io);
+    io.opsize = OpSize.O32; drop list_push(rows, io);
+    io = raw base_row(MNEM_OUT, 0EEhexu8);
+    io.modes = 07hexu8;
+    io.ops = [OperandPat.FixedDx, OperandPat.FixedReg, OperandPat.None, OperandPat.None];
+    io.route = [OperandRoute.Fixed, OperandRoute.Fixed, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, io);
+    io.opcode = 0EFhexu8; io.opsize = OpSize.O16; drop list_push(rows, io);
+    io.opsize = OpSize.O32; drop list_push(rows, io);
     // Flags, stack and miscellany with no operands.
-    drop m_none(rows, MNEM_PUSHF, 0u8, 0u8, 09Chexu8, OpSize.Default64, 0u8);
-    drop m_none(rows, MNEM_POPF, 0u8, 0u8, 09Dhexu8, OpSize.Default64, 0u8);
+    drop m_none(rows, MNEM_PUSHF, 0u8, 0u8, 09Chexu8, OpSize.Fixed, 0u8);
+    drop m_none(rows, MNEM_POPF, 0u8, 0u8, 09Dhexu8, OpSize.Fixed, 0u8);
     drop m_none(rows, MNEM_LAHF, 0u8, 0u8, 09Fhexu8, OpSize.Fixed, 0u8);
     drop m_none(rows, MNEM_SAHF, 0u8, 0u8, 09Ehexu8, OpSize.Fixed, 0u8);
     drop m_none(rows, MNEM_CLC, 0u8, 0u8, 0F8hexu8, OpSize.Fixed, 0u8);
@@ -1229,7 +1303,7 @@ func:rows_core = NIL(List<InsnDesc>->:rows) never fails {
     drop m_none(rows, MNEM_INT3, 0u8, 0u8, 0CChexu8, OpSize.Fixed, 0u8);
     drop m_none(rows, MNEM_UD2, 1u8, 0u8, 00Bhexu8, OpSize.Fixed, 0u8);
     drop m_none(rows, MNEM_HLT, 0u8, 0u8, 0F4hexu8, OpSize.Fixed, 0u8);
-    drop m_none(rows, MNEM_LEAVE, 0u8, 0u8, 0C9hexu8, OpSize.Default64, 0u8);
+    drop m_none(rows, MNEM_LEAVE, 0u8, 0u8, 0C9hexu8, OpSize.Fixed, 0u8);
     drop m_none(rows, MNEM_XLAT, 0u8, 0u8, 0D7hexu8, OpSize.Fixed, 0u8);
     r = raw base_row(MNEM_INT, 0CDhexu8);
     r.ops = [OperandPat.Imm, OperandPat.None, OperandPat.None, OperandPat.None];
@@ -1237,14 +1311,14 @@ func:rows_core = NIL(List<InsnDesc>->:rows) never fails {
     r.imm = [ImmKind.Ib, ImmKind.None];
     drop list_push(rows, r);
     r = raw base_row(MNEM_ENTER, 0C8hexu8);
-    r.opsize = OpSize.Default64;
+    r.opsize = OpSize.Fixed;
     r.ops = [OperandPat.Imm, OperandPat.Imm, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.Imm0, OperandRoute.Imm1, OperandRoute.None, OperandRoute.None];
     r.imm = [ImmKind.Iw, ImmKind.Ib];
     drop list_push(rows, r);
-    drop m_none(rows, MNEM_RETF, 0u8, 0u8, 0CBhexu8, OpSize.Default64, 0u8);
+    drop m_none(rows, MNEM_RETF, 0u8, 0u8, 0CBhexu8, OpSize.Fixed, 0u8);
     r = raw base_row(MNEM_RETF, 0CAhexu8);
-    r.opsize = OpSize.Default64;
+    r.opsize = OpSize.Fixed;
     r.ops = [OperandPat.Imm, OperandPat.None, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.Imm0, OperandRoute.None, OperandRoute.None, OperandRoute.None];
     r.imm = [ImmKind.Iw, ImmKind.None];
@@ -1334,32 +1408,76 @@ pub func:build_rows = List<InsnDesc>() never fails {
     r.route = [OperandRoute.OpcodeLow3, OperandRoute.Imm0, OperandRoute.None, OperandRoute.None];
     r.imm = [ImmKind.Ib, ImmKind.None];
     drop list_push(@rows, r);
+    // mov sreg, rm16 and mov rm16/32/64, sreg.
+    drop rm_reg(@rows, MNEM_MOV, 08Ehexu8, OperandPat.Rm16, OperandPat.RegSeg, OpSize.Fixed, true, 0u8);
+    drop rm_reg(@rows, MNEM_MOV, 08Chexu8, OperandPat.Rm16, OperandPat.RegSeg, OpSize.O16, false, 0u8);
+    drop rm_reg(@rows, MNEM_MOV, 08Chexu8, OperandPat.Rm32, OperandPat.RegSeg, OpSize.O32, false, 0u8);
+    drop rm_reg(@rows, MNEM_MOV, 08Chexu8, OperandPat.Rm64, OperandPat.RegSeg, OpSize.O64, false, 0u8);
+    // mov al/ax/eax, [moffs] and [moffs], al/ax/eax in 16/32-bit modes.
+    r = raw base_row(MNEM_MOV, 0A0hexu8);
+    r.modes = 03hexu8;
+    r.ops = [OperandPat.FixedReg, OperandPat.MemMoffs, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.Fixed, OperandRoute.Fixed, OperandRoute.None, OperandRoute.None];
+    drop list_push(@rows, r);
+    r.opcode = 0A1hexu8; r.opsize = OpSize.O16; drop list_push(@rows, r);
+    r.opsize = OpSize.O32; drop list_push(@rows, r);
+    r = raw base_row(MNEM_MOV, 0A2hexu8);
+    r.modes = 03hexu8;
+    r.ops = [OperandPat.MemMoffs, OperandPat.FixedReg, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.Fixed, OperandRoute.Fixed, OperandRoute.None, OperandRoute.None];
+    drop list_push(@rows, r);
+    r.opcode = 0A3hexu8; r.opsize = OpSize.O16; drop list_push(@rows, r);
+    r.opsize = OpSize.O32; drop list_push(@rows, r);
     // lea
     drop rm_reg(@rows, MNEM_LEA, 08Dhexu8, OperandPat.Mem, OperandPat.Reg64, OpSize.O64, true, 0u8);
     drop rm_reg(@rows, MNEM_LEA, 08Dhexu8, OperandPat.Mem, OperandPat.Reg32, OpSize.O32, true, 0u8);
     drop rm_reg(@rows, MNEM_LEA, 08Dhexu8, OperandPat.Mem, OperandPat.Reg16, OpSize.O16, true, 0u8);
-    // call and jmp: relative, or through r/m64.
-    drop m_rel(@rows, MNEM_CALL, 0u8, 0E8hexu8, ImmKind.Rel32);
+    // call and jmp: relative (rel16 in 16-bit, rel32 in 32/64-bit), or indirect.
+    r = raw base_row(MNEM_CALL, 0E8hexu8);
+    r.modes = 01hexu8;
+    r.ops = [OperandPat.Imm, OperandPat.None, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.Imm0, OperandRoute.None, OperandRoute.None, OperandRoute.None];
+    r.imm = [ImmKind.Rel16, ImmKind.None];
+    drop list_push(@rows, r);
+    r.modes = 06hexu8;
+    r.imm = [ImmKind.Rel32, ImmKind.None];
+    drop list_push(@rows, r);
     r = raw base_row(MNEM_CALL, 0FFhexu8);
     r.modrm = ModRmKind.Slash2;
     r.opsize = OpSize.Default64;
     r.ops = [OperandPat.Rm64, OperandPat.None, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None, OperandRoute.None];
     drop list_push(@rows, r);
+    r.modes = 03hexu8; r.opsize = OpSize.O32; r.ops = [OperandPat.Rm32, OperandPat.None, OperandPat.None, OperandPat.None];
+    drop list_push(@rows, r);
+    r.modes = 03hexu8; r.opsize = OpSize.O16; r.ops = [OperandPat.Rm16, OperandPat.None, OperandPat.None, OperandPat.None];
+    drop list_push(@rows, r);
     drop m_rel(@rows, MNEM_JMP, 0u8, 0EBhexu8, ImmKind.Rel8);
-    drop m_rel(@rows, MNEM_JMP, 0u8, 0E9hexu8, ImmKind.Rel32);
+    r = raw base_row(MNEM_JMP, 0E9hexu8);
+    r.modes = 01hexu8;
+    r.ops = [OperandPat.Imm, OperandPat.None, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.Imm0, OperandRoute.None, OperandRoute.None, OperandRoute.None];
+    r.imm = [ImmKind.Rel16, ImmKind.None];
+    drop list_push(@rows, r);
+    r.modes = 06hexu8;
+    r.imm = [ImmKind.Rel32, ImmKind.None];
+    drop list_push(@rows, r);
     r = raw base_row(MNEM_JMP, 0FFhexu8);
     r.modrm = ModRmKind.Slash4;
     r.opsize = OpSize.Default64;
     r.ops = [OperandPat.Rm64, OperandPat.None, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None, OperandRoute.None];
     drop list_push(@rows, r);
+    r.modes = 03hexu8; r.opsize = OpSize.O32; r.ops = [OperandPat.Rm32, OperandPat.None, OperandPat.None, OperandPat.None];
+    drop list_push(@rows, r);
+    r.modes = 03hexu8; r.opsize = OpSize.O16; r.ops = [OperandPat.Rm16, OperandPat.None, OperandPat.None, OperandPat.None];
+    drop list_push(@rows, r);
     // ret
     r = raw base_row(MNEM_RET, 0C3hexu8);
-    r.opsize = OpSize.Default64;
+    r.opsize = OpSize.Fixed;
     drop list_push(@rows, r);
     r = raw base_row(MNEM_RET, 0C2hexu8);
-    r.opsize = OpSize.Default64;
+    r.opsize = OpSize.Fixed;
     r.ops = [OperandPat.Imm, OperandPat.None, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.Imm0, OperandRoute.None, OperandRoute.None, OperandRoute.None];
     r.imm = [ImmKind.Iw, ImmKind.None];
@@ -1370,28 +1488,57 @@ pub func:build_rows = List<InsnDesc>() never fails {
     r.ops = [OperandPat.Reg64, OperandPat.None, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.OpcodeLow3, OperandRoute.None, OperandRoute.None, OperandRoute.None];
     drop list_push(@rows, r);
+    r.modes = 03hexu8; r.opsize = OpSize.O32; r.ops = [OperandPat.Reg32, OperandPat.None, OperandPat.None, OperandPat.None];
+    drop list_push(@rows, r);
+    r.modes = 07hexu8; r.opsize = OpSize.O16; r.ops = [OperandPat.Reg16, OperandPat.None, OperandPat.None, OperandPat.None];
+    drop list_push(@rows, r);
     r = raw base_row(MNEM_PUSH, 0FFhexu8);
     r.modrm = ModRmKind.Slash6;
     r.opsize = OpSize.Default64;
     r.ops = [OperandPat.Rm64, OperandPat.None, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None, OperandRoute.None];
     drop list_push(@rows, r);
+    r.modes = 03hexu8; r.opsize = OpSize.O32; r.ops = [OperandPat.Rm32, OperandPat.None, OperandPat.None, OperandPat.None];
+    drop list_push(@rows, r);
+    r.modes = 07hexu8; r.opsize = OpSize.O16; r.ops = [OperandPat.Rm16, OperandPat.None, OperandPat.None, OperandPat.None];
+    drop list_push(@rows, r);
     r = raw base_row(MNEM_PUSH, 06Ahexu8);
-    r.opsize = OpSize.Default64;
+    r.modes = 07hexu8;
+    r.opsize = OpSize.Fixed;
     r.ops = [OperandPat.Imm, OperandPat.None, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.Imm0, OperandRoute.None, OperandRoute.None, OperandRoute.None];
     r.imm = [ImmKind.IbSigned, ImmKind.None];
     drop list_push(@rows, r);
     r = raw base_row(MNEM_PUSH, 068hexu8);
-    r.opsize = OpSize.Default64;
+    r.modes = 07hexu8;
+    r.opsize = OpSize.O16;
     r.ops = [OperandPat.Imm, OperandPat.None, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.Imm0, OperandRoute.None, OperandRoute.None, OperandRoute.None];
+    r.imm = [ImmKind.Iw, ImmKind.None];
+    drop list_push(@rows, r);
+    r.modes = 03hexu8;
+    r.opsize = OpSize.O32;
+    r.imm = [ImmKind.Id, ImmKind.None];
+    drop list_push(@rows, r);
+    r.modes = 04hexu8;
+    r.opsize = OpSize.Default64;
     r.imm = [ImmKind.IdSigned, ImmKind.None];
     drop list_push(@rows, r);
+    // push/pop segment registers.
+    r = raw base_row(MNEM_PUSH, 006hexu8); r.modes = 03hexu8; r.ops[0i64] = OperandPat.FixedSegEs; r.route[0i64] = OperandRoute.Fixed; drop list_push(@rows, r);
+    r = raw base_row(MNEM_PUSH, 00Ehexu8); r.modes = 03hexu8; r.ops[0i64] = OperandPat.FixedSegCs; r.route[0i64] = OperandRoute.Fixed; drop list_push(@rows, r);
+    r = raw base_row(MNEM_PUSH, 016hexu8); r.modes = 03hexu8; r.ops[0i64] = OperandPat.FixedSegSs; r.route[0i64] = OperandRoute.Fixed; drop list_push(@rows, r);
+    r = raw base_row(MNEM_PUSH, 01Ehexu8); r.modes = 03hexu8; r.ops[0i64] = OperandPat.FixedSegDs; r.route[0i64] = OperandRoute.Fixed; drop list_push(@rows, r);
+    r = raw base_row(MNEM_PUSH, 0A0hexu8); r.modes = 07hexu8; r.map = 1u8; r.ops[0i64] = OperandPat.FixedSegFs; r.route[0i64] = OperandRoute.Fixed; drop list_push(@rows, r);
+    r = raw base_row(MNEM_PUSH, 0A8hexu8); r.modes = 07hexu8; r.map = 1u8; r.ops[0i64] = OperandPat.FixedSegGs; r.route[0i64] = OperandRoute.Fixed; drop list_push(@rows, r);
     r = raw base_row(MNEM_POP, 058hexu8);
     r.opsize = OpSize.Default64;
     r.ops = [OperandPat.Reg64, OperandPat.None, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.OpcodeLow3, OperandRoute.None, OperandRoute.None, OperandRoute.None];
+    drop list_push(@rows, r);
+    r.modes = 03hexu8; r.opsize = OpSize.O32; r.ops = [OperandPat.Reg32, OperandPat.None, OperandPat.None, OperandPat.None];
+    drop list_push(@rows, r);
+    r.modes = 07hexu8; r.opsize = OpSize.O16; r.ops = [OperandPat.Reg16, OperandPat.None, OperandPat.None, OperandPat.None];
     drop list_push(@rows, r);
     r = raw base_row(MNEM_POP, 08Fhexu8);
     r.modrm = ModRmKind.Slash0;
@@ -1399,6 +1546,15 @@ pub func:build_rows = List<InsnDesc>() never fails {
     r.ops = [OperandPat.Rm64, OperandPat.None, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None, OperandRoute.None];
     drop list_push(@rows, r);
+    r.modes = 03hexu8; r.opsize = OpSize.O32; r.ops = [OperandPat.Rm32, OperandPat.None, OperandPat.None, OperandPat.None];
+    drop list_push(@rows, r);
+    r.modes = 07hexu8; r.opsize = OpSize.O16; r.ops = [OperandPat.Rm16, OperandPat.None, OperandPat.None, OperandPat.None];
+    drop list_push(@rows, r);
+    r = raw base_row(MNEM_POP, 007hexu8); r.modes = 03hexu8; r.ops[0i64] = OperandPat.FixedSegEs; r.route[0i64] = OperandRoute.Fixed; drop list_push(@rows, r);
+    r = raw base_row(MNEM_POP, 017hexu8); r.modes = 03hexu8; r.ops[0i64] = OperandPat.FixedSegSs; r.route[0i64] = OperandRoute.Fixed; drop list_push(@rows, r);
+    r = raw base_row(MNEM_POP, 01Fhexu8); r.modes = 03hexu8; r.ops[0i64] = OperandPat.FixedSegDs; r.route[0i64] = OperandRoute.Fixed; drop list_push(@rows, r);
+    r = raw base_row(MNEM_POP, 0A1hexu8); r.modes = 07hexu8; r.map = 1u8; r.ops[0i64] = OperandPat.FixedSegFs; r.route[0i64] = OperandRoute.Fixed; drop list_push(@rows, r);
+    r = raw base_row(MNEM_POP, 0A9hexu8); r.modes = 07hexu8; r.map = 1u8; r.ops[0i64] = OperandPat.FixedSegGs; r.route[0i64] = OperandRoute.Fixed; drop list_push(@rows, r);
     // The three ALU operations of the thin ten.
     drop alu(@rows, MNEM_ADD, ModRmKind.Slash0, 000hexu8, 001hexu8, 002hexu8, 003hexu8, 004hexu8, 005hexu8);
     drop alu(@rows, MNEM_SUB, ModRmKind.Slash5, 028hexu8, 029hexu8, 02Ahexu8, 02Bhexu8, 02Chexu8, 02Dhexu8);
@@ -1409,5 +1565,18 @@ pub func:build_rows = List<InsnDesc>() never fails {
     drop list_push(@rows, r);
     drop rows_core(@rows);
     drop rows_simd(@rows);
+    // Open rows that require no 64-bit features to 16- and 32-bit modes.
+    for (int64:i in 0i64...rows.count) {
+        if (rows[i].modes != 04hexu8) { continue; }
+        MnemId:m = rows[i].mnemonic;
+        if (m.i == MNEM_SYSCALL.i || m.i == MNEM_SYSRET.i || m.i == MNEM_JRCXZ.i ||
+            m.i == MNEM_MOVSXD.i || m.i == MNEM_CDQE.i || m.i == MNEM_CQO.i ||
+            m.i == MNEM_MOVSQ.i || m.i == MNEM_CMPSQ.i || m.i == MNEM_STOSQ.i ||
+            m.i == MNEM_LODSQ.i || m.i == MNEM_SCASQ.i) { continue; }
+        if (rows[i].opsize == OpSize.Default64) { continue; }
+        InsnDesc:cur = rows[i];
+        if (raw row_needs_64(@cur)) { continue; }
+        rows[i].modes = 07hexu8;
+    }
     pass move(rows);
 };

@@ -20,6 +20,7 @@ use "../contracts/ast.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../source/diag.npk".*;
 use "../pp/expr_eval.npk".*;
+use "./legacy_16_32.npk".*;
 
 // Size measures a fixed form. Probe also admits every immediate width
 // that could hold an as-yet unknown label difference.
@@ -104,8 +105,28 @@ func:pat_matches = bool(OperandPat:p, Operand:o, OpSize:sz, Value:imm_val, ImmKi
     if (p == OperandPat.RegCl) {
         pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_GPR8 && (raw reg_index(o.reg)) == 1i64;
     }
+    if (p == OperandPat.FixedDx) {
+        pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_GPR16 && (raw reg_index(o.reg)) == 2i64;
+    }
+    if (p == OperandPat.RegSeg) {
+        pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_SEG;
+    }
+    if (p == OperandPat.FixedSegEs) { pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_SEG && (raw reg_index(o.reg)) == 0i64; }
+    if (p == OperandPat.FixedSegCs) { pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_SEG && (raw reg_index(o.reg)) == 1i64; }
+    if (p == OperandPat.FixedSegSs) { pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_SEG && (raw reg_index(o.reg)) == 2i64; }
+    if (p == OperandPat.FixedSegDs) { pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_SEG && (raw reg_index(o.reg)) == 3i64; }
+    if (p == OperandPat.FixedSegFs) { pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_SEG && (raw reg_index(o.reg)) == 4i64; }
+    if (p == OperandPat.FixedSegGs) { pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_SEG && (raw reg_index(o.reg)) == 5i64; }
+    if (p == OperandPat.MemMoffs) {
+        pass o.kind == OperandKind.MemOp && o.ea.base.v == NO_REG.v && o.ea.index.v == NO_REG.v &&
+             !o.ea.rel && (o.size == 0i64 || o.size == (raw opsize_bytes(sz)));
+    }
     if (p == OperandPat.Rm8 || p == OperandPat.Rm16 || p == OperandPat.Rm32 || p == OperandPat.Rm64) {
-        if (o.kind == OperandKind.RegOp) { pass (raw reg_size(o.reg)) == ps; }
+        if (o.kind == OperandKind.RegOp) {
+            int64:rc = raw reg_class(o.reg);
+            pass (rc == REG_GPR8 || rc == REG_GPR8HI || rc == REG_GPR16 ||
+                  rc == REG_GPR32 || rc == REG_GPR64) && (raw reg_size(o.reg)) == ps;
+        }
         if (o.kind == OperandKind.MemOp) { pass o.size == 0i64 || o.size == ps; }
         pass false;
     }
@@ -119,7 +140,10 @@ func:pat_matches = bool(OperandPat:p, Operand:o, OpSize:sz, Value:imm_val, ImmKi
         int64:width = raw imm_width(ik);
         if (o.size != 0i64 && width != 0i64 && width != o.size) { pass false; }
         // Let the row match structurally so a narrow symbolic operand
-        // with no wider alternative gets the relocation diagnostic.
+        // with no wider alternative gets the relocation diagnostic (or
+        // resolves in -f bin). Never let IbSigned steal a bare symbol
+        // from a wider immediate form.
+        if (imm_val.class != ValueClass.Abs && ik == ImmKind.IbSigned && o.size != 1i64) { pass false; }
         if (imm_val.class != ValueClass.Abs && (width == 1i64 || width == 2i64)) { pass true; }
         // A full 32-bit operand accepts negative dwords too. The Id row
         // that clears a 64-bit destination's upper half still needs u32.
@@ -166,7 +190,7 @@ func:seg_byte = uint8(int64:seg) never fails {
 // Only a target that can be patched here can use a short branch. No
 // supported ELF relocation fits in that byte.
 pub func:local_target = bool(Session->:s, Value:v, SecId:sec) never fails {
-    if (v.class == ValueClass.Abs) { pass true; }
+    if (v.class == ValueClass.Abs) { pass s.opt.format == OutFormat.Elf64; }
     pass v.class == ValueClass.Sec && v.sec.i == sec.i &&
          (v.sym.i == 0i64 || s.syms[v.sym.i].bind != 2u8);
 };
@@ -241,21 +265,40 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
             pass 1i64;
         }
         if (!(raw pat_matches((<-row).ops[i], (<-insn).ops[i], (<-row).opsize, v, ik, probe))) { pass 1i64; }
-        if (ik == ImmKind.Rel8 && ((<-insn).ops[i].ea.wrt != WrtKind.None || !(raw local_target(s, v, sec)))) {
+        if (ik == ImmKind.Rel8 && ((<-insn).ops[i].ea.wrt != WrtKind.None ||
+            (s.opt.format == OutFormat.Elf64 && !(raw local_target(s, v, sec))))) {
             pass 7i64;
         }
-        if (v.class != ValueClass.Abs && (ik == ImmKind.Ib || ik == ImmKind.IbSigned || ik == ImmKind.Iw)) {
+        if (s.opt.format == OutFormat.Elf64 && v.class != ValueClass.Abs &&
+            (ik == ImmKind.Ib || ik == ImmKind.IbSigned || ik == ImmKind.Iw)) {
             pass 7i64;
         }
+    }
+    // In 16/32/64-bit modes, bare `push imm` uses the mode's default stack
+    // width unless an explicit size word (word/dword) overrode it.
+    if ((<-insn).mnem.i == MNEM_PUSH.i && nops == 1i64 && (<-insn).ops[0i64].kind == OperandKind.ImmOp &&
+        (<-insn).ops[0i64].size == 0i64 && (<-row).opsize != OpSize.Fixed) {
+        if (bits == 16i64 && (<-row).opsize != OpSize.O16) { pass 1i64; }
+        if (bits == 32i64 && (<-row).opsize != OpSize.O32) { pass 1i64; }
+        if (bits == 64i64 && (<-row).opsize != OpSize.Default64) { pass 1i64; }
     }
     // Prefixes the row doesn't allow.
     if (((<-insn).prefixes & ~(<-row).allow) != 0u8) { pass 3i64; }
     int64:rm_at = raw at_route(row, OperandRoute.ModRmRm, nops);
     int64:reg_at = raw at_route(row, OperandRoute.ModRmReg, nops);
+    // `mov cs, rm16` is invalid on x86.
+    if ((<-insn).mnem.i == MNEM_MOV.i && reg_at == 0i64 &&
+        (raw reg_class((<-insn).ops[0i64].reg)) == REG_SEG &&
+        (raw reg_index((<-insn).ops[0i64].reg)) == 1i64) {
+        pass 1i64;
+    }
     // A row with a ModR/M reg but no r/m operand of its own (imul's
     // two-operand form) reads the same register as both.
     if (rm_at < 0i64 && reg_at >= 0i64 && (<-row).modrm == ModRmKind.SlashR) { rm_at = reg_at; }
     int64:low3_at = raw at_route(row, OperandRoute.OpcodeLow3, nops);
+    int64:moffs_at = 0i64 - 1i64;
+    for (int64:i in 0i64...nops) { if ((<-row).ops[i] == OperandPat.MemMoffs) { moffs_at = i; } }
+    int64:mem_at = is (rm_at >= 0i64 && (<-insn).ops[rm_at].kind == OperandKind.MemOp) : rm_at : moffs_at;
     if (((<-insn).prefixes & 01hexu8) != 0u8) {
         if (rm_at < 0i64 || (<-insn).ops[rm_at].kind != OperandKind.MemOp) { pass 3i64; }
     }
@@ -270,14 +313,13 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
     if (!is_vex && ((<-insn).prefixes & 01hexu8) != 0u8) { discard(raw pushb(out, 0F0hexu8)); }
     if (!is_vex && (((<-insn).prefixes & 04hexu8) != 0u8 || (<-row).prefix == 0F2hexu8)) { discard(raw pushb(out, 0F2hexu8)); }
     else if (!is_vex && (((<-insn).prefixes & 02hexu8) != 0u8 || (<-row).prefix == 0F3hexu8)) { discard(raw pushb(out, 0F3hexu8)); }
-    if (rm_at >= 0i64 && (<-insn).ops[rm_at].kind == OperandKind.MemOp && (<-insn).ops[rm_at].ea.seg >= 0i64) {
-        discard(raw pushb(out, raw seg_byte((<-insn).ops[rm_at].ea.seg)));
+    if (mem_at >= 0i64 && (<-insn).ops[mem_at].ea.seg >= 0i64) {
+        discard(raw pushb(out, raw seg_byte((<-insn).ops[mem_at].ea.seg)));
     }
-    if (!is_vex && ((<-row).opsize == OpSize.O16 || (<-row).prefix == 066hexu8)) {
-        if (bits == 64i64) { discard(raw pushb(out, 066hexu8)); }
+    if (!is_vex && raw needs_66(bits, (<-row).opsize, (<-row).prefix)) {
+        discard(raw pushb(out, 066hexu8));
     }
-    if (rm_at >= 0i64 && (<-insn).ops[rm_at].kind == OperandKind.MemOp &&
-        (<-insn).ops[rm_at].ea.addr_size == 4i64 && bits == 64i64) {
+    if (mem_at >= 0i64 && raw needs_67(bits, (<-insn).ops[mem_at].ea.addr_size)) {
         discard(raw pushb(out, 067hexu8));
     }
     // REX.
@@ -300,9 +342,11 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
     }
     bool:has_rex = w || rbit || xbit || bbit || needs;
     if (!is_vex) {
+        if (has_rex && bits != 64i64) { pass 1i64; }
         if (has_hi && has_rex) { pass 2i64; }
         if (has_rex) { discard(raw pushb(out, raw pack_rex(w, rbit, xbit, bbit))); }
     } else {
+        if (bits != 64i64 && (rbit || xbit || bbit)) { pass 1i64; }
         // The VEX bytes: two when nothing needs the third.
         uint8:pp = is ((<-row).prefix == 066hexu8) : 1u8 :
                    (is ((<-row).prefix == 0F3hexu8) : 2u8 : (is ((<-row).prefix == 0F2hexu8) : 3u8 : 0u8));
@@ -335,6 +379,25 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
     uint8:opcode = (<-row).opcode;
     if (low3_at >= 0i64) { opcode = opcode | (((raw reg_index((<-insn).ops[low3_at].reg)) & 7i64) =>! uint8); }
     discard(raw pushb(out, opcode));
+    // Direct memory offset (A0..A3 in 16/32-bit modes): no ModR/M byte.
+    if (moffs_at >= 0i64) {
+        Operand:mo = (<-insn).ops[moffs_at];
+        Value:disp_val = ABS_ZERO;
+        if (mo.ea.disp.i != 0i64) { disp_val = raw eval_expr(s, mo.ea.disp, sec, at); }
+        int64:dwidth = mo.ea.addr_size;
+        if (dwidth != 2i64 && dwidth != 4i64) { pass 1i64; }
+        if (!sizing && disp_val.class == ValueClass.Abs) {
+            if (dwidth == 2i64 && !(raw fits_disp16(disp_val.bits))) { pass 4i64; }
+            if (dwidth == 4i64 && !(raw fits_u32(disp_val.bits)) && !(raw fits_i32s(disp_val.bits))) { pass 4i64; }
+        }
+        ImmKind:dk = is (dwidth == 2i64) : ImmKind.Iw : ImmKind.Id;
+        out.fields[nfields] = EncField{
+            at: out.count, width: dwidth, kind: FieldKind.DispField,
+            value: disp_val, expr: mo.ea.disp, bytes_after: 0i64,
+            wrt: mo.ea.wrt, imm_kind: dk, pc_rel: false };
+        nfields += 1i64;
+        if (!(raw push_le(out, disp_val.bits, dwidth))) { pass 1i64; }
+    }
     // A row whose ModR/M is fixed outright (the fences): mod 3, the
     // /digit, and r/m 0.
     if ((<-row).modrm != ModRmKind.None && rm_at < 0i64 && reg_at < 0i64 && (<-row).modrm != ModRmKind.SlashR) {
@@ -357,11 +420,35 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
             bool:sib = false;
             uint8:sib_byte = 0u8;
             int64:trailing = (raw imm_width((<-row).imm[0i64])) + (raw imm_width((<-row).imm[1i64]));
-            if (rm.ea.rel) {
+            if (rm.ea.addr_size == 2i64) {
+                int64:rm16 = raw rm16_of(rm.ea.base, rm.ea.index);
+                if (rm16 < 0i64) { pass 1i64; }
+                rm_bits = rm16 =>! uint8;
+                if (rm.ea.base.v == NO_REG.v && rm.ea.index.v == NO_REG.v) {
+                    mod_bits = 0u8; dwidth = 2i64;
+                } else if (widths.disp >= 0i64) {
+                    dwidth = is (widths.disp == 4i64) : 2i64 : widths.disp;
+                    mod_bits = is (dwidth == 0i64) : 0u8 : (is (dwidth == 1i64) : 1u8 : 2u8);
+                } else if (rm.ea.width == DispWidth.Byte) {
+                    mod_bits = 1u8; dwidth = 1i64;
+                } else if (rm.ea.width != DispWidth.Free || disp_val.class != ValueClass.Abs) {
+                    mod_bits = 2u8; dwidth = 2i64;
+                } else if (disp_val.bits == 0u64 && rm16 != 6i64) {
+                    mod_bits = 0u8; dwidth = 0i64;
+                } else if (raw fits_i8(disp_val.bits)) {
+                    mod_bits = 1u8; dwidth = 1i64;
+                } else {
+                    mod_bits = 2u8; dwidth = 2i64;
+                }
+            } else if (rm.ea.rel) {
                 mod_bits = 0u8; rm_bits = 5u8; dwidth = 4i64;
             } else if (rm.ea.base.v == NO_REG.v && rm.ea.index.v == NO_REG.v) {
-                sib = true; sib_byte = raw pack_sib(0u8, 4u8, 5u8);
-                mod_bits = 0u8; rm_bits = 4u8; dwidth = 4i64;
+                if (bits == 64i64) {
+                    sib = true; sib_byte = raw pack_sib(0u8, 4u8, 5u8);
+                    mod_bits = 0u8; rm_bits = 4u8; dwidth = 4i64;
+                } else {
+                    mod_bits = 0u8; rm_bits = 5u8; dwidth = 4i64;
+                }
             } else if (rm.ea.base.v == NO_REG.v) {
                 sib = true;
                 sib_byte = raw pack_sib((is (rm.ea.scale == 8i64) : 3u8 : (is (rm.ea.scale == 4i64) : 2u8 : (is (rm.ea.scale == 2i64) : 1u8 : 0u8))),
@@ -390,14 +477,16 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
             discard(raw pushb(out, raw pack_modrm(mod_bits, reg_field, rm_bits)));
             if (sib) { discard(raw pushb(out, sib_byte)); }
             if (dwidth > 0i64) {
-                if (!sizing && dwidth == 1i64 && disp_val.class != ValueClass.Abs) { pass 7i64; }
+                if (!sizing && s.opt.format == OutFormat.Elf64 && dwidth == 1i64 && disp_val.class != ValueClass.Abs) { pass 7i64; }
                 if (!sizing && disp_val.class == ValueClass.Abs) {
                     if (dwidth == 1i64 && !(raw fits_i8(disp_val.bits))) { pass 4i64; }
+                    if (dwidth == 2i64 && !(raw fits_disp16(disp_val.bits))) { pass 4i64; }
                     if (dwidth == 4i64 && !(raw fits_i32s(disp_val.bits)) &&
                         !(rm.ea.addr_size == 4i64 && raw fits_u32(disp_val.bits))) { pass 4i64; }
                 }
                 // A 64-bit effective address sign-extends its displacement.
-                ImmKind:dk = is (rm.ea.addr_size == 4i64) : ImmKind.Id : ImmKind.IdSigned;
+                ImmKind:dk = is (dwidth == 2i64) : ImmKind.Iw :
+                             (is (rm.ea.addr_size == 4i64) : ImmKind.Id : ImmKind.IdSigned);
                 if (dwidth == 1i64) { dk = ImmKind.IbSigned; }
                 out.fields[nfields] = EncField{
                     at: out.count, width: dwidth, kind: FieldKind.DispField,
@@ -443,7 +532,8 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
         if (f.value.class == ValueClass.Sec && f.value.sec.i == sec.i) {
             patched = f.value.bits -% (at +% total);
             did = true;
-        } else if (f.kind == FieldKind.RelField && f.value.class == ValueClass.Abs) {
+        } else if (f.kind == FieldKind.RelField && f.value.class == ValueClass.Abs &&
+                   s.opt.format == OutFormat.Elf64) {
             patched = f.value.bits -% (at +% total);
             did = true;
         }
@@ -469,6 +559,11 @@ func:row_nops = int64(InsnDesc->:row) never fails {
 pub func:encode_insn = bool(Session->:s, List<InsnDesc>->:rows, InsnId:id, SecId:sec, uint64:at, int64:bits,
                            Widths:widths, EncodeMode:mode, Encoded->:out) never fails {
     Insn:insn = s.insns[id.i];
+    if (bits != 64i64 && raw insn_forbidden_legacy(@insn, bits)) {
+        drop err(s, insn.loc, ENC_NO_FORM, "");
+        out.count = 0i64;
+        pass false;
+    }
     int64:mode_bit = is (bits == 16i64) : 01hexi64 : (is (bits == 32i64) : 02hexi64 : 04hexi64);
     bool:found = false;
     int64:best_len = 100i64;

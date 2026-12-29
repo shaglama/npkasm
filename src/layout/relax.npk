@@ -18,8 +18,10 @@ use "../source/diag.npk".*;
 use "../pp/expr_eval.npk".*;
 use "../parse/directives.npk".*;
 use "../encode/nop_pad.npk".*;
+use "../encode/legacy_16_32.npk".*;
 use "../encode/x86_64.npk".*;
 use "../emit/reloc_x64.npk".*;
+use "../emit/flat_bin_list.npk".*;
 
 // A critical expression's number: its value must be a plain number known
 // here (doc 01 section 3.3). On error use zero until the reporting pass.
@@ -144,7 +146,11 @@ func:prepare_insn = int64(Session->:s, List<InsnDesc>->:rows, int64:i) never fai
             Value:v = raw eval_expr(s, o.ea.disp, st.sec, 0u64);
             if (v.class == ValueClass.Abs) {
                 disp = o.ea.disp;
-                w.disp = is (((raw reg_index(o.ea.base)) & 7i64) == 5i64) : 1i64 : 0i64;
+                if (o.ea.addr_size == 2i64) {
+                    w.disp = is ((raw rm16_of(o.ea.base, o.ea.index)) == 6i64) : 1i64 : 0i64;
+                } else {
+                    w.disp = is (((raw reg_index(o.ea.base)) & 7i64) == 5i64) : 1i64 : 0i64;
+                }
             }
         }
     }
@@ -356,6 +362,14 @@ pub func:layout = NIL(Session->:s, List<InsnDesc>->:rows) never fails {
     drop check_undefined(s);
     for (int64:i in 1i64...s.stmts.count) {
         if (s.stopped) { pass NIL; }
+        if (s.stmts[i].kind == StmtKind.OrgStmt && s.opt.format == OutFormat.Bin) {
+            Value:ov = raw eval_expr(s, s.stmts[i].times, s.stmts[i].sec, 0u64);
+            if (ov.class != ValueClass.Abs) {
+                drop err(s, s.stmts[i].loc, EXP_FORWARD, "");
+            } else {
+                s.org_value = ov.bits;
+            }
+        }
         if (s.stmts[i].kind == StmtKind.IncbinStmt) { drop load_incbin(s, s.stmts[i]); }
     }
     if (s.stopped) { pass NIL; }
@@ -420,7 +434,7 @@ func:write_zeros = NIL(Session->:s, Stmt:st, int64:n) never fails {
 
 // Whether a value fits a width the way db and its kin accept it:
 // -2^(8w-1) to 2^(8w)-1, cut to the width with a warning outside it.
-func:data_value = NIL(Session->:s, Stmt:st, uint64:at, int64:width, Value:v, Loc:loc) never fails {
+func:data_value = NIL(Session->:s, int64:stmt_id, Stmt:st, uint64:at, int64:width, Value:v, Loc:loc, bool:rec_list) never fails {
     if (v.class == ValueClass.Abs && width < 8i64) {
         uint64:top = (1u64 << ((width * 8i64) =>! uint64)) - 1u64;
         uint64:bottom = ~0u64 - (top / 2u64);
@@ -428,7 +442,26 @@ func:data_value = NIL(Session->:s, Stmt:st, uint64:at, int64:width, Value:v, Loc
             drop err(s, loc, EXP_RANGE, "");
         }
     }
-    drop data_fixup(s, st.sec, at, width, v, loc);
+    if (s.opt.format == OutFormat.Bin) {
+        if (v.class != ValueClass.Abs) {
+            drop list_push(@s.bin_patches, BinPatch{
+                sec: st.sec, off: at, width: width, bytes_after: 0i64,
+                value: v, pc_rel: false, is_signed: v.class == ValueClass.Diff,
+                is_rel_insn: false, loc: loc });
+        }
+    } else {
+        drop data_fixup(s, st.sec, at, width, v, loc);
+    }
+    if (rec_list) {
+        if (v.class != ValueClass.Abs) {
+            drop list_add_field(s, stmt_id, at, width, v.bits, v.class == ValueClass.Diff);
+        } else {
+            for (int64:i in 0i64...width) {
+                uint8:b = is (i >= 8i64) : 0u8 : ((v.bits >> ((i * 8i64) =>! uint64)) =>! uint8);
+                drop list_add_byte(s, stmt_id, at + (i =>! uint64), b);
+            }
+        }
+    }
     bool:zero_it = v.class != ValueClass.Abs;
     for (int64:i in 0i64...width) {
         drop write_byte(s, st, is (zero_it || i >= 8i64) : 0u8 : ((v.bits >> ((i * 8i64) =>! uint64)) =>! uint8));
@@ -437,24 +470,41 @@ func:data_value = NIL(Session->:s, Stmt:st, uint64:at, int64:width, Value:v, Loc
 };
 
 // Writes one statement at its laid-out offset; `cur` has to agree.
-func:write_stmt = NIL(Session->:s, List<InsnDesc>->:rows, Stmt:st) never fails {
+func:write_stmt = NIL(Session->:s, List<InsnDesc>->:rows, int64:stmt_id, Stmt:st) never fails {
     uint64:cur = st.offset;
+    bool:do_list = s.opt.listing.len > 0i64;
     pick (st.kind) {
         (StmtKind.AlignStmt) {
             int64:a = raw critical(s, st.times, st.sec, cur, st.loc);
             if (a > 0i64 && (a & (a - 1i64)) != 0i64) {
                 drop err(s, st.loc, SYN_TOKEN, "align wants a power of two");
             }
-            if (s.sections[st.sec.i].sec_type == 8i64) { pass NIL; }
             int64:pad = ((raw align_up(cur, a)) - cur) =>! int64;
-            if (st.elem_size == 1i64) { drop write_zeros(s, st, pad); }
-            else if (s.smartalign && (s.sections[st.sec.i].flags & 04hexu64) != 0u64) {
+            if (s.sections[st.sec.i].sec_type == 8i64) {
+                if (do_list && pad > 0i64) { drop list_add_res(s, stmt_id, cur, pad); }
+                pass NIL;
+            }
+            if (st.elem_size == 1i64) {
+                drop write_zeros(s, st, pad);
+                if (do_list && pad > 0i64) {
+                    drop list_add_byte(s, stmt_id, cur, 0u8);
+                    if (pad > 1i64) { drop list_add_rep(s, stmt_id, cur, pad); }
+                }
+            } else if (s.smartalign && (s.sections[st.sec.i].flags & 04hexu64) != 0u64) {
                 // `align` in code under %use smartalign (WP-24).
                 List<uint8>:nops = raw list_init::<uint8>(16i64);
                 drop write_nops(@nops, pad);
-                for (int64:i in 0i64...nops.count) { drop write_byte(s, st, nops[i]); }
+                for (int64:i in 0i64...nops.count) {
+                    drop write_byte(s, st, nops[i]);
+                    if (do_list) { drop list_add_byte(s, stmt_id, cur + (i =>! uint64), nops[i]); }
+                }
+            } else {
+                for (int64:i in 0i64...pad) { drop write_byte(s, st, 090hexu8); }
+                if (do_list && pad > 0i64) {
+                    drop list_add_byte(s, stmt_id, cur, 090hexu8);
+                    if (pad > 1i64) { drop list_add_rep(s, stmt_id, cur, pad); }
+                }
             }
-            else { for (int64:i in 0i64...pad) { drop write_byte(s, st, 090hexu8); } }
         },
         (StmtKind.DataStmt) {
             if (s.sections[st.sec.i].sec_type == 8i64) {
@@ -463,20 +513,30 @@ func:write_stmt = NIL(Session->:s, List<InsnDesc>->:rows, Stmt:st) never fails {
             }
             int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
             for (int64:rep in 0i64...times) {
-                discard(rep);
+                bool:rec = do_list && rep == 0i64;
                 uint64:rep_at = s.sections[st.sec.i].bytes.count =>! uint64;
                 for (int64:i in 0i64...st.data_count) {
                     DataItem:it = s.data_items[st.data_first + i];
                     if (it.kind == DataKind.StrItem) {
                         int64:elem = st.elem_size;
                         int64:whole = (it.str_len + elem - 1i64) / elem * elem;
+                        uint64:at_s = s.sections[st.sec.i].bytes.count =>! uint64;
                         for (int64:k in 0i64...whole) {
-                            drop write_byte(s, st, is (k < it.str_len) : s.text[it.str_off + k] : 0u8);
+                            uint8:b = is (k < it.str_len) : s.text[it.str_off + k] : 0u8;
+                            drop write_byte(s, st, b);
+                            if (rec) { drop list_add_byte(s, stmt_id, at_s + (k =>! uint64), b); }
                         }
                     } else if (it.kind == DataKind.FloatItem) {
+                        int64:before = s.sections[st.sec.i].bytes.count;
                         if (!(raw float_to_bytes(s, it.str_off, it.str_len, st.elem_size, it.loc,
                                                  @s.sections[st.sec.i].bytes))) {
                             drop write_zeros(s, st, st.elem_size);
+                        }
+                        if (rec) {
+                            int64:after = s.sections[st.sec.i].bytes.count;
+                            for (int64:k in before...after) {
+                                drop list_add_byte(s, stmt_id, k =>! uint64, s.sections[st.sec.i].bytes[k]);
+                            }
                         }
                         if (s.sections[st.sec.i].bytes.count > s.opt.limit_output_bytes) {
                             drop fatal(s, it.loc, LIM_OUTPUT, "");
@@ -484,30 +544,45 @@ func:write_stmt = NIL(Session->:s, List<InsnDesc>->:rows, Stmt:st) never fails {
                     } else {
                         uint64:here = (s.sections[st.sec.i].bytes.count) =>! uint64;
                         Value:v = raw eval_expr(s, it.expr, st.sec, rep_at);
-                        drop data_value(s, st, here, st.elem_size, v, it.loc);
+                        drop data_value(s, stmt_id, st, here, st.elem_size, v, it.loc, rec);
                     }
                 }
+                if (rec && times > 1i64) { drop list_add_rep(s, stmt_id, cur, times); }
             }
         },
         (StmtKind.ResStmt) {
             int64:count = raw critical(s, s.data_items[st.data_first].expr, st.sec, cur, st.loc);
             int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
+            int64:total = count * st.elem_size * times;
+            if (do_list && total > 0i64) { drop list_add_res(s, stmt_id, cur, total); }
             if (s.sections[st.sec.i].sec_type != 8i64) {
                 drop err(s, st.loc, SYN_RESB_PROGBITS, raw name_of(s, s.sections[st.sec.i].name));
-                if (times > 0i64) { drop write_zeros(s, st, count * st.elem_size * times); }
+                if (times > 0i64) { drop write_zeros(s, st, total); }
             }
         },
         (StmtKind.IncbinStmt) {
+            if (s.sections[st.sec.i].sec_type == 8i64) {
+                drop err(s, st.loc, SYN_TOKEN, "data in a NOBITS section");
+                pass NIL;
+            }
             int64:start = 0i64;
             int64:len = raw incbin_range(s, st, cur, @start);
             int64:off = s.data_items[st.data_first].str_off;
             int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
+            if (do_list && times > 0i64 && len > 0i64) {
+                drop list_add_bin(s, stmt_id, cur, len);
+                if (times > 1i64) { drop list_add_rep(s, stmt_id, cur, times); }
+            }
             for (int64:rep in 0i64...times) {
                 discard(rep);
                 for (int64:k in 0i64...len) { drop write_byte(s, st, s.text[off + start + k]); }
             }
         },
         (StmtKind.InsnStmt) {
+            if (s.sections[st.sec.i].sec_type == 8i64) {
+                drop err(s, st.loc, SYN_TOKEN, "code in a NOBITS section");
+                pass NIL;
+            }
             int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
             int64:repeat = is (st.latch < 0i64) : 0i64 - 1i64 : s.latches[st.latch].repeat;
             uint64:here = cur;
@@ -517,25 +592,58 @@ func:write_stmt = NIL(Session->:s, List<InsnDesc>->:rows, Stmt:st) never fails {
                 Encoded:enc = raw empty_encoded();
                 bool:ok = raw encode_insn(s, rows, st.insn, st.sec, here, st.bits, w, EncodeMode.Write, @enc);
                 if (!ok) { break; }
+                if (do_list && rep == 0i64) {
+                    int64:k = 0i64;
+                    while (k < enc.count) decreases enc.count - k {
+                        int64:hit = 0i64 - 1i64;
+                        for (int64:fi in 0i64...2i64) {
+                            EncField:f = enc.fields[fi];
+                            if (f.kind != FieldKind.NoField && f.at == k &&
+                                (f.value.class != ValueClass.Abs ||
+                                 (s.opt.format == OutFormat.Bin && f.kind == FieldKind.RelField))) {
+                                hit = fi;
+                                break;
+                            }
+                        }
+                        if (hit >= 0i64) {
+                            EncField:f = enc.fields[hit];
+                            drop list_add_field(s, stmt_id, here + (k =>! uint64), f.width, f.value.bits,
+                                                f.pc_rel || f.value.class == ValueClass.Diff);
+                            k += f.width;
+                        } else {
+                            drop list_add_byte(s, stmt_id, here + (k =>! uint64), enc.bytes[k]);
+                            k += 1i64;
+                        }
+                    }
+                    if (times > 1i64) { drop list_add_rep(s, stmt_id, cur, times); }
+                }
                 for (int64:fi in 0i64...2i64) {
                     EncField:f = enc.fields[fi];
                     if (f.kind == FieldKind.NoField) { continue; }
-                    // Bytes under a relocation are zeros, as the reference
-                    // writes them; the addend lives in the rela entry.
-                    for (int64:k in 0i64...f.width) {
-                        if (f.value.class != ValueClass.Abs) { enc.bytes[f.at + k] = 0u8; }
+                    if (s.opt.format == OutFormat.Bin) {
+                        if (f.value.class != ValueClass.Abs || f.kind == FieldKind.RelField) {
+                            for (int64:k in 0i64...f.width) { enc.bytes[f.at + k] = 0u8; }
+                            drop list_push(@s.bin_patches, BinPatch{
+                                sec: st.sec, off: here + (f.at =>! uint64), width: f.width,
+                                bytes_after: f.bytes_after, value: f.value, pc_rel: f.pc_rel,
+                                is_signed: f.pc_rel || f.value.class == ValueClass.Diff ||
+                                           f.imm_kind == ImmKind.IbSigned || f.imm_kind == ImmKind.IdSigned,
+                                is_rel_insn: f.kind == FieldKind.RelField, loc: st.loc });
+                        }
+                    } else {
+                        // Bytes under a relocation are zeros, as the reference
+                        // writes them; the addend lives in the rela entry.
+                        for (int64:k in 0i64...f.width) {
+                            if (f.value.class != ValueClass.Abs) { enc.bytes[f.at + k] = 0u8; }
+                        }
+                        drop field_fixup(s, st.sec, here + (f.at =>! uint64), f, st.loc);
                     }
-                    drop field_fixup(s, st.sec, here + (f.at =>! uint64), f, st.loc);
                 }
                 for (int64:k in 0i64...enc.count) { drop write_byte(s, st, enc.bytes[k]); }
                 here = here + (enc.count =>! uint64);
             }
         },
-        (StmtKind.OrgStmt) {
-            if (s.opt.format == OutFormat.Elf64) {
-                drop err(s, st.loc, SYN_TOKEN, "org goes with -f bin");
-            }
-        },
+        (StmtKind.OrgStmt) { },
         (*) { }
     }
     pass NIL;
@@ -552,6 +660,8 @@ pub func:materialize = NIL(Session->:s, List<InsnDesc>->:rows) never fails {
         if (total > 2147483647u64) { drop fatal(s, NO_LOC, LAY_TOO_BIG, ""); pass NIL; }
     }
     drop list_clear(@s.fixups);
+    drop list_clear(@s.bin_patches);
+    drop list_clear(@s.list_chunks);
     for (int64:i in 1i64...s.stmts.count) {
         if (s.stopped) { break; }
         Stmt:st = s.stmts[i];
@@ -560,7 +670,7 @@ pub func:materialize = NIL(Session->:s, List<InsnDesc>->:rows) never fails {
             drop fatal(s, st.loc, GEN_DEFECT, "emitted bytes disagree with layout");
             pass NIL;
         }
-        drop write_stmt(s, rows, st);
+        drop write_stmt(s, rows, i, st);
     }
     for (int64:i in 1i64...s.sections.count) {
         if (s.errors == 0i64 && s.sections[i].sec_type != 8i64 &&

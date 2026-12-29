@@ -18,6 +18,7 @@ use "../source/diag.npk".*;
 use "../lex/reg_keywords.npk".*;
 use "../pp/expr_eval.npk".*;
 use "./struc_dsl.npk".*;
+use "../encode/legacy_16_32.npk".*;
 use "../encode/table_gpr.npk".*;
 
 // --- the cursor over one line ------------------------------------------------
@@ -63,6 +64,11 @@ pub func:ensure_section = SecId(Session->:s, StrId:name) never fails {
     else if (raw name_reads_ci(s, name, ".fini_array")) { sec_type = 15i64; flags = 03hexu64; align = 8i64; entsize = 8i64; }
     else if (raw name_reads_ci(s, name, ".preinit_array")) { sec_type = 16i64; flags = 03hexu64; align = 8i64; entsize = 8i64; }
     else if (raw text_reads_ci(s, s.names[name.i].at, 6i64, ".note.")) { sec_type = 7i64; align = 4i64; }
+    if (s.opt.format == OutFormat.Bin) {
+        // Doc 03 section 5: in -f bin, sections default to 4-byte alignment
+        // unless the source specifies otherwise.
+        align = 4i64;
+    }
     List<uint8>:bytes = raw list_init::<uint8>(64i64);
     int64:id = s.sections.count;
     drop list_push(@s.sections, Section{
@@ -72,10 +78,11 @@ pub func:ensure_section = SecId(Session->:s, StrId:name) never fails {
     pass SecId{ i: id };
 };
 
-// What assembling starts in: .text, 64-bit, default abs unless asked.
+// What assembling starts in: .text, 64-bit for ELF64 or 16-bit for -f bin,
+// default abs unless asked.
 pub func:start_assembly = NIL(Session->:s) never fails {
     s.cur_sec = raw ensure_section(s, raw intern(s, ".text"));
-    s.bits = 64i64;
+    s.bits = is (s.opt.format == OutFormat.Bin) : 16i64 : 64i64;
     s.default_rel = s.opt.rel_default;
     pass NIL;
 };
@@ -277,6 +284,10 @@ func:parse_ea = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, 
         Tok:t = raw peek(toks, scan, stop);
         if (raw tok_is(s, t, "wrt")) {
             terms_end = scan;
+            if (s.opt.format == OutFormat.Bin) {
+                drop err(s, t.loc, OUT_NOT_IN_BIN, "wrt");
+                break;
+            }
             Tok:what = raw peek(toks, scan + 1i64, stop);
             if (scan + 2i64 != close) { drop err(s, t.loc, REL_REFUSED, "expected one wrt qualifier before ]"); }
             else if (raw tok_is(s, what, "..got")) { op.ea.wrt = WrtKind.Got; }
@@ -406,18 +417,19 @@ func:parse_ea = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, 
             op.ea.scale = scales[1i64];
         }
     }
-    // rsp can't be an index: with scale 1 it's swapped with the base.
-    if (op.ea.index.v == (raw make_reg(REG_GPR64, 4i64)).v) {
+    // rsp/esp can't be an index: with scale 1 swap with the base.
+    if (op.ea.index.v == (raw make_reg(REG_GPR64, 4i64)).v ||
+        op.ea.index.v == (raw make_reg(REG_GPR32, 4i64)).v) {
         if (op.ea.scale == 1i64 && op.ea.base.v != NO_REG.v && op.ea.base.v != op.ea.index.v) {
             Reg:was_base = op.ea.base;
             op.ea.base = op.ea.index;
             op.ea.index = was_base;
         } else {
-            drop err(s, open.loc, EA_SHAPE, "rsp can't be an index");
+            drop err(s, open.loc, EA_SHAPE, "rsp/esp can't be an index");
         }
     }
-    // Both registers of one size.
-    int64:asize = 8i64;
+    // Both registers of one size; bare displacements take the mode's width.
+    int64:asize = s.bits / 8i64;
     if (op.ea.base.v != NO_REG.v) { asize = raw addr_size_of(op.ea.base); }
     if (op.ea.index.v != NO_REG.v) {
         if (op.ea.base.v != NO_REG.v && (raw addr_size_of(op.ea.index)) != asize) {
@@ -426,13 +438,25 @@ func:parse_ea = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, 
         asize = raw addr_size_of(op.ea.index);
     }
     if (asize != 0i64) { op.ea.addr_size = asize; }
-    // RIP-relative, said or by the default.
+    if (asize == 2i64) {
+        if (s.bits == 64i64) {
+            drop err(s, open.loc, EA_MIXED, "16-bit addressing isn't allowed in 64-bit mode");
+        } else if (op.ea.scale != 1i64) {
+            drop err(s, open.loc, EA_SHAPE, "16-bit addresses take no scale");
+        } else if ((raw rm16_of(op.ea.base, op.ea.index)) < 0i64) {
+            drop err(s, open.loc, EA_SHAPE, "16-bit addresses allow only bx/bp with si/di");
+        }
+    } else if (asize == 8i64 && s.bits != 64i64) {
+        drop err(s, open.loc, EA_MIXED, "64-bit addressing needs bits 64");
+    }
+    // RIP-relative, said or by the default (64-bit mode only).
     if (rel_word == 1i64) {
-        // With a register present the word has nothing to do (the
-        // reference quietly encodes the absolute form); only a bare
-        // value goes by the instruction pointer.
-        if (nregs == 0i64) { op.ea.rel = true; }
-    } else if (rel_word == 0i64 && s.default_rel && nregs == 0i64 && op.ea.seg != 4i64 && op.ea.seg != 5i64) {
+        if (s.bits != 64i64) {
+            drop err(s, open.loc, EA_SHAPE, "RIP-relative addressing needs bits 64");
+        } else if (nregs == 0i64) {
+            op.ea.rel = true;
+        }
+    } else if (rel_word == 0i64 && s.bits == 64i64 && s.default_rel && nregs == 0i64 && op.ea.seg != 4i64 && op.ea.seg != 5i64) {
         op.ea.rel = true;
     }
     if (op.ea.wrt == WrtKind.TpOff) {
@@ -493,7 +517,9 @@ func:parse_operand = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:s
     if (raw tok_is(s, after, "wrt")) {
         <-pos += 1i64;
         Tok:what = raw peek(toks, <-pos, stop);
-        if ((m.i == MNEM_CALL.i || m.i == MNEM_JMP.i) && raw tok_is(s, what, "..plt")) {
+        if (s.opt.format == OutFormat.Bin) {
+            drop err(s, after.loc, OUT_NOT_IN_BIN, "wrt");
+        } else if ((m.i == MNEM_CALL.i || m.i == MNEM_JMP.i) && raw tok_is(s, what, "..plt")) {
             op.ea.wrt = WrtKind.Plt;
         }
         else { drop err(s, what.loc, REL_REFUSED, raw tok_text(s, what)); }
@@ -540,6 +566,13 @@ pub func:new_stmt = StmtId(Session->:s, StmtKind:kind, SymId:label, Loc:loc) nev
         kind: kind, sec: s.cur_sec, label: label, insn: NO_INSN,
         data_first: 0i64, data_count: 0i64, times: NO_EXPR, elem_size: 0i64,
         loc: loc, bits: s.bits, offset: 0u64, latch: 0i64 - 1i64 });
+    if (s.listing_on && s.list_lines.count > 0i64) {
+        int64:li = s.list_lines.count - 1i64;
+        if (s.list_lines[li].first_stmt == s.list_lines[li].last_stmt) {
+            s.list_lines[li].first_stmt = id;
+        }
+        s.list_lines[li].last_stmt = id + 1i64;
+    }
     pass StmtId{ i: id };
 };
 
@@ -641,7 +674,8 @@ pub func:parse_data_items = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int6
         Tok:sep = raw peek(toks, <-pos, stop);
         if (raw tok_is(s, sep, "wrt")) {
             Tok:what = raw peek(toks, (<-pos) + 1i64, stop);
-            drop err(s, sep.loc, REL_REFUSED, raw tok_text(s, what));
+            if (s.opt.format == OutFormat.Bin) { drop err(s, sep.loc, OUT_NOT_IN_BIN, "wrt"); }
+            else { drop err(s, sep.loc, REL_REFUSED, raw tok_text(s, what)); }
             <-pos = stop;
             break;
         }
@@ -862,18 +896,22 @@ pub func:parse_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:coun
             pass NIL;
         }
         if (raw tok_is(s, head, "global")) {
+            if (s.opt.format == OutFormat.Bin) { drop err(s, loc, OUT_NOT_IN_BIN, "global"); pass NIL; }
             pos += 1i64; discard(raw parse_name_list(s, toks, @pos, stop, 1i64));
             drop expect_end(s, toks, pos, stop); pass NIL;
         }
         if (raw tok_is(s, head, "weak")) {
+            if (s.opt.format == OutFormat.Bin) { drop err(s, loc, OUT_NOT_IN_BIN, "weak"); pass NIL; }
             pos += 1i64; discard(raw parse_name_list(s, toks, @pos, stop, 2i64));
             drop expect_end(s, toks, pos, stop); pass NIL;
         }
         if (raw tok_is(s, head, "extern")) {
+            if (s.opt.format == OutFormat.Bin) { drop err(s, loc, OUT_NOT_IN_BIN, "extern"); pass NIL; }
             pos += 1i64; discard(raw parse_name_list(s, toks, @pos, stop, 3i64));
             drop expect_end(s, toks, pos, stop); pass NIL;
         }
         if (raw tok_is(s, head, "common")) {
+            if (s.opt.format == OutFormat.Bin) { drop err(s, loc, OUT_NOT_IN_BIN, "common"); pass NIL; }
             pos += 1i64;
             SymId:sym = raw parse_name_list(s, toks, @pos, stop, 4i64);
             ExprId:size = raw parse_expr(s, toks, @pos, stop, 0i64);
@@ -914,9 +952,31 @@ pub func:parse_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:coun
         }
         if (raw tok_is(s, head, "org")) {
             pos += 1i64;
-            StmtId:st = raw new_stmt(s, StmtKind.OrgStmt, pending, loc);
             ExprId:org_expr = raw parse_critical(s, toks, @pos, stop);
-            s.stmts[st.i].times = org_expr;
+            if (times.i != 0i64) {
+                drop err(s, loc, SYN_TOKEN, "org can't follow times");
+            } else if (s.opt.format == OutFormat.Elf64) {
+                drop err(s, loc, SYN_TOKEN, "org goes with -f bin");
+            } else if (s.has_org) {
+                drop err(s, loc, SYN_TOKEN, "org may appear only once");
+            } else {
+                bool:had_code = pending.i != 0i64;
+                for (int64:si in 1i64...s.stmts.count) {
+                    Stmt:prev = s.stmts[si];
+                    if (prev.kind != StmtKind.Empty && prev.kind != StmtKind.OrgStmt) { had_code = true; break; }
+                    if (prev.kind == StmtKind.Empty && prev.label.i != 0i64 && s.syms[prev.label.i].kind == SymKind.LabelSym) {
+                        had_code = true;
+                        break;
+                    }
+                }
+                if (had_code) {
+                    drop err(s, loc, SYN_TOKEN, "org must come before any code");
+                } else {
+                    s.has_org = true;
+                    StmtId:st = raw new_stmt(s, StmtKind.OrgStmt, pending, loc);
+                    s.stmts[st.i].times = org_expr;
+                }
+            }
             drop expect_end(s, toks, pos, stop); pass NIL;
         }
         if (raw tok_is(s, head, "align") || raw tok_is(s, head, "alignb")) {
@@ -926,6 +986,18 @@ pub func:parse_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:coun
             s.stmts[st.i].elem_size = is (is_b) : 1i64 : 0i64;
             ExprId:align_expr = raw parse_critical(s, toks, @pos, stop);
             s.stmts[st.i].times = align_expr;
+            if ((raw peek(toks, pos, stop)).kind == TokKind.Comma) {
+                pos += 1i64;
+                Tok:fill = raw peek(toks, pos, stop);
+                Tok:fill_v = raw peek2(toks, pos, stop);
+                if ((raw tok_is(s, fill, "db") && fill_v.kind == TokKind.Number && fill_v.num == 0u64) ||
+                    (raw tok_is(s, fill, "resb") && fill_v.kind == TokKind.Number && fill_v.num == 1u64)) {
+                    s.stmts[st.i].elem_size = 1i64;
+                    pos += 2i64;
+                } else if (raw tok_is(s, fill, "nop")) {
+                    pos += 1i64;
+                }
+            }
             drop expect_end(s, toks, pos, stop); pass NIL;
         }
         if (raw tok_is(s, head, "incbin")) {

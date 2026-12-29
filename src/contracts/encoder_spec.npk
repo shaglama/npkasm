@@ -762,6 +762,10 @@ pub fixed MnemId:MNEM_MULX = MnemId{ i: 625i64 };
 pub fixed MnemId:MNEM_BLSI = MnemId{ i: 626i64 };
 pub fixed MnemId:MNEM_BLSMSK = MnemId{ i: 627i64 };
 pub fixed MnemId:MNEM_BLSR = MnemId{ i: 628i64 };
+pub fixed MnemId:MNEM_JCXZ = MnemId{ i: 629i64 };
+pub fixed MnemId:MNEM_JECXZ = MnemId{ i: 630i64 };
+pub fixed MnemId:MNEM_IN = MnemId{ i: 631i64 };
+pub fixed MnemId:MNEM_OUT = MnemId{ i: 632i64 };
 
 #[derive(Copy)]
 pub enum:CpuFeature = {
@@ -773,8 +777,9 @@ pub enum:OperandPat = {
     None;
     Reg8; Reg16; Reg32; Reg64; RegXmm; RegYmm;
     Rm8; Rm16; Rm32; Rm64; RmXmm; RmYmm;
-    Mem8; Mem16; Mem32; Mem64; MemXmm; MemYmm; Mem;
-    Imm; FixedReg; RegCl;
+    Mem8; Mem16; Mem32; Mem64; MemXmm; MemYmm; Mem; MemMoffs;
+    Imm; FixedReg; RegCl; FixedDx; RegSeg;
+    FixedSegEs; FixedSegCs; FixedSegSs; FixedSegDs; FixedSegFs; FixedSegGs;
 };
 
 #[derive(Copy)]

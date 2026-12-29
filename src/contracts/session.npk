@@ -189,6 +189,43 @@ pub struct:DiagNote = {
     int64:msg_len;
 };
 
+// One unresolved address or cross-section relative field in -f bin,
+// patched once all sections have their flat offsets (WP-28).
+#[derive(Copy)]
+pub struct:BinPatch = {
+    SecId:sec;
+    uint64:off;
+    int64:width;
+    int64:bytes_after;
+    Value:value;
+    bool:pc_rel;
+    bool:is_signed;
+    bool:is_rel_insn;
+    Loc:loc;
+};
+
+// One source or expanded line recorded for -l listings (WP-28).
+#[derive(Copy)]
+pub struct:ListLine = {
+    int64:line_no;
+    int64:depth;
+    int64:text_off;
+    int64:text_len;
+    bool:trim_indent;
+    int64:first_stmt;
+    int64:last_stmt;
+};
+
+// One atomic hex/marker unit emitted by a statement for -l listings.
+#[derive(Copy)]
+pub struct:ListChunk = {
+    int64:stmt;
+    uint64:off;
+    int64:text_off;
+    int64:text_len;
+    int64:byte_len;
+};
+
 pub struct:Session = {
     Options:opt;
     NioW:err;
@@ -269,6 +306,11 @@ pub struct:Session = {
     List<Fixup>:fixups;
     List<CfiOp>:cfi_ops;
     List<uint8>:out_bytes;      // the file being put together
+    List<BinPatch>:bin_patches;
+    bool:listing_on;
+    List<ListLine>:list_lines;
+    List<ListChunk>:list_chunks;
+    List<uint8>:list_bytes;
 };
 
 // A fresh session: every table gets its dummy at slot 0, so a handle of
@@ -322,7 +364,12 @@ pub func:new_session = Session(move Options:opt) never fails {
         diag_notes: raw list_init::<DiagNote>(16i64),
         fixups: raw list_init::<Fixup>(256i64),
         cfi_ops: raw list_init::<CfiOp>(64i64),
-        out_bytes: raw list_init::<uint8>(8192i64) };
+        out_bytes: raw list_init::<uint8>(8192i64),
+        bin_patches: raw list_init::<BinPatch>(64i64),
+        listing_on: false,
+        list_lines: raw list_init::<ListLine>(256i64),
+        list_chunks: raw list_init::<ListChunk>(512i64),
+        list_bytes: raw list_init::<uint8>(4096i64) };
     for (int64:i in 0i64...1024i64) { drop list_push(@s.name_slots, 0i32); }
     drop list_push(@s.files, SourceFile{
         name: NO_STR, path: NO_STR, folder: NO_STR, at: 0i64, len: 0i64,

@@ -6,8 +6,9 @@ least as good as NASM's and a macro guide that explains it properly.
 The plan is in [`roadmap/plan/`](roadmap/plan/README.md) — six documents,
 36 work packages, 25 gates.
 
-**Stage 4 is under way.** WP-26 (layout) and WP-27 (ELF64 relocations)
-are complete.
+**Stage 4 is under way.** WP-25 (16- and 32-bit encoding), WP-26
+(layout), WP-27 (ELF64 relocations), and WP-28 (`-f bin`, `org`, and
+`-l` listings) are complete.
 The assembler takes a NASM-profile subset (labels, `section`,
 `global`, `extern`, `common`, data and
 reserve directives, `equ`, `times`, `align`, `incbin`, `%define`,
@@ -49,10 +50,27 @@ entry, `[rel sym wrt ..gottpoff]` for initial-exec TLS, and
 relocations with NASM and GNU `as`, then links and runs all nine types
 with a weak override and two threads.
 
-Work remaining includes `-f bin`, `-g`, `-l`, and `.eh_frame` bytes.
-Layout follows doc 03 when several encodings would work. For example,
-npkasm keeps `jmp near $` wide even when NASM 3.01 shortens it, and
-can fit a forward label difference in a byte where NASM uses a dword.
+Flat binary output (`-f bin`) places `.text` first, then other PROGBITS
+sections in source order aligned to their alignment (4 by default) with
+zero gaps, and NOBITS sections at the end for addresses without bytes.
+`org` sets the base address before any code, `bits 16` and `bits 32`
+switch operand/address sizes and near-branch widths while refusing
+64-bit-only features, and out-of-range addresses fail with
+`NPKASM-OUT-003`. AT-14 matches NASM 3.01 on 16-, 32- and 64-bit flat
+binaries and boots a 512-byte boot sector in QEMU.
+
+Listings (`-l <file>`) follow NASM's column layout with macro/include
+nesting depth, `<rep>`/`<res>`/`<bin>` markers, and unsplit `[ ]`
+absolute and `( )` relative relocation fields. AT-17 compares listings
+line for line against NASM 3.01.
+
+Work remaining includes `-g` (DWARF 5 line tables), `.eh_frame` bytes,
+and the Stage 4/5 verification gates.
+Layout and prefix order follow doc 03 when several encodings would work.
+For example, npkasm emits `66` before `67` when both size prefixes
+appear (matching doc 03 §2 where NASM 3.01 writes `67 66`), keeps
+`jmp near $` wide even when NASM 3.01 shortens it, and can fit a forward
+label difference in a byte where NASM uses a dword.
 `dy` takes no float (no 256-bit format is named), and `%use smartalign`
 uses the Intel SDM long-NOP table where the reference's package
 jumps over padding instead.
@@ -62,7 +80,8 @@ jumps over padding instead.
 You need LLVM 20.1.8 (`llc`, `opt`, `ld.lld`, under those names in
 `LLVM_BIN` or as `llc-20` and friends on PATH), git, and Python 3. For
 the gates you also need NASM 3.01, GNU `as` 2.46, Clang 20.1.8, NIKOS,
-and a C development environment with POSIX threads.
+QEMU (`qemu-system-x86_64`), and a C development environment with POSIX
+threads.
 
 ```sh
 scripts/toolchain.sh          # the pinned Nitpick compiler, into .nitpick/
@@ -71,6 +90,8 @@ scripts/build.sh src/npkasm.npk
 tests/stage3.sh               # every gate through Stage 3
 python3 tests/at15_layout.py  # Stage 4 layout and short branches
 python3 tests/at16_reloc.py   # Stage 4 ELF64 relocations and linked TLS
+python3 tests/at14_bin.py     # Stage 4 -f bin, bits 16/32 and QEMU boot sector
+python3 tests/at17_list.py    # Stage 4 -l listings compared with NASM 3.01
 ```
 
 `scripts/toolchain.sh` clones the Nitpick commit pinned in

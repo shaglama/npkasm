@@ -1,0 +1,416 @@
+// Flat binary (-f bin, doc 03 section 5) and assembly listings (-l,
+// doc 03 section 6) — WP-28.
+//
+// In -f bin, sections are placed in a single contiguous image: .text
+// first, then other PROGBITS sections in source order aligned to their
+// alignment (default 4) with zero gaps, then NOBITS sections at the end
+// contributing addresses without bytes. Every label's address is org
+// plus its offset in that order, and every patched field must fit its
+// width (NPKASM-OUT-003).
+//
+// In -l, each source or expanded line is formatted in NASM's column
+// layout (6-col line number, 8-hex section offset, 18-char hex column
+// with `-` continuations, `<n>` nesting depth, source text), keeping
+// relocated fields unsplit inside `[ ]` (absolute) or `( )` (relative).
+
+mod:flat_bin_list;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../source/intern.npk".*;
+use "../source/diag.npk".*;
+use "../lex/reg_keywords.npk".*;
+use "../encode/legacy_16_32.npk".*;
+
+// --- hex formatting helpers -------------------------------------------------
+
+func:hex_digit = uint8(uint64:d) pure never fails {
+    uint64:n = d & 0Fhexu64;
+    pass is (n < 10u64) : ((48u64 + n) =>! uint8) : ((55u64 + n) =>! uint8);
+};
+
+func:push_hex_u8 = NIL(List<uint8>->:dst, uint8:b) never fails {
+    drop list_push(dst, raw hex_digit((b => uint64) >> 4u64));
+    drop list_push(dst, raw hex_digit(b => uint64));
+    pass NIL;
+};
+
+func:hex_minimal = string(uint64:v) never fails {
+    if (v == 0u64) { pass "0"; }
+    uint8[16]:buf = [];
+    int64:n = 0i64;
+    uint64:x = v;
+    while (x != 0u64 && n < 16i64) decreases 16i64 - n {
+        buf[n] = raw hex_digit(x);
+        x = x >> 4u64;
+        n += 1i64;
+    }
+    wild int8->:wbuf = alloc(n);
+    for (int64:i in 0i64...n) { wbuf[i] = buf[n - 1i64 - i] =>! int8; }
+    string:out = string_concat(string_from_bytes(wbuf, n), "");
+    dalloc(wbuf =>! wild int8->);
+    pass out;
+};
+
+func:hex8_str = string(uint64:v) never fails {
+    wild int8->:wbuf = alloc(8i64);
+    for (int64:i in 0i64...8i64) {
+        wbuf[i] = (raw hex_digit(v >> (((7i64 - i) * 4i64) =>! uint64))) =>! int8;
+    }
+    string:out = string_concat(string_from_bytes(wbuf, 8i64), "");
+    dalloc(wbuf =>! wild int8->);
+    pass out;
+};
+
+// --- listing chunk recorders (called during materialize when -l is set) -----
+
+func:push_chunk = NIL(Session->:s, int64:stmt, uint64:off, int64:text_off, int64:text_len, int64:byte_len) never fails {
+    drop list_push(@s.list_chunks, ListChunk{
+        stmt: stmt, off: off, text_off: text_off, text_len: text_len, byte_len: byte_len });
+    pass NIL;
+};
+
+pub func:list_add_byte = NIL(Session->:s, int64:stmt, uint64:off, uint8:b) never fails {
+    int64:at = s.text.count;
+    drop push_hex_u8(@s.text, b);
+    drop push_chunk(s, stmt, off, at, 2i64, 1i64);
+    pass NIL;
+};
+
+pub func:list_add_field = NIL(Session->:s, int64:stmt, uint64:off, int64:width, uint64:bits, bool:is_rel) never fails {
+    int64:at = s.text.count;
+    drop list_push(@s.text, is (is_rel) : 40u8 : 91u8);       // '(' or '['
+    for (int64:i in 0i64...width) {
+        uint8:b = is (i >= 8i64) : 0u8 : ((bits >> ((i * 8i64) =>! uint64)) =>! uint8);
+        drop push_hex_u8(@s.text, b);
+    }
+    drop list_push(@s.text, is (is_rel) : 41u8 : 93u8);       // ')' or ']'
+    drop push_chunk(s, stmt, off, at, s.text.count - at, width);
+    pass NIL;
+};
+
+pub func:list_add_rep = NIL(Session->:s, int64:stmt, uint64:off, int64:count) never fails {
+    string:t = "<rep " + raw hex_minimal(count =>! uint64) + "h>";
+    int64:at = raw add_text(s, t);
+    drop push_chunk(s, stmt, off, at, t.len, 0i64);
+    pass NIL;
+};
+
+pub func:list_add_res = NIL(Session->:s, int64:stmt, uint64:off, int64:count) never fails {
+    if (count <= 0i64) { pass NIL; }
+    if (count <= 8i64) {
+        int64:at = s.text.count;
+        for (int64:i in 0i64...count) {
+            drop list_push(@s.text, 63u8);
+            drop list_push(@s.text, 63u8);
+        }
+        drop push_chunk(s, stmt, off, at, count * 2i64, count);
+        pass NIL;
+    }
+    string:t = "<res " + raw hex_minimal(count =>! uint64) + "h>";
+    int64:at = raw add_text(s, t);
+    drop push_chunk(s, stmt, off, at, t.len, 0i64);
+    pass NIL;
+};
+
+pub func:list_add_bin = NIL(Session->:s, int64:stmt, uint64:off, int64:count) never fails {
+    string:t = "<bin " + raw hex_minimal(count =>! uint64) + "h>";
+    int64:at = raw add_text(s, t);
+    drop push_chunk(s, stmt, off, at, t.len, 0i64);
+    pass NIL;
+};
+
+// --- flat binary emitter (-f bin) -------------------------------------------
+
+func:bin_align_up = uint64(uint64:off, int64:align) pure never fails {
+    if (align <= 1i64) { pass off; }
+    uint64:a = align =>! uint64;
+    pass (off + a - 1u64) / a * a;
+};
+
+func:patch_fits = bool(BinPatch:p, uint64:val) pure never fails {
+    if (p.width == 1i64) {
+        if (p.is_rel_insn || p.is_signed) { pass raw fits_i8(val); }
+        pass val <= 0FFhexu64;
+    }
+    if (p.width == 2i64) {
+        if (p.is_rel_insn || p.is_signed) { pass raw fits_i16(val); }
+        pass raw fits_u16(val);
+    }
+    if (p.width == 4i64) {
+        if (p.is_rel_insn || p.is_signed) { pass raw fits_i32s(val); }
+        pass raw fits_u32(val);
+    }
+    pass true;
+};
+
+pub func:emit_flat_bin = NIL(Session->:s) never fails {
+    int64:nsec = s.sections.count;
+    List<uint64>:sec_base = raw list_init::<uint64>(nsec);
+    List<bool>:placed = raw list_init::<bool>(nsec);
+    for (int64:i in 0i64...nsec) {
+        drop list_push(@sec_base, 0u64);
+        drop list_push(@placed, false);
+    }
+    // Order: .text first (at offset 0), then other PROGBITS sections in
+    // source appearance order, then NOBITS sections in source order.
+    List<int64>:order = raw list_init::<int64>(nsec);
+    int64:text_idx = 0i64;
+    for (int64:i in 1i64...nsec) {
+        if (raw name_reads_ci(s, s.sections[i].name, ".text")) {
+            text_idx = i;
+            break;
+        }
+    }
+    if (text_idx != 0i64 && s.sections[text_idx].sec_type != 8i64) {
+        drop list_push(@order, text_idx);
+        placed[text_idx] = true;
+    }
+    for (int64:phase in 0i64...2i64) {
+        bool:want_nobits = phase == 1i64;
+        while (true) unbounded {
+            int64:best = 0i64 - 1i64;
+            int64:best_key = 0i64;
+            for (int64:i in 1i64...nsec) {
+                if (placed[i]) { continue; }
+                bool:is_nb = s.sections[i].sec_type == 8i64;
+                if (is_nb != want_nobits) { continue; }
+                if (!s.sections[i].named && s.sections[i].size == 0u64) {
+                    placed[i] = true;
+                    continue;
+                }
+                int64:key = is (s.sections[i].order >= 0i64) : s.sections[i].order : s.order_counter + i;
+                if (best < 0i64 || key < best_key) { best = i; best_key = key; }
+            }
+            if (best < 0i64) { break; }
+            drop list_push(@order, best);
+            placed[best] = true;
+        }
+    }
+    // Place sections and assemble the contiguous output bytes.
+    drop list_clear(@s.out_bytes);
+    uint64:pos = 0u64;
+    uint64:max_out = s.opt.limit_output_bytes =>! uint64;
+    for (int64:oi in 0i64...order.count) {
+        int64:si = order[oi];
+        bool:is_nb = s.sections[si].sec_type == 8i64;
+        if (s.sections[si].align > 2147483647i64) {
+            drop fatal(s, NO_LOC, LAY_TOO_BIG, raw name_of(s, s.sections[si].name));
+            pass NIL;
+        }
+        uint64:aligned = is (oi == 0i64 && si == text_idx) : pos : raw bin_align_up(pos, s.sections[si].align);
+        if (aligned > 2147483647u64 || aligned > max_out) {
+            int64:code = is (aligned > 2147483647u64) : LAY_TOO_BIG : LIM_OUTPUT;
+            drop fatal(s, NO_LOC, code, raw name_of(s, s.sections[si].name));
+            pass NIL;
+        }
+        sec_base[si] = aligned;
+        if (!is_nb && s.sections[si].bytes.count > 0i64) {
+            int64:need = aligned =>! int64;
+            while (s.out_bytes.count < need) decreases need - s.out_bytes.count {
+                drop list_push(@s.out_bytes, 0u8);
+            }
+            for (int64:k in 0i64...s.sections[si].bytes.count) {
+                drop list_push(@s.out_bytes, s.sections[si].bytes[k]);
+            }
+        }
+        if (s.sections[si].size > 2147483647u64 - aligned || aligned + s.sections[si].size > max_out) {
+            int64:code = is (s.sections[si].size > 2147483647u64 - aligned) : LAY_TOO_BIG : LIM_OUTPUT;
+            drop fatal(s, NO_LOC, code, raw name_of(s, s.sections[si].name));
+            pass NIL;
+        }
+        pos = aligned + s.sections[si].size;
+    }
+    // Resolve every recorded flat-binary patch and check field bounds.
+    for (int64:pi in 0i64...s.bin_patches.count) {
+        BinPatch:p = s.bin_patches[pi];
+        uint64:val = 0u64;
+        if (p.value.class == ValueClass.Sec) {
+            if (p.pc_rel) {
+                uint64:target = sec_base[p.value.sec.i] +% p.value.bits;
+                uint64:next_ip = sec_base[p.sec.i] +% p.off +% (p.width =>! uint64) +% (p.bytes_after =>! uint64);
+                val = target -% next_ip;
+            } else {
+                val = s.org_value +% sec_base[p.value.sec.i] +% p.value.bits;
+            }
+        } else if (p.value.class == ValueClass.Diff) {
+            val = (sec_base[p.value.sec.i] -% sec_base[p.sec.i]) +% p.value.bits;
+        } else {
+            // Absolute literal branch target with org / section base.
+            uint64:next_ip = s.org_value +% sec_base[p.sec.i] +% p.off +% (p.width =>! uint64) +% (p.bytes_after =>! uint64);
+            val = p.value.bits -% next_ip;
+        }
+        if (!(raw patch_fits(p, val))) {
+            int64:code = OUT_FIELD;
+            if (p.is_rel_insn) {
+                code = is (p.width == 1i64) : LAY_SHORT_RANGE : LAY_REL_RANGE;
+            }
+            drop err(s, p.loc, code, "");
+            continue;
+        }
+        int64:at = (sec_base[p.sec.i] +% p.off) =>! int64;
+        if (s.sections[p.sec.i].sec_type == 8i64 || at < 0i64 || at + p.width > s.out_bytes.count) { continue; }
+        for (int64:k in 0i64...p.width) {
+            uint8:b = is (k >= 8i64) : 0u8 : ((val >> ((k * 8i64) =>! uint64)) =>! uint8);
+            s.out_bytes[at + k] = b;
+        }
+    }
+    pass NIL;
+};
+
+// --- assembly listing emitter (-l) ------------------------------------------
+
+func:append_str = NIL(List<uint8>->:dst, string:t) never fails {
+    for (int64:i in 0i64...t.len) { drop list_push(dst, t.ptr[i]); }
+    pass NIL;
+};
+
+func:append_spaces = NIL(List<uint8>->:dst, int64:n) never fails {
+    for (int64:i in 0i64...n) { drop list_push(dst, 32u8); }
+    pass NIL;
+};
+
+func:append_line_no = NIL(List<uint8>->:dst, int64:n) never fails {
+    string:d = `&{n}`;
+    if (d.len < 6i64) { drop append_spaces(dst, 6i64 - d.len); }
+    drop append_str(dst, d);
+    pass NIL;
+};
+
+// Formats a line's source text into `dst`: top-level and %include lines
+// keep their exact text (minus any trailing CR); macro and %rep body
+// lines match NASM by stripping `;` comments outside strings, trimming
+// trailing spaces, and collapsing leading whitespace to one space.
+func:append_source_text = NIL(Session->:s, List<uint8>->:dst, ListLine:ll) never fails {
+    int64:start = ll.text_off;
+    int64:stop = ll.text_off + ll.text_len;
+    if (stop > start && s.text[stop - 1i64] == 13u8) { stop -= 1i64; }
+    if (!ll.trim_indent) {
+        for (int64:i in start...stop) { drop list_push(dst, s.text[i]); }
+        pass NIL;
+    }
+    // Strip comment outside quotes.
+    int64:code_end = start;
+    uint8:quote = 0u8;
+    bool:esc = false;
+    while (code_end < stop) decreases stop - code_end {
+        uint8:c = s.text[code_end];
+        if (quote != 0u8) {
+            if (quote == 96u8 && esc) { esc = false; }
+            else if (quote == 96u8 && c == 92u8) { esc = true; }
+            else if (c == quote) { quote = 0u8; }
+        } else {
+            if (c == 39u8 || c == 34u8 || c == 96u8) { quote = c; }
+            else if (c == 59u8) { break; }
+        }
+        code_end += 1i64;
+    }
+    // Trim trailing spaces and tabs.
+    while (code_end > start && (s.text[code_end - 1i64] == 32u8 || s.text[code_end - 1i64] == 9u8)) decreases code_end - start {
+        code_end -= 1i64;
+    }
+    // Collapse leading spaces/tabs to at most one space.
+    int64:p = start;
+    while (p < code_end && (s.text[p] == 32u8 || s.text[p] == 9u8)) decreases code_end - p {
+        p += 1i64;
+    }
+    if (p == code_end) { pass NIL; }
+    if (p > start) { drop list_push(dst, 32u8); }
+    for (int64:i in p...code_end) { drop list_push(dst, s.text[i]); }
+    pass NIL;
+};
+
+func:append_depth_col = NIL(List<uint8>->:dst, int64:depth) never fails {
+    if (depth <= 0i64) {
+        drop append_spaces(dst, 4i64);
+    } else {
+        string:tag = `<&{depth}> `;
+        drop append_str(dst, tag);
+    }
+    pass NIL;
+};
+
+func:emit_list_row = NIL(Session->:s, List<uint8>->:dst, ListLine:ll, bool:has_bytes,
+                         uint64:off, List<uint8>->:hex_buf, bool:with_dash, bool:first_out) never fails {
+    drop append_line_no(dst, ll.line_no);
+    drop list_push(dst, 32u8);
+    if (has_bytes) {
+        drop append_str(dst, raw hex8_str(off));
+    } else {
+        drop append_spaces(dst, 8i64);
+    }
+    drop list_push(dst, 32u8);
+    int64:hlen = (<-hex_buf).count;
+    for (int64:i in 0i64...hlen) { drop list_push(dst, (<-hex_buf)[i]); }
+    if (with_dash) { drop list_push(dst, 45u8); hlen += 1i64; }
+    if (hlen < 19i64) { drop append_spaces(dst, 19i64 - hlen); }
+    if (first_out) {
+        drop list_push(dst, 32u8);
+        drop append_depth_col(dst, ll.depth);
+        drop append_source_text(s, dst, ll);
+    }
+    drop list_push(dst, 10u8);
+    pass NIL;
+};
+
+pub func:emit_listing = NIL(Session->:s) never fails {
+    drop list_clear(@s.list_bytes);
+    // Index list_chunks by statement id (chunks were appended in stmt order).
+    int64:nstmts = s.stmts.count;
+    List<int64>:cfirst = raw list_init::<int64>(nstmts);
+    List<int64>:ccount = raw list_init::<int64>(nstmts);
+    for (int64:i in 0i64...nstmts) {
+        drop list_push(@cfirst, 0i64);
+        drop list_push(@ccount, 0i64);
+    }
+    for (int64:i in 0i64...s.list_chunks.count) {
+        int64:st = s.list_chunks[i].stmt;
+        if (st > 0i64 && st < nstmts) {
+            if (ccount[st] == 0i64) { cfirst[st] = i; }
+            ccount[st] += 1i64;
+        }
+    }
+    List<uint8>:hex_buf = raw list_init::<uint8>(32i64);
+    for (int64:li in 0i64...s.list_lines.count) {
+        ListLine:ll = s.list_lines[li];
+        // Count total chunks across this line's statements.
+        int64:total_chunks = 0i64;
+        uint64:first_off = 0u64;
+        for (int64:st in ll.first_stmt...ll.last_stmt) {
+            if (st > 0i64 && st < nstmts && ccount[st] > 0i64) {
+                if (total_chunks == 0i64) { first_off = s.list_chunks[cfirst[st]].off; }
+                total_chunks += ccount[st];
+            }
+        }
+        drop list_clear(@hex_buf);
+        if (total_chunks == 0i64) {
+            drop emit_list_row(s, @s.list_bytes, ll, false, 0u64, @hex_buf, false, true);
+            continue;
+        }
+        uint64:line_off = first_off;
+        bool:first_out = true;
+        for (int64:st in ll.first_stmt...ll.last_stmt) {
+            if (st <= 0i64 || st >= nstmts) { continue; }
+            int64:cf = cfirst[st];
+            int64:cc = ccount[st];
+            for (int64:k in 0i64...cc) {
+                ListChunk:ck = s.list_chunks[cf + k];
+                if (hex_buf.count > 0i64 && hex_buf.count + ck.text_len > 18i64) {
+                    drop emit_list_row(s, @s.list_bytes, ll, true, line_off, @hex_buf, true, first_out);
+                    drop list_clear(@hex_buf);
+                    first_out = false;
+                    if (ck.byte_len > 0i64) { line_off = ck.off; }
+                }
+                for (int64:j in 0i64...ck.text_len) {
+                    drop list_push(@hex_buf, s.text[ck.text_off + j]);
+                }
+            }
+        }
+        drop emit_list_row(s, @s.list_bytes, ll, true, line_off, @hex_buf, false, first_out);
+    }
+    pass NIL;
+};

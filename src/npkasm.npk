@@ -23,6 +23,7 @@ use "./parse/parser.npk".*;
 use "./encode/table_gpr.npk".*;
 use "./layout/relax.npk".*;
 use "./emit/elf64.npk".*;
+use "./emit/flat_bin_list.npk".*;
 use "./sema/proc_abi.npk".*;
 use "../.nitpick/lib/nfs.npk".*;
 
@@ -59,10 +60,10 @@ func:defines_file = string(Session->:s) never fails {
 };
 
 // The finished bytes to their file, whole. 0 written, 2 couldn't be.
-func:write_output = int32(Session->:s, string:path) never fails {
-    int64:n = s.out_bytes.count;
+func:write_bytes = int32(Session->:s, string:path, List<uint8>->:bytes) never fails {
+    int64:n = (<-bytes).count;
     wild int8->:buf = alloc(is (n > 0i64) : n : 1i64);
-    for (int64:i in 0i64...n) { buf[i] = s.out_bytes[i] =>! int8; }
+    for (int64:i in 0i64...n) { buf[i] = (<-bytes)[i] =>! int8; }
     string:owned = string_concat(string_from_bytes(buf, n), "");
     dalloc(buf =>! wild int8->);
     Result<cstring>:cr = to_cstring(path);
@@ -105,6 +106,9 @@ func:main = int32(cstring[]:argv) {
     if (!ok) { if (s.opt.json_diag) { drop write_report(@s, 2i64); } nio_end(@s.out) ?! CannotWrite; nio_end(@s.err) ?! CannotWrite; exit EXIT_USAGE; }
     FileId:main_file = raw add_file(@s, s.opt.input + "", s.opt.input + "", main_content, NO_LOC);
     drop list_push(@order, main_file);
+    if (s.opt.debug && s.opt.format == OutFormat.Bin) {
+        drop err(@s, NO_LOC, OUT_NOT_IN_BIN, "-g");
+    }
     // Assemble.
     List<InsnDesc>:rows = raw build_rows();
     drop start_assembly(@s);
@@ -123,11 +127,19 @@ func:main = int32(cstring[]:argv) {
     drop analyze_procs(@s);
     if (s.errors == 0i64) { drop materialize(@s, @rows); }
     if (s.errors == 0i64) {
-        drop emit_elf64(@s, main_file);
+        if (s.opt.format == OutFormat.Bin) {
+            drop emit_flat_bin(@s);
+        } else {
+            drop emit_elf64(@s, main_file);
+        }
     }
     if (s.errors == 0i64) {
-        string:out_name = is (s.opt.output.len > 0i64) : s.opt.output + "" : raw default_output(s.opt.input + "");
-        answer = raw write_output(@s, out_name);
+        string:out_name = is (s.opt.output.len > 0i64) : s.opt.output + "" : raw default_output(s.opt.input + "", s.opt.format);
+        answer = raw write_bytes(@s, out_name, @s.out_bytes);
+        if (answer == EXIT_OK && s.opt.listing.len > 0i64) {
+            drop emit_listing(@s);
+            answer = raw write_bytes(@s, s.opt.listing + "", @s.list_bytes);
+        }
     } else {
         answer = is (s.defect) : EXIT_DEFECT : EXIT_SOURCE;
     }

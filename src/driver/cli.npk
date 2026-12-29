@@ -32,6 +32,8 @@ fixed int64:ACT_HELP = 16i64;
 fixed int64:ACT_REFUSE = 17i64;    // staged later; `word` names the WP
 fixed int64:ACT_EXPAND = 18i64;
 fixed int64:ACT_TRACE = 19i64;
+fixed int64:ACT_LIST = 20i64;
+fixed int64:ACT_DEBUG = 21i64;
 
 // How a row takes its value: 0 none, 1 attached or separate, 2 by = or separate.
 struct:OptRow = {
@@ -46,8 +48,8 @@ func:opt_rows = OptRow[24]() never fails {
     pass [
         OptRow{ name: "-f", act: ACT_FORMAT, takes: 1i64, word: "<elf64|bin>", help: "the output format (default elf64)" },
         OptRow{ name: "-o", act: ACT_OUTPUT, takes: 1i64, word: "<out>", help: "write the object to <out>" },
-        OptRow{ name: "-l", act: ACT_REFUSE, takes: 1i64, word: "WP-28", help: "write a listing to <file>" },
-        OptRow{ name: "-g", act: ACT_REFUSE, takes: 0i64, word: "WP-31", help: "write DWARF 5 debug sections" },
+        OptRow{ name: "-l", act: ACT_LIST, takes: 1i64, word: "<file>", help: "write a listing to <file>" },
+        OptRow{ name: "-g", act: ACT_DEBUG, takes: 0i64, word: "WP-31", help: "write DWARF 5 debug sections" },
         OptRow{ name: "-I", act: ACT_INCDIR, takes: 1i64, word: "<dir>", help: "look for %include and incbin files here too" },
         OptRow{ name: "-D", act: ACT_DEFINE, takes: 1i64, word: "<name>[=<val>]", help: "define a single-line macro before the source" },
         OptRow{ name: "-U", act: ACT_UNDEFINE, takes: 1i64, word: "<name>", help: "undefine a macro before the source" },
@@ -78,7 +80,7 @@ pub func:help_text = string() never fails {
     for (int64:i in 0i64...24i64) {
         string:shown = rows[i].name + "";
         string:tail = "";
-        if (rows[i].act == ACT_REFUSE) {
+        if (rows[i].act == ACT_REFUSE || rows[i].act == ACT_DEBUG) {
             if (rows[i].takes != 0i64) { shown = shown + " ..."; }
             tail = ` (comes with &{rows[i].word})`;
         } else if (rows[i].word.len > 0i64 && rows[i].takes != 0i64) {
@@ -196,13 +198,12 @@ func:apply_row = bool(Session->:s, OptRow[24]->:rows, int64:at, string:a, string
     }
     if (act == ACT_FORMAT) {
         if (raw value.eq("elf64")) { s.opt.format = OutFormat.Elf64; pass true; }
-        if (raw value.eq("bin")) {
-            drop fatal(s, NO_LOC, CLI_FORMAT, "bin comes with WP-28, which isn't built yet");
-            pass false;
-        }
+        if (raw value.eq("bin")) { s.opt.format = OutFormat.Bin; pass true; }
         drop fatal(s, NO_LOC, CLI_FORMAT, value);
         pass false;
     }
+    if (act == ACT_LIST) { s.opt.listing = value + ""; pass true; }
+    if (act == ACT_DEBUG) { s.opt.debug = true; pass true; }
     if (act == ACT_EXPAND) { s.opt.expand_only = true; pass true; }
     if (act == ACT_TRACE) { s.opt.trace_macro = value + ""; pass true; }
     if (act == ACT_OUTPUT) { s.opt.output = value + ""; pass true; }
@@ -302,12 +303,17 @@ pub func:parse_cli = int64(Session->:s, cstring[]:argv) never fails {
         }
         if (!(raw apply_row(s, @rows, found, a, value))) { pass 2i64; }
     }
+    if (s.opt.debug && s.opt.format == OutFormat.Elf64) {
+        drop fatal(s, NO_LOC, CLI_OPTION, "-g comes with WP-31, which isn't built yet");
+        pass 2i64;
+    }
     pass 0i64;
 };
 
-// The output's name when -o didn't say: the input's last part, its
-// ending swapped for .o.
-pub func:default_output = string(string:input) never fails {
+// The output's name when -o didn't say: for ELF64 the input's stem
+// plus .o; for -f bin the stem without its extension (or .bin when it
+// had none, so the input isn't overwritten).
+pub func:default_output = string(string:input, OutFormat:format) never fails {
     int64:base = 0i64;
     for (int64:i in 0i64...input.len) { if (input.ptr[i] == 47u8) { base = i + 1i64; } }
     int64:dot = input.len;
@@ -316,5 +322,10 @@ pub func:default_output = string(string:input) never fails {
         k -= 1i64;
         if (input.ptr[k] == 46u8) { dot = k; break; }
     }
-    pass (string_slice(input, base, dot) ?| "") + ".o";
+    string:stem = (string_slice(input, base, dot) ?| "") + "";
+    if (format == OutFormat.Bin) {
+        if (dot < input.len) { pass stem; }
+        pass stem + ".bin";
+    }
+    pass stem + ".o";
 };
