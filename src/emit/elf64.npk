@@ -18,8 +18,9 @@ use "../pp/expr_eval.npk".*;
 
 #[derive(Copy)]
 struct:OutSec = {
-    int64:kind;         // 0 content, 1 rela, 2 symtab, 3 strtab, 4 shstrtab, 5 note-stack
+    int64:kind;         // 0 content, 1 rela, 2 symtab, 3 strtab, 4 shstrtab, 5 note-stack, 6 aux, 7 aux-rela
     SecId:from;         // the content section, or a rela's target
+    int64:aux;          // index in s.aux_sections for kinds 6 and 7, else -1
     int64:sec_type;
     uint64:flags;
     int64:align;
@@ -107,7 +108,7 @@ func:keep_section = bool(Session->:s, int64:i) never fails {
 
 pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
     int64:ncontent = s.sections.count - 1i64;
-    if (ncontent + 8i64 >= 65280i64) {
+    if (ncontent + s.aux_sections.count + 8i64 >= 65280i64) {
         drop err(s, NO_LOC, OUT_SECTIONS, "");
         pass NIL;
     }
@@ -135,9 +136,14 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
     // first, creation order breaking ties.
     int64:placed = 0i64;
     int64:want = 0i64;
+    bool:has_gnu_stack = false;
     for (int64:i in 1i64...s.sections.count) {
-        if (raw keep_section(s, i)) { want += 1i64; }
-        else { elf_index[i] = 0i64 - 1i64; }
+        if (raw keep_section(s, i)) {
+            want += 1i64;
+            if (raw name_reads(s, s.sections[i].name, ".note.GNU-stack")) { has_gnu_stack = true; }
+        } else {
+            elf_index[i] = 0i64 - 1i64;
+        }
     }
     while (placed < want) decreases want - placed {
         int64:best = 0i64 - 1i64;
@@ -151,12 +157,38 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
         next_index += 1i64;
         placed += 1i64;
     }
-    for (int64:ei in 1i64...next_index) {
+    int64:content_end = next_index;
+    for (int64:ei in 1i64...content_end) {
         int64:i = 0i64;
         for (int64:k in 1i64...s.sections.count) { if (elf_index[k] == ei) { i = k; } }
         drop list_push(@syms, ElfSym{
             sym: NO_SYM, sec_sym: SecId{ i: i }, bind: 0u8, typ: 3u8, vis: 0u8,
             shndx: elf_index[i], value: 0u64, size: 0u64, name_off: 0i64 });
+    }
+    // Auxiliary sections (.eh_frame, .debug_*) follow the content sections.
+    List<int64>:aux_elf_index = raw list_init::<int64>(s.aux_sections.count + 1i64);
+    List<bool>:aux_referenced = raw list_init::<bool>(s.aux_sections.count + 1i64);
+    List<int64>:aux_sym_index = raw list_init::<int64>(s.aux_sections.count + 1i64);
+    List<int64>:aux_rela_count = raw list_init::<int64>(s.aux_sections.count + 1i64);
+    for (int64:a in 0i64...s.aux_sections.count) {
+        drop list_push(@aux_elf_index, next_index);
+        next_index += 1i64;
+        drop list_push(@aux_referenced, false);
+        drop list_push(@aux_sym_index, 0i64 - 1i64);
+        drop list_push(@aux_rela_count, 0i64);
+    }
+    for (int64:k in 0i64...s.aux_fixups.count) {
+        AuxFixup:af = s.aux_fixups[k];
+        aux_rela_count[af.aux_sec] += 1i64;
+        if (af.target_aux >= 0i64) { aux_referenced[af.target_aux] = true; }
+    }
+    for (int64:a in 0i64...s.aux_sections.count) {
+        if (aux_referenced[a]) {
+            aux_sym_index[a] = syms.count;
+            drop list_push(@syms, ElfSym{
+                sym: NO_SYM, sec_sym: NO_SEC, bind: 0u8, typ: 3u8, vis: 0u8,
+                shndx: aux_elf_index[a], value: 0u64, size: 0u64, name_off: 0i64 });
+        }
     }
     int64:first_global = 0i64;
     for (int64:round in 0i64...2i64) {
@@ -189,19 +221,28 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
     // The output sections, in file order.
     List<OutSec>:outs = raw list_init::<OutSec>(16i64);
     int64:symtab_at = 0i64;     // indexes into `outs`, with 0 kept for null
-    for (int64:ei in 1i64...next_index) {
+    for (int64:ei in 1i64...content_end) {
         int64:i = 0i64;
         for (int64:k in 1i64...s.sections.count) { if (elf_index[k] == ei) { i = k; } }
         drop list_push(@outs, OutSec{
-            kind: 0i64, from: SecId{ i: i }, sec_type: s.sections[i].sec_type,
+            kind: 0i64, from: SecId{ i: i }, aux: 0i64 - 1i64, sec_type: s.sections[i].sec_type,
             flags: s.sections[i].flags, align: s.sections[i].align,
             entsize: s.sections[i].entsize, link: 0i64, info: 0i64,
             offset: 0u64, size: s.sections[i].size, name_off: 0i64 });
     }
-    drop list_push(@outs, OutSec{
-        kind: 5i64, from: NO_SEC, sec_type: 1i64, flags: 0u64, align: 1i64,
-        entsize: 0i64, link: 0i64, info: 0i64, offset: 0u64, size: 0u64, name_off: 0i64 });
-    // One rela section for each content section that has fixups.
+    for (int64:a in 0i64...s.aux_sections.count) {
+        drop list_push(@outs, OutSec{
+            kind: 6i64, from: NO_SEC, aux: a, sec_type: s.aux_sections[a].sec_type,
+            flags: s.aux_sections[a].flags, align: s.aux_sections[a].align,
+            entsize: s.aux_sections[a].entsize, link: 0i64, info: 0i64,
+            offset: 0u64, size: s.aux_sections[a].bytes.count =>! uint64, name_off: 0i64 });
+    }
+    if (!has_gnu_stack) {
+        drop list_push(@outs, OutSec{
+            kind: 5i64, from: NO_SEC, aux: 0i64 - 1i64, sec_type: 1i64, flags: 0u64, align: 1i64,
+            entsize: 0i64, link: 0i64, info: 0i64, offset: 0u64, size: 0u64, name_off: 0i64 });
+    }
+    // One rela section for each content or auxiliary section that has fixups.
     List<int64>:rela_count = raw list_init::<int64>(s.sections.count);
     for (int64:i in 0i64...s.sections.count) { drop list_push(@rela_count, 0i64); }
     for (int64:i in 0i64...s.fixups.count) { rela_count[s.fixups[i].sec.i] += 1i64; }
@@ -209,29 +250,40 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
     for (int64:i in 1i64...s.sections.count) {
         if (rela_count[i] == 0i64) { continue; }
         drop list_push(@outs, OutSec{
-            kind: 1i64, from: SecId{ i: i }, sec_type: 4i64, flags: 040hexu64, align: 8i64,
+            kind: 1i64, from: SecId{ i: i }, aux: 0i64 - 1i64, sec_type: 4i64, flags: 040hexu64, align: 8i64,
             entsize: 24i64, link: 0i64, info: elf_index[i],
             offset: 0u64, size: (rela_count[i] * 24i64) =>! uint64, name_off: 0i64 });
     }
+    for (int64:a in 0i64...s.aux_sections.count) {
+        if (aux_rela_count[a] == 0i64) { continue; }
+        drop list_push(@outs, OutSec{
+            kind: 7i64, from: NO_SEC, aux: a, sec_type: 4i64, flags: 040hexu64, align: 8i64,
+            entsize: 24i64, link: 0i64, info: aux_elf_index[a],
+            offset: 0u64, size: (aux_rela_count[a] * 24i64) =>! uint64, name_off: 0i64 });
+    }
     symtab_at = outs.count;
     drop list_push(@outs, OutSec{
-        kind: 2i64, from: NO_SEC, sec_type: 2i64, flags: 0u64, align: 8i64,
+        kind: 2i64, from: NO_SEC, aux: 0i64 - 1i64, sec_type: 2i64, flags: 0u64, align: 8i64,
         entsize: 24i64, link: 0i64, info: first_global,
         offset: 0u64, size: (syms.count * 24i64) =>! uint64, name_off: 0i64 });
     drop list_push(@outs, OutSec{
-        kind: 3i64, from: NO_SEC, sec_type: 3i64, flags: 0u64, align: 1i64,
+        kind: 3i64, from: NO_SEC, aux: 0i64 - 1i64, sec_type: 3i64, flags: 0u64, align: 1i64,
         entsize: 0i64, link: 0i64, info: 0i64,
         offset: 0u64, size: strtab.count =>! uint64, name_off: 0i64 });
     drop list_push(@outs, OutSec{
-        kind: 4i64, from: NO_SEC, sec_type: 3i64, flags: 0u64, align: 1i64,
+        kind: 4i64, from: NO_SEC, aux: 0i64 - 1i64, sec_type: 3i64, flags: 0u64, align: 1i64,
         entsize: 0i64, link: 0i64, info: 0i64,
         offset: 0u64, size: 0u64, name_off: 0i64 });
     int64:shnum = outs.count + 1i64;
+    if (shnum >= 65280i64) {
+        drop err(s, NO_LOC, OUT_SECTIONS, "");
+        pass NIL;
+    }
     int64:symtab_index = symtab_at + 1i64;
     int64:strtab_index = symtab_index + 1i64;
     int64:shstrndx = strtab_index + 1i64;
     for (int64:i in rela_first...outs.count) {
-        if (outs[i].kind == 1i64) { outs[i].link = symtab_index; }
+        if (outs[i].kind == 1i64 || outs[i].kind == 7i64) { outs[i].link = symtab_index; }
         if (outs[i].kind == 2i64) { outs[i].link = strtab_index; }
     }
     // The section-name string table, in output order.
@@ -242,6 +294,8 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
         OutSec:o = outs[i];
         if (o.kind == 0i64) { nm = raw name_of(s, s.sections[o.from.i].name); }
         else if (o.kind == 1i64) { nm = ".rela" + raw name_of(s, s.sections[o.from.i].name); }
+        else if (o.kind == 6i64) { nm = s.aux_sections[o.aux].name + ""; }
+        else if (o.kind == 7i64) { nm = ".rela" + s.aux_sections[o.aux].name; }
         else if (o.kind == 2i64) { nm = ".symtab"; }
         else if (o.kind == 3i64) { nm = ".strtab"; }
         else if (o.kind == 4i64) { nm = ".shstrtab"; }
@@ -278,6 +332,10 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
                     drop app_u8(@s.out_bytes, s.sections[o.from.i].bytes[k]);
                 }
             }
+        } else if (o.kind == 6i64) {
+            for (int64:k in 0i64...s.aux_sections[o.aux].bytes.count) {
+                drop app_u8(@s.out_bytes, s.aux_sections[o.aux].bytes[k]);
+            }
         } else if (o.kind == 1i64) {
             for (int64:k in 0i64...s.fixups.count) {
                 Fixup:f = s.fixups[k];
@@ -286,6 +344,15 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
                 drop app_u64(@s.out_bytes, f.off);
                 drop app_u64(@s.out_bytes, ((si =>! uint64) << 32u64) | ((raw reloc_elf_type(f.kind)) =>! uint64));
                 drop app_u64(@s.out_bytes, f.addend =>! uint64);
+            }
+        } else if (o.kind == 7i64) {
+            for (int64:k in 0i64...s.aux_fixups.count) {
+                AuxFixup:af = s.aux_fixups[k];
+                if (af.aux_sec != o.aux) { continue; }
+                int64:si = is (af.target_aux >= 0i64) : aux_sym_index[af.target_aux] : (1i64 + elf_index[af.sym_sec.i]);
+                drop app_u64(@s.out_bytes, af.off);
+                drop app_u64(@s.out_bytes, ((si =>! uint64) << 32u64) | ((raw reloc_elf_type(af.kind)) =>! uint64));
+                drop app_u64(@s.out_bytes, af.addend =>! uint64);
             }
         } else if (o.kind == 2i64) {
             for (int64:k in 0i64...syms.count) {

@@ -20,8 +20,6 @@ use "../contracts/diag_catalog.npk".*;
 use "../lex/reg_keywords.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
-use "../lex/reg_keywords.npk".*;
-use "../source/intern.npk".*;
 use "../parse/parser.npk".*;
 use "../pp/macro_core.npk".*;
 use "../pp/expr_eval.npk".*;
@@ -117,14 +115,26 @@ func:do_proc = NIL(Session->:s, PpState->:pp) never fails {
     pass NIL;
 };
 
+pub func:close_proc = NIL(Session->:s, Loc:loc) never fails {
+    if (s.in_proc.i == 0i64) { pass NIL; }
+    SecId:psec = s.procs[s.in_proc.i].sec;
+    int64:end_id = s.stmts.count;
+    drop list_push(@s.stmts, Stmt{
+        kind: StmtKind.Empty, sec: psec, label: NO_SYM, insn: NO_INSN,
+        data_first: 0i64, data_count: 0i64, times: NO_EXPR, elem_size: 0i64,
+        loc: loc, bits: s.bits, offset: 0u64, latch: 0i64 - 1i64 });
+    s.procs[s.in_proc.i].last_stmt = end_id;
+    s.in_proc = NO_PROC;
+    pass NIL;
+};
+
 func:do_endproc = NIL(Session->:s, PpState->:pp) never fails {
     Tok:t0 = pp.line[0i64];
     if (s.in_proc.i == 0i64) {
         drop err(s, t0.loc, MAC_BALANCE, "%endproc with no %proc open");
         pass NIL;
     }
-    s.procs[s.in_proc.i].last_stmt = s.stmts.count - 1i64;
-    s.in_proc = NO_PROC;
+    drop close_proc(s, t0.loc);
     pass NIL;
 };
 
@@ -293,6 +303,10 @@ func:transfer = PState(Session->:s, Stmt:stmt, PState:st) never fails {
             }
         }
         if (o.depth_known) { drop set_depth(@o, o.depth - 8i64); }
+        if (slot0 == 1i64 && o.cfa_kind == 1i64) {
+            if (o.depth_known) { o.cfa_kind = 0i64; o.cfa_off = o.depth; }
+            else { o.cfa_kind = 2i64; }
+        }
         pass o;
     }
     // The frame idioms and rsp arithmetic.
@@ -313,14 +327,20 @@ func:transfer = PState(Session->:s, Stmt:stmt, PState:st) never fails {
         pass o;
     }
     if (m == MNEM_LEAVE.i) {
-        if (o.cfa_kind == 1i64) { drop set_depth(@o, o.cfa_off); }
+        bool:was_rbp = o.cfa_kind == 1i64;
+        if (was_rbp) { drop set_depth(@o, o.cfa_off); }
         else { drop lose_depth(@o); }
         if (o.depth_known && o.saved[1i64] == 1i64 && o.saved_at[1i64] == o.depth) {
             o.saved[1i64] = 0i64;
         } else if (o.saved[1i64] == 0i64 || o.saved[1i64] == 1i64) {
             o.saved[1i64] = 2i64;
         }
-        if (o.depth_known) { drop set_depth(@o, o.depth - 8i64); }
+        if (o.depth_known) {
+            drop set_depth(@o, o.depth - 8i64);
+            if (was_rbp) { o.cfa_kind = 0i64; o.cfa_off = o.depth; }
+        } else if (was_rbp) {
+            o.cfa_kind = 2i64;
+        }
         pass o;
     }
     if ((m == MNEM_SUB.i || m == MNEM_ADD.i) && raw is_reg(o0, 4i64) && raw imm_of(s, o1, stmt.sec, stmt.offset, @imm)) {
@@ -359,14 +379,13 @@ func:transfer = PState(Session->:s, Stmt:stmt, PState:st) never fails {
         int64:slot = raw saved_slot(o1.reg);
         int64:base = 0i64;
         int64:nn = 0i64;
-        if (slot >= 0i64 && o.depth_known && raw frame_ref(s, o0, stmt.sec, stmt.offset, @base, @nn)) {
-            int64:off = is (base == 4i64) : o.depth - nn : o.cfa_off - nn;
+        if (slot >= 0i64 && raw frame_ref(s, o0, stmt.sec, stmt.offset, @base, @nn)) {
             if (base == 5i64 && o.cfa_kind == 1i64) {
                 o.saved[slot] = 1i64;
-                o.saved_at[slot] = off;
-            } else if (base == 4i64) {
+                o.saved_at[slot] = o.cfa_off - nn;
+            } else if (base == 4i64 && o.depth_known) {
                 o.saved[slot] = 1i64;
-                o.saved_at[slot] = off;
+                o.saved_at[slot] = o.depth - nn;
             }
         }
         pass o;
@@ -375,11 +394,18 @@ func:transfer = PState(Session->:s, Stmt:stmt, PState:st) never fails {
         int64:base = 0i64;
         int64:nn = 0i64;
         bool:restores = false;
-        if (o.depth_known && raw frame_ref(s, o1, stmt.sec, stmt.offset, @base, @nn)) {
-            int64:off = is (base == 4i64) : o.depth - nn : o.cfa_off - nn;
-            if (o.saved[slot0] == 1i64 && o.saved_at[slot0] == off) { restores = true; }
+        if (raw frame_ref(s, o1, stmt.sec, stmt.offset, @base, @nn)) {
+            if (base == 5i64 && o.cfa_kind == 1i64) {
+                if (o.saved[slot0] == 1i64 && o.saved_at[slot0] == o.cfa_off - nn) { restores = true; }
+            } else if (base == 4i64 && o.depth_known) {
+                if (o.saved[slot0] == 1i64 && o.saved_at[slot0] == o.depth - nn) { restores = true; }
+            }
         }
         o.saved[slot0] = is (restores) : 0i64 : 2i64;
+        if (slot0 == 1i64 && o.cfa_kind == 1i64) {
+            if (o.depth_known) { o.cfa_kind = 0i64; o.cfa_off = o.depth; }
+            else { o.cfa_kind = 2i64; }
+        }
         pass o;
     }
     // Any other write of rsp loses the thread.
@@ -389,9 +415,13 @@ func:transfer = PState(Session->:s, Stmt:stmt, PState:st) never fails {
         pass o;
     }
     // A write of a callee-saved register: fine when its value is saved,
-    // a change to answer for when it isn't.
+    // a change to answer for when it isn't. Writing rbp also drops it as CFA.
     if (slot0 >= 0i64 && m != MNEM_CMP.i && m != MNEM_TEST.i) {
         if (o.saved[slot0] == 0i64) { o.saved[slot0] = 2i64; }
+        if (slot0 == 1i64 && o.cfa_kind == 1i64) {
+            if (o.depth_known) { o.cfa_kind = 0i64; o.cfa_off = o.depth; }
+            else { o.cfa_kind = 2i64; }
+        }
     }
     pass o;
 };
@@ -439,8 +469,13 @@ func:analyze_proc = NIL(Session->:s, ProcId:proc_id) never fails {
     Proc:proc = s.procs[proc_id.i];
     int64:first = proc.first_stmt;
     int64:last = proc.last_stmt;
-    if (last < first) { pass NIL; }
-    int64:n = last - first + 1i64;
+    if (last <= first) { pass NIL; }
+    int64:n = last - first;
+    uint64:start_off = s.stmts[first].offset;
+    uint64:end_off = s.stmts[last].offset;
+    if (end_off >= start_off && s.syms[proc.name.i].size_expr.i == 0i64) {
+        s.syms[proc.name.i].size = end_off - start_off;
+    }
     // Labels in the procedure to their statements.
     List<int64>:label_stmt = raw list_init::<int64>(s.syms.count);
     for (int64:i in 0i64...s.syms.count) { drop list_push(@label_stmt, 0i64 - 1i64); }
@@ -567,7 +602,7 @@ func:analyze_proc = NIL(Session->:s, ProcId:proc_id) never fails {
             drop err(s, proc.loc, ABI_SAVES, raw slot_name(k) + " is changed but not listed in saves");
         }
     }
-    if (!proc.nounwind) { drop emit_cfi(s, proc_id, first, n, @states); }
+    if (!proc.nounwind) { drop emit_cfi(s, proc_id, first, n, end_off, @states); }
     pass NIL;
 };
 
@@ -585,40 +620,64 @@ func:has_jumps_to = bool(Session->:s, int64:stmt_index) never fails {
     pass false;
 };
 
-// The unwind ingredients, along the entry path until control first
-// leaves it: the prologue is where the frame is made.
-func:emit_cfi = NIL(Session->:s, ProcId:proc_id, int64:first, int64:n, List<PState>->:states) never fails {
+// The offset where statement `first + i` ends in `sec` (the offset of
+// the next statement in `sec`, up to `end_off`).
+func:next_off_in_sec = uint64(Session->:s, int64:first, int64:i, int64:n, SecId:sec, uint64:end_off) never fails {
+    for (int64:j in (i + 1i64)...n) {
+        if (s.stmts[first + j].sec.i == sec.i) { pass s.stmts[first + j].offset; }
+    }
+    pass end_off;
+};
+
+// Emit unwind transitions across every live instruction of the
+// procedure in address order, covering prologues, loops, early
+// returns and epilogues so unwinding holds at every PC.
+func:emit_cfi = NIL(Session->:s, ProcId:proc_id, int64:first, int64:n, uint64:end_off, List<PState>->:states) never fails {
+    Proc:proc = s.procs[proc_id.i];
     uint64:base = s.stmts[first].offset;
-    int64:i = 0i64;
-    while (i < n) decreases n - i {
+    PState:cur = raw entry_state();
+    int64[6]:regs = [3i64, 5i64, 12i64, 13i64, 14i64, 15i64];
+    for (int64:i in 0i64...n) {
         Stmt:st = s.stmts[first + i];
-        PState:pre = (<-states)[i];
-        if (!pre.live) { break; }
-        if (st.kind == StmtKind.InsnStmt) {
-            PState:post = raw transfer(s, st, pre);
-            uint64:after = is (i + 1i64 < n) : s.stmts[first + i + 1i64].offset - base : st.offset - base;
-            if (post.cfa_kind == 1i64 && pre.cfa_kind != 1i64) {
-                drop list_push(@s.cfi_ops, CfiOp{ proc: proc_id, after_off: after,
-                    op: CfiOpKind.DefCfaRegister, reg: Reg{ v: 4i64 * 32i64 + 5i64 }, value: post.cfa_off });
-            } else if (post.cfa_kind != 2i64 && post.cfa_off != pre.cfa_off) {
-                drop list_push(@s.cfi_ops, CfiOp{ proc: proc_id, after_off: after,
-                    op: CfiOpKind.DefCfaOffset, reg: NO_REG, value: post.cfa_off });
-            }
-            for (int64:k in 0i64...6i64) {
-                int64[6]:regs = [3i64, 5i64, 12i64, 13i64, 14i64, 15i64];
-                if (post.saved[k] == 1i64 && (pre.saved[k] != 1i64 || pre.saved_at[k] != post.saved_at[k])) {
-                    drop list_push(@s.cfi_ops, CfiOp{ proc: proc_id, after_off: after,
-                        op: CfiOpKind.OffsetReg, reg: Reg{ v: 4i64 * 32i64 + regs[k] }, value: 0i64 - post.saved_at[k] });
+        PState:want = (<-states)[i];
+        if (!want.live || st.kind != StmtKind.InsnStmt || st.sec.i != proc.sec.i) { continue; }
+        if (st.offset < base || st.offset >= end_off) { continue; }
+        uint64:next_off = raw next_off_in_sec(s, first, i, n, proc.sec, end_off);
+        if (next_off <= st.offset) { continue; }
+        uint64:at = st.offset - base;
+        if (want.cfa_kind != 2i64 && want.cfa_off >= 0i64) {
+            if (want.cfa_kind != cur.cfa_kind) {
+                Reg:r = raw make_reg(REG_GPR64, is (want.cfa_kind == 1i64) : 5i64 : 4i64);
+                drop list_push(@s.cfi_ops, CfiOp{ proc: proc_id, after_off: at,
+                    op: CfiOpKind.DefCfaRegister, reg: r, value: want.cfa_off });
+                if (want.cfa_off != cur.cfa_off) {
+                    drop list_push(@s.cfi_ops, CfiOp{ proc: proc_id, after_off: at,
+                        op: CfiOpKind.DefCfaOffset, reg: NO_REG, value: want.cfa_off });
                 }
-                if (post.saved[k] == 0i64 && pre.saved[k] == 1i64) {
-                    drop list_push(@s.cfi_ops, CfiOp{ proc: proc_id, after_off: after,
-                        op: CfiOpKind.RestoreReg, reg: Reg{ v: 4i64 * 32i64 + regs[k] }, value: 0i64 });
-                }
+                cur.cfa_kind = want.cfa_kind;
+                cur.cfa_off = want.cfa_off;
+            } else if (want.cfa_off != cur.cfa_off) {
+                drop list_push(@s.cfi_ops, CfiOp{ proc: proc_id, after_off: at,
+                    op: CfiOpKind.DefCfaOffset, reg: NO_REG, value: want.cfa_off });
+                cur.cfa_off = want.cfa_off;
             }
-            int64:m = s.insns[st.insn.i].mnem.i;
-            if (m == MNEM_CALL.i || m == MNEM_RET.i || m == MNEM_RETF.i || m == MNEM_JMP.i || raw is_jcc(m)) { break; }
         }
-        i += 1i64;
+        for (int64:k in 0i64...6i64) {
+            if (want.saved[k] == 1i64 && want.saved_at[k] > 0i64 && (want.saved_at[k] % 8i64) == 0i64) {
+                if (cur.saved[k] != 1i64 || cur.saved_at[k] != want.saved_at[k]) {
+                    drop list_push(@s.cfi_ops, CfiOp{ proc: proc_id, after_off: at,
+                        op: CfiOpKind.OffsetReg, reg: raw make_reg(REG_GPR64, regs[k]),
+                        value: 0i64 - want.saved_at[k] });
+                    cur.saved[k] = 1i64;
+                    cur.saved_at[k] = want.saved_at[k];
+                }
+            } else if (want.saved[k] == 0i64 && cur.saved[k] == 1i64) {
+                drop list_push(@s.cfi_ops, CfiOp{ proc: proc_id, after_off: at,
+                    op: CfiOpKind.RestoreReg, reg: raw make_reg(REG_GPR64, regs[k]), value: 0i64 });
+                cur.saved[k] = 0i64;
+                cur.saved_at[k] = 0i64;
+            }
+        }
     }
     pass NIL;
 };

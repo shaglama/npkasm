@@ -63,7 +63,8 @@ pub func:ensure_section = SecId(Session->:s, StrId:name) never fails {
     else if (raw name_reads_ci(s, name, ".init_array")) { sec_type = 14i64; flags = 03hexu64; align = 8i64; entsize = 8i64; }
     else if (raw name_reads_ci(s, name, ".fini_array")) { sec_type = 15i64; flags = 03hexu64; align = 8i64; entsize = 8i64; }
     else if (raw name_reads_ci(s, name, ".preinit_array")) { sec_type = 16i64; flags = 03hexu64; align = 8i64; entsize = 8i64; }
-    else if (raw text_reads_ci(s, s.names[name.i].at, 6i64, ".note.")) { sec_type = 7i64; align = 4i64; }
+    else if (raw name_reads(s, name, ".note.GNU-stack")) { sec_type = 1i64; flags = 0u64; align = 1i64; }
+    else if (s.names[name.i].len >= 6i64 && raw text_reads_ci(s, s.names[name.i].at, 6i64, ".note.")) { sec_type = 7i64; align = 4i64; }
     if (s.opt.format == OutFormat.Bin) {
         // Doc 03 section 5: in -f bin, sections default to 4-byte alignment
         // unless the source specifies otherwise.
@@ -880,9 +881,22 @@ pub func:parse_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:coun
             if (pending.i != 0i64) { discard(raw new_stmt(s, StmtKind.Empty, pending, loc)); }
             pos += 1i64;
             Tok:name_tok = raw peek(toks, pos, stop);
-            if (name_tok.kind == TokKind.Ident) {
+            if (name_tok.kind == TokKind.Ident || name_tok.kind == TokKind.Str) {
+                string:sname = raw tok_text(s, name_tok);
                 pos += 1i64;
-                s.cur_sec = raw ensure_section(s, raw tok_name(s, name_tok));
+                if (name_tok.kind == TokKind.Ident) {
+                    while (pos < stop) decreases stop - pos {
+                        Tok:nx = raw peek(toks, pos, stop);
+                        if (nx.space_before) { break; }
+                        if (nx.kind == TokKind.Minus || nx.kind == TokKind.Ident || nx.kind == TokKind.Number) {
+                            sname = sname + raw tok_text(s, nx);
+                            pos += 1i64;
+                            continue;
+                        }
+                        break;
+                    }
+                }
+                s.cur_sec = raw ensure_section(s, raw intern(s, sname));
                 s.sections[s.cur_sec.i].named = true;
                 if (s.sections[s.cur_sec.i].order < 0i64) {
                     s.sections[s.cur_sec.i].order = s.order_counter;

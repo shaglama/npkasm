@@ -1,0 +1,209 @@
+// .eh_frame unwind tables (WP-30, doc 03 section 4.3).
+//
+// Emits one CIE (version 1, augmentation "zR", code align 1, data align -8,
+// RA register 16, pcrel|sdata4 pointer encoding, initial CFA=rsp+8 and
+// rip at CFA-8) and one FDE per non-nounwind %proc, padded to 8 bytes with
+// DW_CFA_nop and without a zero terminator.
+
+mod:eh_frame;
+
+use "../contracts/handles.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+
+fixed int64:SHT_X86_64_UNWIND = 070000001hexi64;
+
+func:app_u8 = NIL(List<uint8>->:b, uint8:v) never fails {
+    drop list_push(b, v);
+    pass NIL;
+};
+
+func:app_u16 = NIL(List<uint8>->:b, uint64:v) never fails {
+    drop app_u8(b, v =>! uint8);
+    drop app_u8(b, (v >> 8u64) =>! uint8);
+    pass NIL;
+};
+
+func:app_u32 = NIL(List<uint8>->:b, uint64:v) never fails {
+    for (int64:i in 0i64...4i64) {
+        drop app_u8(b, (v >> ((i * 8i64) =>! uint64)) =>! uint8);
+    }
+    pass NIL;
+};
+
+func:set_u32 = NIL(List<uint8>->:b, int64:at, uint64:v) never fails {
+    for (int64:i in 0i64...4i64) {
+        (<-b)[at + i] = (v >> ((i * 8i64) =>! uint64)) =>! uint8;
+    }
+    pass NIL;
+};
+
+func:app_uleb = NIL(List<uint8>->:b, uint64:v) never fails {
+    uint64:x = v;
+    int64:guard = 10i64;
+    while (guard > 0i64) decreases guard {
+        guard -= 1i64;
+        uint8:byte = (x & 07Fhexu64) =>! uint8;
+        x = x >> 7u64;
+        if (x != 0u64) { byte = byte | 080hexu8; }
+        drop app_u8(b, byte);
+        if (x == 0u64) { break; }
+    }
+    pass NIL;
+};
+
+// DWARF x86-64 register numbers (doc 03 section 4.3):
+// rax 0, rdx 1, rcx 2, rbx 3, rsi 4, rdi 5, rbp 6, rsp 7, r8..r15 8..15.
+func:dwarf_reg = uint64(Reg:r) never fails {
+    int64:idx = raw reg_index(r);
+    if (idx == 0i64) { pass 0u64; }
+    if (idx == 1i64) { pass 2u64; }
+    if (idx == 2i64) { pass 1u64; }
+    if (idx == 3i64) { pass 3u64; }
+    if (idx == 4i64) { pass 7u64; }
+    if (idx == 5i64) { pass 6u64; }
+    if (idx == 6i64) { pass 4u64; }
+    if (idx == 7i64) { pass 5u64; }
+    pass idx =>! uint64;
+};
+
+func:emit_advance = NIL(List<uint8>->:b, uint64:delta) never fails {
+    if (delta == 0u64) { pass NIL; }
+    if (delta <= 63u64) {
+        drop app_u8(b, (040hexu8 | (delta =>! uint8)));
+    } else if (delta <= 255u64) {
+        drop app_u8(b, 002hexu8);
+        drop app_u8(b, delta =>! uint8);
+    } else if (delta <= 65535u64) {
+        drop app_u8(b, 003hexu8);
+        drop app_u16(b, delta);
+    } else {
+        drop app_u8(b, 004hexu8);
+        drop app_u32(b, delta);
+    }
+    pass NIL;
+};
+
+// Emit the single CIE (24 bytes, 8-byte aligned).
+func:emit_cie = NIL(List<uint8>->:b) never fails {
+    drop app_u32(b, 20u64);         // length = 20 (24 bytes total)
+    drop app_u32(b, 0u64);          // CIE_id = 0
+    drop app_u8(b, 1u8);            // version = 1
+    drop app_u8(b, 122u8);          // 'z'
+    drop app_u8(b, 82u8);           // 'R'
+    drop app_u8(b, 0u8);            // '\0'
+    drop app_u8(b, 1u8);            // code_alignment_factor = 1
+    drop app_u8(b, 078hexu8);       // data_alignment_factor = -8 (SLEB128)
+    drop app_u8(b, 16u8);           // return_address_register = 16 (rip)
+    drop app_u8(b, 1u8);            // augmentation_data_length = 1
+    drop app_u8(b, 01Bhexu8);       // DW_EH_PE_pcrel | DW_EH_PE_sdata4
+    // Initial instructions: DW_CFA_def_cfa rsp(7), 8; DW_CFA_offset rip(16), 1.
+    drop app_u8(b, 00Chexu8);
+    drop app_u8(b, 7u8);
+    drop app_u8(b, 8u8);
+    drop app_u8(b, 090hexu8);
+    drop app_u8(b, 1u8);
+    // Pad to 24 bytes with DW_CFA_nop.
+    drop app_u8(b, 0u8);
+    drop app_u8(b, 0u8);
+    pass NIL;
+};
+
+pub func:build_eh_frame = NIL(Session->:s) never fails {
+    if (s.opt.no_eh_frame) { pass NIL; }
+    int64:fde_count = 0i64;
+    for (int64:p in 1i64...s.procs.count) {
+        Proc:pr = s.procs[p];
+        if (!pr.nounwind && pr.last_stmt > pr.first_stmt) { fde_count += 1i64; }
+    }
+    if (fde_count == 0i64) { pass NIL; }
+
+    int64:eh_idx = s.aux_sections.count;
+    List<uint8>:bytes = raw list_init::<uint8>(24i64 + fde_count * 48i64);
+    drop emit_cie(@bytes);
+
+    for (int64:p in 1i64...s.procs.count) {
+        Proc:pr = s.procs[p];
+        if (pr.nounwind || pr.last_stmt <= pr.first_stmt) { continue; }
+        uint64:start_off = s.stmts[pr.first_stmt].offset;
+        uint64:stop_off = s.stmts[pr.last_stmt].offset;
+        uint64:proc_len = is (stop_off >= start_off) : (stop_off - start_off) : 0u64;
+
+        int64:fde_start = bytes.count;
+        drop app_u32(@bytes, 0u64);                         // length (patched below)
+        drop app_u32(@bytes, (fde_start + 4i64) =>! uint64);// CIE_pointer
+        // pc_begin: R_X86_64_PC32 against proc's section symbol + start_off
+        drop list_push(@s.aux_fixups, AuxFixup{
+            aux_sec: eh_idx, off: (fde_start + 8i64) =>! uint64,
+            kind: AsmRelocKind.Pc32, sym_sec: pr.sec, target_aux: 0i64 - 1i64,
+            addend: start_off =>! int64 });
+        drop app_u32(@bytes, 0u64);                         // pc_begin placeholder
+        drop app_u32(@bytes, proc_len);                     // pc_range
+        drop app_u8(@bytes, 0u8);                           // augmentation_data_length = 0
+
+        uint64:cur_off = 0u64;
+        int64:ci = 0i64;
+        while (ci < s.cfi_ops.count) decreases s.cfi_ops.count - ci {
+            CfiOp:op = s.cfi_ops[ci];
+            if (op.proc.i != p) { ci += 1i64; continue; }
+            if (op.after_off > cur_off) {
+                drop emit_advance(@bytes, op.after_off - cur_off);
+                cur_off = op.after_off;
+            }
+            // Coalesce DefCfaRegister + DefCfaOffset at the same PC into DW_CFA_def_cfa.
+            if (op.op == CfiOpKind.DefCfaRegister && ci + 1i64 < s.cfi_ops.count) {
+                CfiOp:nxt = s.cfi_ops[ci + 1i64];
+                if (nxt.proc.i == p && nxt.after_off == op.after_off && nxt.op == CfiOpKind.DefCfaOffset) {
+                    drop app_u8(@bytes, 00Chexu8);
+                    drop app_uleb(@bytes, raw dwarf_reg(op.reg));
+                    drop app_uleb(@bytes, nxt.value =>! uint64);
+                    ci += 2i64;
+                    continue;
+                }
+            }
+            pick (op.op) {
+                (CfiOpKind.DefCfaOffset) {
+                    drop app_u8(@bytes, 00Ehexu8);
+                    drop app_uleb(@bytes, op.value =>! uint64);
+                },
+                (CfiOpKind.DefCfaRegister) {
+                    drop app_u8(@bytes, 00Dhexu8);
+                    drop app_uleb(@bytes, raw dwarf_reg(op.reg));
+                },
+                (CfiOpKind.OffsetReg) {
+                    uint64:dreg = raw dwarf_reg(op.reg);
+                    uint64:fact = ((0i64 - op.value) / 8i64) =>! uint64;
+                    if (dreg <= 63u64) {
+                        drop app_u8(@bytes, (080hexu8 | (dreg =>! uint8)));
+                    } else {
+                        drop app_u8(@bytes, 005hexu8);
+                        drop app_uleb(@bytes, dreg);
+                    }
+                    drop app_uleb(@bytes, fact);
+                },
+                (CfiOpKind.RestoreReg) {
+                    uint64:dreg = raw dwarf_reg(op.reg);
+                    if (dreg <= 63u64) {
+                        drop app_u8(@bytes, (0C0hexu8 | (dreg =>! uint8)));
+                    } else {
+                        drop app_u8(@bytes, 006hexu8);
+                        drop app_uleb(@bytes, dreg);
+                    }
+                }
+            }
+            ci += 1i64;
+        }
+        // Pad FDE to a multiple of 8 bytes with DW_CFA_nop (0x00).
+        while (((bytes.count - fde_start) % 8i64) != 0i64)
+            decreases 8i64 - ((bytes.count - fde_start) % 8i64) {
+            drop app_u8(@bytes, 0u8);
+        }
+        drop set_u32(@bytes, fde_start, (bytes.count - fde_start - 4i64) =>! uint64);
+    }
+
+    drop list_push(@s.aux_sections, AuxSection{
+        name: ".eh_frame", sec_type: SHT_X86_64_UNWIND, flags: 02hexu64,
+        align: 8i64, entsize: 0i64, bytes: move(bytes) });
+    pass NIL;
+};

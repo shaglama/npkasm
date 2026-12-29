@@ -23,6 +23,7 @@ use "./parse/parser.npk".*;
 use "./encode/table_gpr.npk".*;
 use "./layout/relax.npk".*;
 use "./emit/elf64.npk".*;
+use "./emit/eh_frame.npk".*;
 use "./emit/flat_bin_list.npk".*;
 use "./sema/proc_abi.npk".*;
 use "../.nitpick/lib/nfs.npk".*;
@@ -130,6 +131,7 @@ func:main = int32(cstring[]:argv) {
         if (s.opt.format == OutFormat.Bin) {
             drop emit_flat_bin(@s);
         } else {
+            drop build_eh_frame(@s);
             drop emit_elf64(@s, main_file);
         }
     }

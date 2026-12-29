@@ -226,6 +226,29 @@ pub struct:ListChunk = {
     int64:byte_len;
 };
 
+// One relocation inside a generated unwind or debug section (WP-30, WP-31).
+// Targets either a content section (`sym_sec != NO_SEC`) or another generated
+// section (`target_aux >= 0`).
+#[derive(Copy)]
+pub struct:AuxFixup = {
+    int64:aux_sec;
+    uint64:off;
+    AsmRelocKind:kind;
+    SecId:sym_sec;
+    int64:target_aux;
+    int64:addend;
+};
+
+// One generated unwind or debug section handed to elf64.npk.
+pub struct:AuxSection = {
+    string:name;
+    int64:sec_type;
+    uint64:flags;
+    int64:align;
+    int64:entsize;
+    List<uint8>:bytes;
+};
+
 pub struct:Session = {
     Options:opt;
     NioW:err;
@@ -305,6 +328,8 @@ pub struct:Session = {
     // what layout and the emitters make
     List<Fixup>:fixups;
     List<CfiOp>:cfi_ops;
+    List<AuxSection>:aux_sections;
+    List<AuxFixup>:aux_fixups;
     List<uint8>:out_bytes;      // the file being put together
     List<BinPatch>:bin_patches;
     bool:listing_on;
@@ -364,6 +389,8 @@ pub func:new_session = Session(move Options:opt) never fails {
         diag_notes: raw list_init::<DiagNote>(16i64),
         fixups: raw list_init::<Fixup>(256i64),
         cfi_ops: raw list_init::<CfiOp>(64i64),
+        aux_sections: raw list_init::<AuxSection>(8i64),
+        aux_fixups: raw list_init::<AuxFixup>(64i64),
         out_bytes: raw list_init::<uint8>(8192i64),
         bin_patches: raw list_init::<BinPatch>(64i64),
         listing_on: false,

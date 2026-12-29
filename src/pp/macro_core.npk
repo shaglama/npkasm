@@ -1400,9 +1400,9 @@ pub func:assemble = NIL(Session->:s, List<FileId>->:files) never fails {
         drop err(s, s.conds[i].loc, MAC_UNTERMINATED, "%if has no %endif");
     }
     if (s.in_proc.i != 0i64) {
-        drop err(s, s.procs[s.in_proc.i].loc, MAC_UNTERMINATED, "%proc has no %endproc");
-        s.procs[s.in_proc.i].last_stmt = s.stmts.count - 1i64;
-        s.in_proc = NO_PROC;
+        Loc:ploc = s.procs[s.in_proc.i].loc;
+        drop err(s, ploc, MAC_UNTERMINATED, "%proc has no %endproc");
+        drop close_proc(s, ploc);
     }
     if (s.in_struc) {
         drop err(s, s.struc_loc, MAC_UNTERMINATED, "struc has no endstruc");

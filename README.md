@@ -7,8 +7,8 @@ The plan is in [`roadmap/plan/`](roadmap/plan/README.md) — six documents,
 36 work packages, 25 gates.
 
 **Stage 4 is under way.** WP-25 (16- and 32-bit encoding), WP-26
-(layout), WP-27 (ELF64 relocations), and WP-28 (`-f bin`, `org`, and
-`-l` listings) are complete.
+(layout), WP-27 (ELF64 relocations), WP-28 (`-f bin`, `org`, and `-l`
+listings), and WP-30 (`.eh_frame` unwind tables) are complete.
 The assembler takes a NASM-profile subset (labels, `section`,
 `global`, `extern`, `common`, data and
 reserve directives, `equ`, `times`, `align`, `incbin`, `%define`,
@@ -64,8 +64,17 @@ nesting depth, `<rep>`/`<res>`/`<bin>` markers, and unsplit `[ ]`
 absolute and `( )` relative relocation fields. AT-17 compares listings
 line for line against NASM 3.01.
 
-Work remaining includes `-g` (DWARF 5 line tables), `.eh_frame` bytes,
-and the Stage 4/5 verification gates.
+Unwind tables (`.eh_frame`) are emitted automatically for every
+non-`nounwind` `%proc` (omitted with `--no-eh-frame`), with one CIE
+(`zR`, `pcrel|sdata4`) and one FDE per procedure tracking CFA and
+callee-saved register state across prologues, early returns, and
+epilogues. AT-18 checks Recipe 4's exact CIE/FDE bytes and rows,
+verifies `_Unwind_Backtrace` and GDB 17.1 `stepi` backtraces at every
+instruction across three `%proc` styles, and unwinds a C++ exception
+with callee-saved registers intact.
+
+Work remaining includes `-g` (DWARF 5 line tables), the encoder/proof
+suites, the macro guide and recipes, and the Stage 5 verification gates.
 Layout and prefix order follow doc 03 when several encodings would work.
 For example, npkasm emits `66` before `67` when both size prefixes
 appear (matching doc 03 §2 where NASM 3.01 writes `67 66`), keeps
@@ -92,6 +101,7 @@ python3 tests/at15_layout.py  # Stage 4 layout and short branches
 python3 tests/at16_reloc.py   # Stage 4 ELF64 relocations and linked TLS
 python3 tests/at14_bin.py     # Stage 4 -f bin, bits 16/32 and QEMU boot sector
 python3 tests/at17_list.py    # Stage 4 -l listings compared with NASM 3.01
+python3 tests/at18_ehframe.py # Stage 4 .eh_frame, GDB stepi and C++ throw unwind
 ```
 
 `scripts/toolchain.sh` clones the Nitpick commit pinned in
