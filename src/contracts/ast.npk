@@ -79,6 +79,9 @@ pub struct:EffAddr = {
 pub enum:OperandKind = { RegOp; MemOp; ImmOp; };
 
 #[derive(Copy)]
+pub enum:BranchHint = { Auto; Short; Near; };
+
+#[derive(Copy)]
 pub struct:Operand = {
     OperandKind:kind;
     Reg:reg;
@@ -86,6 +89,7 @@ pub struct:Operand = {
     ExprId:imm;
     int64:size;         // bytes; 0 when the source doesn't say
     bool:strict;
+    BranchHint:branch;
     Loc:loc;
 };
 
@@ -95,7 +99,7 @@ pub fixed EffAddr:NO_EA = EffAddr{
 
 pub fixed Operand:NO_OPERAND = Operand{
     kind: OperandKind.ImmOp, reg: NO_REG, ea: NO_EA, imm: NO_EXPR,
-    size: 0i64, strict: false, loc: NO_LOC };
+    size: 0i64, strict: false, branch: BranchHint.Auto, loc: NO_LOC };
 
 // --- instructions and statements ----------------------------------------------
 
@@ -133,11 +137,11 @@ pub struct:Stmt = {
     Loc:loc;
     int64:bits;         // 64, 32 or 16
     uint64:offset;      // filled in by layout, in its section
-    int64:latch;        // its layout latch, or -1
+    int64:latch;        // first of its consecutive layout latches, or -1
 };
 
 #[derive(Copy)]
-pub enum:DataKind = { ExprItem; StrItem; FloatItem; };
+pub enum:DataKind = { ExprItem; StrItem; FloatItem; BinItem; };
 
 #[derive(Copy)]
 pub struct:DataItem = {
@@ -151,15 +155,33 @@ pub struct:DataItem = {
 // A layout latch: one choice between a short and a long form (doc 03
 // section 3.1). It goes from short to long and never back.
 #[derive(Copy)]
-pub enum:LatchKind = { BranchLatch; DispLatch; ImmLatch; };
+pub enum:LatchKind = { BranchLatch; DispLatch; ZeroDispLatch; ImmLatch; };
 
 #[derive(Copy)]
 pub struct:Latch = {
     LatchKind:kind;
     StmtId:stmt;
+    ExprId:expr;
     bool:long_form;
-    bool:forced_short;  // `short`, loop, jrcxz: no long form exists
+    int64:repeat;     // per-copy choices under times, or -1
+    ImmKind:narrow;
+    ImmKind:wide;
 };
+
+// Only repeated instructions with variable widths need per-copy state.
+// A bit for each field choice and a cached length fit in two bytes.
+#[derive(Copy)]
+pub struct:CopyWidth = { uint8:longs; int8:length; };
+pub struct:RepeatedInsn = { List<CopyWidth>:copies; };
+
+// A field left free here takes the encoder's ordinary shortest form.
+#[derive(Copy)]
+pub struct:Widths = {
+    ImmKind:imm;
+    int64:disp;         // -1 free, 0 omitted, 1 or 4 bytes
+};
+
+pub fixed Widths:FREE_WIDTHS = Widths{ imm: ImmKind.None, disp: 0i64 - 1i64 };
 
 // --- sections, fixups, unwind ---------------------------------------------------
 //
@@ -241,4 +263,6 @@ pub struct:Encoded = {
     uint8[15]:bytes;
     int64:count;
     EncField[2]:fields;
+    ImmKind:imm;        // chosen row's first immediate and its widest alternative
+    ImmKind:widest;
 };

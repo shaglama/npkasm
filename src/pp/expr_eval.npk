@@ -47,7 +47,7 @@ func:eval_at = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, bool:pp, int64
                     pass Value{ class: ValueClass.Sec, bits: sym.value, sec: sym.sec, sym: n.sym, place: n.loc };
                 },
                 (SymKind.EquSym) {
-                    pass raw eval_at(s, sym.equ, sec, at, pp, depth + 1i64);
+                    pass raw eval_at(s, sym.equ, sym.sec, sym.value, pp, depth + 1i64);
                 },
                 (*) {
                     // External, common, and not-yet-defined alike: the name

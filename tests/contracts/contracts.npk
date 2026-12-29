@@ -33,7 +33,7 @@ func:types_round_trip = bool() never fails {
                           disp: ExprId{ i: 1i64 }, rel: false, wrt: WrtKind.None,
                           seg: 0i64 - 1i64, width: DispWidth.Free, addr_size: 8i64 };
     Operand:o = Operand{ kind: OperandKind.MemOp, reg: NO_REG, ea: ea, imm: NO_EXPR,
-                         size: 8i64, strict: false, loc: t.loc };
+                         size: 8i64, strict: false, branch: BranchHint.Auto, loc: t.loc };
     if (o.kind != OperandKind.MemOp || (raw reg_index(o.ea.base)) != 5i64) { pass false; }
 
     Stmt:st = Stmt{ kind: StmtKind.InsnStmt, sec: SecId{ i: 1i64 }, label: NO_SYM,

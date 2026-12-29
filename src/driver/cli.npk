@@ -58,7 +58,7 @@ func:opt_rows = OptRow[24]() never fails {
         OptRow{ name: "--expand", act: ACT_EXPAND, takes: 0i64, word: "", help: "preprocess only (-E says the same)" },
         OptRow{ name: "--trace-macro", act: ACT_TRACE, takes: 2i64, word: "<name>", help: "trace one macro's expansions step by step" },
         OptRow{ name: "--abi-check", act: ACT_ABI, takes: 2i64, word: "<off|warn|error>", help: "%proc stack and register checks (default warn)" },
-        OptRow{ name: "--relax-max-passes", act: ACT_RELAX, takes: 2i64, word: "<N>", help: "layout passes before long forms are taken (default 64)" },
+        OptRow{ name: "--relax-max-passes", act: ACT_RELAX, takes: 2i64, word: "<N>", help: "layout passes before long forms are taken (default 64, 0 unlimited)" },
         OptRow{ name: "--rel-default", act: ACT_RELDEF, takes: 0i64, word: "", help: "start in default rel" },
         OptRow{ name: "--no-eh-frame", act: ACT_NOEH, takes: 0i64, word: "", help: "write no .eh_frame" },
         OptRow{ name: "--debug-macros", act: ACT_DBGMAC, takes: 2i64, word: "<call|body>", help: "which line a macro's instructions own in -g" },

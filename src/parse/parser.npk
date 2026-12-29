@@ -457,12 +457,8 @@ func:parse_operand = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:s
             t = raw peek(toks, <-pos, stop);
         }
     }
-    if (raw tok_is(s, t, "short")) {
-        drop err(s, t.loc, ENC_NO_FORM, "short branches come with layout's latches, which aren't built yet");
-        <-pos += 1i64;
-        t = raw peek(toks, <-pos, stop);
-    }
-    if (raw tok_is(s, t, "near")) {
+    if (raw tok_is(s, t, "short") || raw tok_is(s, t, "near")) {
+        op.branch = is (raw tok_is(s, t, "short")) : BranchHint.Short : BranchHint.Near;
         <-pos += 1i64;
         t = raw peek(toks, <-pos, stop);
     }
@@ -499,8 +495,34 @@ func:parse_operand = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:s
 
 // --- statements -------------------------------------------------------------
 
+// Check this while parsing, before later definitions can hide a forward
+// reference. In particular (end - $$) could look absolute after parsing.
+func:known_here = bool(Session->:s, ExprId:e, int64:depth) never fails {
+    if (e.i == 0i64) { pass true; }
+    if (depth > 128i64) { pass false; }
+    ExprNode:n = s.exprs[e.i];
+    if (n.op == ExprOp.Sym) {
+        AsmSym:sym = s.syms[n.sym.i];
+        if (sym.kind == SymKind.EquSym) { pass raw known_here(s, sym.equ, depth + 1i64); }
+        pass sym.kind == SymKind.LabelSym;
+    }
+    pass raw known_here(s, n.lhs, depth + 1i64) && raw known_here(s, n.rhs, depth + 1i64) &&
+         raw known_here(s, n.third, depth + 1i64);
+};
+
+func:parse_critical = ExprId(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop) never fails {
+    Loc:loc = (raw peek(toks, <-pos, stop)).loc;
+    ExprId:e = raw parse_expr(s, toks, pos, stop, 0i64);
+    if (!(raw known_here(s, e, 0i64))) {
+        drop err(s, loc, EXP_FORWARD, "");
+        pass raw const_node(s, 0u64, loc);
+    }
+    pass e;
+};
+
 pub func:new_stmt = StmtId(Session->:s, StmtKind:kind, SymId:label, Loc:loc) never fails {
-    if (s.sections[s.cur_sec.i].order < 0i64) {
+    // An equ has a place for $, but doesn't introduce a content section.
+    if (s.sections[s.cur_sec.i].order < 0i64 && (label.i == 0i64 || s.syms[label.i].kind != SymKind.EquSym)) {
         s.sections[s.cur_sec.i].order = s.order_counter;
         s.order_counter += 1i64;
     }
@@ -749,6 +771,9 @@ pub func:parse_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:coun
         } else {
             s.syms[sym.i].kind = SymKind.EquSym;
             s.syms[sym.i].equ = e;
+            // Anchor $ and $$ at the definition, even across layout passes.
+            s.syms[sym.i].sec = s.cur_sec;
+            discard(raw new_stmt(s, StmtKind.Empty, sym, head.loc));
             s.syms[sym.i].defined = true;
             s.syms[sym.i].defined_at = head.loc;
         }
@@ -792,7 +817,7 @@ pub func:parse_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:coun
     ExprId:times = NO_EXPR;
     if (raw tok_is(s, head, "times")) {
         pos += 1i64;
-        times = raw parse_expr(s, toks, @pos, stop, 0i64);
+        times = raw parse_critical(s, toks, @pos, stop);
         head = raw peek(toks, pos, stop);
     }
     Loc:loc = head.loc;
@@ -870,7 +895,7 @@ pub func:parse_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:coun
         if (raw tok_is(s, head, "org")) {
             pos += 1i64;
             StmtId:st = raw new_stmt(s, StmtKind.OrgStmt, pending, loc);
-            ExprId:org_expr = raw parse_expr(s, toks, @pos, stop, 0i64);
+            ExprId:org_expr = raw parse_critical(s, toks, @pos, stop);
             s.stmts[st.i].times = org_expr;
             drop expect_end(s, toks, pos, stop); pass NIL;
         }
@@ -879,7 +904,7 @@ pub func:parse_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:coun
             pos += 1i64;
             StmtId:st = raw new_stmt(s, StmtKind.AlignStmt, pending, loc);
             s.stmts[st.i].elem_size = is (is_b) : 1i64 : 0i64;
-            ExprId:align_expr = raw parse_expr(s, toks, @pos, stop, 0i64);
+            ExprId:align_expr = raw parse_critical(s, toks, @pos, stop);
             s.stmts[st.i].times = align_expr;
             drop expect_end(s, toks, pos, stop); pass NIL;
         }
@@ -896,7 +921,7 @@ pub func:parse_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:coun
                 while ((raw peek(toks, pos, stop)).kind == TokKind.Comma) unbounded {
                     pos += 1i64;
                     Loc:eloc = (raw peek(toks, pos, stop)).loc;
-                    ExprId:e = raw parse_expr(s, toks, @pos, stop, 0i64);
+                    ExprId:e = raw parse_critical(s, toks, @pos, stop);
                     drop list_push(@s.data_items, DataItem{
                         kind: DataKind.ExprItem, expr: e, str_off: 0i64, str_len: 0i64, loc: eloc });
                 }
@@ -923,7 +948,7 @@ pub func:parse_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:coun
             s.stmts[st.i].elem_size = rw;
             s.stmts[st.i].times = times;
             int64:first_item = s.data_items.count;
-            ExprId:e = raw parse_expr(s, toks, @pos, stop, 0i64);
+            ExprId:e = raw parse_critical(s, toks, @pos, stop);
             drop list_push(@s.data_items, DataItem{
                 kind: DataKind.ExprItem, expr: e, str_off: 0i64, str_len: 0i64, loc: loc });
             s.stmts[st.i].data_first = first_item;

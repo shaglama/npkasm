@@ -948,8 +948,7 @@ func:m_shift = NIL(List<InsnDesc>->:rows, MnemId:m, ModRmKind:digit) never fails
     pass NIL;
 };
 
-// The core integer set beyond the thin ten (WP-21). Near branches only:
-// the short forms need layout's latches and arrive with WP-26.
+// The core integer set beyond the thin ten (WP-21).
 func:rows_core = NIL(List<InsnDesc>->:rows) never fails {
     // The rest of the ALU group, in the same five shapes as add's.
     drop alu(rows, MNEM_OR, ModRmKind.Slash1, 008hexu8, 009hexu8, 00Ahexu8, 00Bhexu8, 00Chexu8, 00Dhexu8);
@@ -1185,7 +1184,7 @@ func:rows_core = NIL(List<InsnDesc>->:rows) never fails {
     drop m_rm_reg(rows, MNEM_CRC32, 2u8, 0F2hexu8, 0F1hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, true, 0u8);
     drop m_rm_reg(rows, MNEM_CRC32, 2u8, 0F2hexu8, 0F1hexu8, OperandPat.Rm16, OperandPat.Reg32, OpSize.O32, true, 0u8);
     drop m_rm_reg(rows, MNEM_CRC32, 2u8, 0F2hexu8, 0F0hexu8, OperandPat.Rm8, OperandPat.Reg32, OpSize.O32, true, 0u8);
-    // Near conditional branches and sets and moves: the condition stands
+    // Conditional branches and sets and moves: the condition stands
     // in the opcode's low four bits, and each has its own mnemonic here.
     MnemId[16]:jcc = [MNEM_JO, MNEM_JNO, MNEM_JB, MNEM_JAE, MNEM_JE, MNEM_JNE, MNEM_JBE, MNEM_JA,
                       MNEM_JS, MNEM_JNS, MNEM_JP, MNEM_JNP, MNEM_JL, MNEM_JGE, MNEM_JLE, MNEM_JG];
@@ -1194,6 +1193,7 @@ func:rows_core = NIL(List<InsnDesc>->:rows) never fails {
     MnemId[16]:cmovcc = [MNEM_CMOVO, MNEM_CMOVNO, MNEM_CMOVB, MNEM_CMOVAE, MNEM_CMOVE, MNEM_CMOVNE, MNEM_CMOVBE, MNEM_CMOVA,
                          MNEM_CMOVS, MNEM_CMOVNS, MNEM_CMOVP, MNEM_CMOVNP, MNEM_CMOVL, MNEM_CMOVGE, MNEM_CMOVLE, MNEM_CMOVG];
     for (int64:cc in 0i64...16i64) {
+        drop m_rel(rows, jcc[cc], 0u8, 070hexu8 + (cc =>! uint8), ImmKind.Rel8);
         drop m_rel(rows, jcc[cc], 1u8, 080hexu8 + (cc =>! uint8), ImmKind.Rel32);
         drop m_rm(rows, setcc[cc], 1u8, 0u8, 090hexu8 + (cc =>! uint8), ModRmKind.Slash0, OperandPat.Rm8, OpSize.Fixed, 0u8);
         drop m_rm_reg(rows, cmovcc[cc], 1u8, 0u8, 040hexu8 + (cc =>! uint8), OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, true, 0u8);
@@ -1338,23 +1338,16 @@ pub func:build_rows = List<InsnDesc>() never fails {
     drop rm_reg(@rows, MNEM_LEA, 08Dhexu8, OperandPat.Mem, OperandPat.Reg64, OpSize.O64, true, 0u8);
     drop rm_reg(@rows, MNEM_LEA, 08Dhexu8, OperandPat.Mem, OperandPat.Reg32, OpSize.O32, true, 0u8);
     drop rm_reg(@rows, MNEM_LEA, 08Dhexu8, OperandPat.Mem, OperandPat.Reg16, OpSize.O16, true, 0u8);
-    // call and jmp: a 32-bit relative branch, or through r/m64.
-    r = raw base_row(MNEM_CALL, 0E8hexu8);
-    r.ops = [OperandPat.Imm, OperandPat.None, OperandPat.None, OperandPat.None];
-    r.route = [OperandRoute.Imm0, OperandRoute.None, OperandRoute.None, OperandRoute.None];
-    r.imm = [ImmKind.Rel32, ImmKind.None];
-    drop list_push(@rows, r);
+    // call and jmp: relative, or through r/m64.
+    drop m_rel(@rows, MNEM_CALL, 0u8, 0E8hexu8, ImmKind.Rel32);
     r = raw base_row(MNEM_CALL, 0FFhexu8);
     r.modrm = ModRmKind.Slash2;
     r.opsize = OpSize.Default64;
     r.ops = [OperandPat.Rm64, OperandPat.None, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None, OperandRoute.None];
     drop list_push(@rows, r);
-    r = raw base_row(MNEM_JMP, 0E9hexu8);
-    r.ops = [OperandPat.Imm, OperandPat.None, OperandPat.None, OperandPat.None];
-    r.route = [OperandRoute.Imm0, OperandRoute.None, OperandRoute.None, OperandRoute.None];
-    r.imm = [ImmKind.Rel32, ImmKind.None];
-    drop list_push(@rows, r);
+    drop m_rel(@rows, MNEM_JMP, 0u8, 0EBhexu8, ImmKind.Rel8);
+    drop m_rel(@rows, MNEM_JMP, 0u8, 0E9hexu8, ImmKind.Rel32);
     r = raw base_row(MNEM_JMP, 0FFhexu8);
     r.modrm = ModRmKind.Slash4;
     r.opsize = OpSize.Default64;

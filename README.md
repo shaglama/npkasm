@@ -6,8 +6,9 @@ least as good as NASM's and a macro guide that explains it properly.
 The plan is in [`roadmap/plan/`](roadmap/plan/README.md) — six documents,
 36 work packages, 25 gates.
 
-**Status: Stage 3 is done.** The assembler takes a NASM-profile
-subset (labels, `section`, `global`, `extern`, `common`, data and
+**Stage 4 is under way.** WP-26 and its AT-15 layout gate are complete.
+The assembler takes a NASM-profile subset (labels, `section`,
+`global`, `extern`, `common`, data and
 reserve directives, `equ`, `times`, `align`, `incbin`, `%define`,
 `%xdefine`, `%assign`, `%undef`, `%include`, and `%macro` with
 arguments, defaults, a greedy tail, ranges, `%0`, `%00`, condition
@@ -16,9 +17,9 @@ splices, the string operations, and npkasm's own typed parameter
 contracts, `%scope`/`%let` and `%for`) and the core instruction set -- the integer
 instructions, SSE through AVX2, BMI1/2, floating-point data in five
 exactly-rounded formats, native structures, and `%proc` frame
-checking -- into an ELF64 object whose bytes and relocations equal
-NASM 3.01's. The full
-command line of doc 00 is parsed from one table that also prints
+checking -- into an ELF64 object. The tests compare instruction bytes
+and relocations with NASM 3.01. The full command line of doc 00 is parsed
+from one table that also prints
 `--help`; `--json-diag` emits the schema-checked report of the
 contracts; every `%include` and `incbin` lookup goes through the
 kernel-contained `nfs.open_beneath`. Gates AT-01 (the seed), AT-02
@@ -28,11 +29,21 @@ AT-03 (42 place-and-trace cases, 1,000 sampled bytes of a 100,000-line
 file), AT-06 through AT-13 (expansion text, effective addresses,
 directives, `%proc` findings, and 300 instruction forms byte-equal
 to the reference's, 735 float conversions against IEEE by way of
-CPython) pass; `-E` and `--trace-macro` work. `tests/stage3.sh` runs
-them all. What isn't built yet is refused by name, never guessed at:
-`-f bin`, `-g`, `-l`, short branches, `.eh_frame` bytes, and the rest
-of the plan's stages 4–5. Known divergences are the named ones: dy
-takes no float (no 256-bit format is named), and `%use smartalign`
+CPython) pass. `-E` and `--trace-macro` work. `tests/stage3.sh` runs
+every gate through Stage 3.
+
+Layout starts local jumps short and widens branches, displacements and
+immediates as needed. `short` fixes a branch at one displacement byte
+and `near` fixes it at four. After 64 changing passes the remaining
+choices take their long forms. Use `--relax-max-passes=N` to change
+that budget (zero removes the cap) and `-w+relax-limit` to report the
+fallback. AT-15 checks the 35-pass cascade and 5,000 chained jumps.
+
+Work remaining includes `-f bin`, `-g`, `-l`, and `.eh_frame` bytes.
+Layout follows doc 03 when several encodings would work. For example,
+npkasm keeps `jmp near $` wide even when NASM 3.01 shortens it, and
+can fit a forward label difference in a byte where NASM uses a dword.
+`dy` takes no float (no 256-bit format is named), and `%use smartalign`
 uses the Intel SDM long-NOP table where the reference's package
 jumps over padding instead.
 
@@ -47,6 +58,7 @@ scripts/toolchain.sh          # the pinned Nitpick compiler, into .nitpick/
 scripts/build.sh src/npkasm.npk
 ./build/npkasm --help
 tests/stage3.sh               # every gate through Stage 3
+python3 tests/at15_layout.py  # Stage 4 layout and short branches
 ```
 
 `scripts/toolchain.sh` clones the Nitpick commit pinned in

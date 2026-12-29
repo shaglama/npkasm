@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """AT-12 (core set): instruction encodings against the oracle.
 
-Each case is one instruction (branches aim at an external symbol, so
-both assemblers must use the 32-bit form; short branches are WP-26's).
+Each case is one instruction. Branches aim at an external symbol, so
+both assemblers must use the 32-bit form. AT-15 covers short branches.
 The whole corpus assembles in one file per side and the .text contents
 must agree byte for byte — with the failing line named by counting.
 """

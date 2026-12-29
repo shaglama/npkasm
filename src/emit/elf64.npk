@@ -159,7 +159,7 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
                 shndx = 065522i64;
                 value = (sym.common_align =>! uint64);
             } else if (sym.kind == SymKind.EquSym) {
-                Value:v = raw eval_expr(s, sym.equ, s.cur_sec, 0u64);
+                Value:v = raw eval_expr(s, sym.equ, sym.sec, sym.value);
                 if (v.class == ValueClass.Sec) { shndx = elf_index[v.sec.i]; value = v.bits; }
                 else { shndx = 065521i64; value = v.bits; }
             }
@@ -232,25 +232,35 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
         else { nm = ".note.GNU-stack"; }
         outs[i].name_off = raw strtab_add(@shstr, nm);
     }
+    // Bound the complete file before writing any padding. NOBITS has
+    // a section size but consumes no space after its aligned offset.
+    outs[shstrndx - 1i64].size = shstr.count =>! uint64;
+    uint64:next = 64u64;
+    for (int64:i in 0i64...outs.count) {
+        uint64:al = is (outs[i].align > 1i64) : (outs[i].align =>! uint64) : 1u64;
+        next = (next + al - 1u64) / al * al;
+        outs[i].offset = next;
+        if (outs[i].sec_type != 8i64) { next = next + outs[i].size; }
+        if (next > 2147483647u64) { drop fatal(s, NO_LOC, LAY_TOO_BIG, ""); pass NIL; }
+    }
+    if ((next + 7u64) / 8u64 * 8u64 + (shnum =>! uint64) * 64u64 > 2147483647u64) {
+        drop fatal(s, NO_LOC, LAY_TOO_BIG, "");
+        pass NIL;
+    }
     // The file itself: the header's 64 bytes first, patched at the end.
     drop list_clear(@s.out_bytes);
     for (int64:i in 0i64...64i64) { drop app_u8(@s.out_bytes, 0u8); }
     for (int64:i in 0i64...outs.count) {
-        int64:al = is (outs[i].align > 1i64) : outs[i].align : 1i64;
-        while ((s.out_bytes.count % al) != 0i64) decreases al - (s.out_bytes.count % al) {
+        for (int64:k in s.out_bytes.count...(outs[i].offset =>! int64)) {
+            discard(k);
             drop app_u8(@s.out_bytes, 0u8);
         }
-        outs[i].offset = s.out_bytes.count =>! uint64;
         OutSec:o = outs[i];
         if (o.kind == 0i64) {
             if (s.sections[o.from.i].sec_type != 8i64) {
                 for (int64:k in 0i64...s.sections[o.from.i].bytes.count) {
                     drop app_u8(@s.out_bytes, s.sections[o.from.i].bytes[k]);
                 }
-                // Any gap between the written bytes and the laid-out size
-                // (there shouldn't be one) is zeros.
-                int64:have = ((s.out_bytes.count =>! uint64) - outs[i].offset) =>! int64;
-                for (int64:k in have...(o.size =>! int64)) { drop app_u8(@s.out_bytes, 0u8); }
             }
         } else if (o.kind == 1i64) {
             for (int64:k in 0i64...s.fixups.count) {
@@ -274,7 +284,6 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
         } else if (o.kind == 3i64) {
             for (int64:k in 0i64...strtab.count) { drop app_u8(@s.out_bytes, strtab[k]); }
         } else if (o.kind == 4i64) {
-            outs[i].size = shstr.count =>! uint64;
             for (int64:k in 0i64...shstr.count) { drop app_u8(@s.out_bytes, shstr[k]); }
         }
     }

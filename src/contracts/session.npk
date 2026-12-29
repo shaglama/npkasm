@@ -252,6 +252,7 @@ pub struct:Session = {
     List<ExprNode>:exprs;
     List<DataItem>:data_items;
     List<Latch>:latches;
+    List<RepeatedInsn>:repeated;
     List<Proc>:procs;
     SecId:cur_sec;
     SymId:cur_global;           // the label .locals belong to
@@ -313,6 +314,7 @@ pub func:new_session = Session(move Options:opt) never fails {
         exprs: raw list_init::<ExprNode>(1024i64),
         data_items: raw list_init::<DataItem>(256i64),
         latches: raw list_init::<Latch>(64i64),
+        repeated: raw list_init::<RepeatedInsn>(4i64),
         procs: raw list_init::<Proc>(8i64),
         cur_sec: NO_SEC, cur_global: NO_SYM, bits: 64i64, default_rel: false,
         org_value: 0u64, has_org: false,
