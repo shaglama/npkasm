@@ -6,10 +6,11 @@ least as good as NASM's and a macro guide that explains it properly.
 The plan is in [`roadmap/plan/`](roadmap/plan/README.md) — six documents,
 36 work packages, 25 gates.
 
-**Stage 4 is under way.** WP-25 (16- and 32-bit encoding), WP-26
+**Stage 4 is nearly complete.** WP-25 (16- and 32-bit encoding), WP-26
 (layout), WP-27 (ELF64 relocations), WP-28 (`-f bin`, `org`, and `-l`
 listings), WP-29 (full ELF64 objects), WP-30 (`.eh_frame` unwind
-tables), and WP-31 (DWARF 5 `-g` line tables) are complete.
+tables), WP-31 (DWARF 5 `-g` line tables), and WP-32 (Rung 1 encoder
+unit suite and Z3 bit-vector proofs) are complete.
 The assembler takes a NASM-profile subset (labels, `section`,
 `global`, `extern`, `common`, data and
 reserve directives, `equ`, `times`, `align`, `incbin`, `%define`,
@@ -85,8 +86,15 @@ with `llvm-dwarfdump-20 --verify`, checks GDB 17.1 stops in both macro
 modes across an `%include`d file and two executable sections, and checks
 prefix-mapped reproducibility.
 
-Work remaining includes the encoder/proof suites (WP-32), the macro
-guide and 12 recipes (WP-15), and the Stage 5 verification gates.
+Encoder verification (WP-32) runs 636 cases in `tests/unit_encoder.py`
+(Rung 1 / AT-12: doc 03's known answers, 64-/32-/16-bit GPR/SIMD/VEX/BMI
+neighbours against NASM 3.01, and refusals) and Z3 4.16.0 bit-vector
+equivalence proofs over unoptimized `npkc` LLVM IR in `tests/proofs.py`
+(AT-20: 14 packers and range tests, each with a mutant counterexample
+and poison/unsupported-IR self-tests).
+
+Work remaining includes the macro guide and 12 recipes (WP-15 / AT-08)
+and the Stage 5 verification gates.
 Layout and prefix order follow doc 03 when several encodings would work.
 For example, npkasm emits `66` before `67` when both size prefixes
 appear (matching doc 03 §2 where NASM 3.01 writes `67 66`), keeps
@@ -114,7 +122,9 @@ python3 tests/at16_reloc.py   # Stage 4 ELF64 relocations and linked TLS
 python3 tests/at14_bin.py     # Stage 4 -f bin, bits 16/32 and QEMU boot sector
 python3 tests/at17_list.py    # Stage 4 -l listings compared with NASM 3.01
 python3 tests/at18_ehframe.py # Stage 4 .eh_frame, GDB stepi and C++ throw unwind
-python3 tests/at19_dwarf.py   # Stage 4 DWARF 5 -g, GDB stops and --debug-prefix-map
+python3 tests/at19_dwarf.py          # Stage 4 DWARF 5 -g, GDB stops and --debug-prefix-map
+python3 tests/unit_encoder.py        # Stage 4 Rung 1 (636 encoder cases)
+build/venv/bin/python tests/proofs.py # Stage 4 AT-20 Z3 LLVM IR bit-vector proofs
 ```
 
 `scripts/toolchain.sh` clones the Nitpick commit pinned in

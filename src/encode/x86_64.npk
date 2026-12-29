@@ -302,17 +302,25 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
     if (((<-insn).prefixes & 01hexu8) != 0u8) {
         if (rm_at < 0i64 || (<-insn).ops[rm_at].kind != OperandKind.MemOp) { pass 3i64; }
     }
+    // In 64-bit mode, 0x90 is NOP and does not zero-extend eax into rax,
+    // so `xchg eax, eax` must use the 0x87 ModR/M form (87 C0).
+    if ((<-insn).mnem.i == MNEM_XCHG.i && bits == 64i64 && (<-row).opcode == 090hexu8 &&
+        (<-row).opsize == OpSize.O32 && low3_at >= 0i64 &&
+        (raw reg_index((<-insn).ops[low3_at].reg)) == 0i64) {
+        pass 1i64;
+    }
     out.count = 0i64;
     out.fields = [NO_FIELD, NO_FIELD];
     int64:nfields = 0i64;
     bool:is_vex = (<-row).enc == EncKind.Vex;
     int64:vvvv_at = raw at_route(row, OperandRoute.VexVvvv, nops);
-    // The prefix bytes, in the order doc 03 section 2 names. A VEX row
-    // folds its own into the VEX bytes; only a segment override and an
-    // address-size byte may stand in front of those.
+    // The prefix bytes, in the order doc 03 section 2 names. Mandatory F2/F3
+    // opcode prefixes (tzcnt, lzcnt, popcnt, crc32, scalar SSE) sit directly
+    // before REX/0F, after any operand/address size override. A VEX row folds
+    // its own into the VEX bytes; only a segment override and 67 may precede it.
     if (!is_vex && ((<-insn).prefixes & 01hexu8) != 0u8) { discard(raw pushb(out, 0F0hexu8)); }
-    if (!is_vex && (((<-insn).prefixes & 04hexu8) != 0u8 || (<-row).prefix == 0F2hexu8)) { discard(raw pushb(out, 0F2hexu8)); }
-    else if (!is_vex && (((<-insn).prefixes & 02hexu8) != 0u8 || (<-row).prefix == 0F3hexu8)) { discard(raw pushb(out, 0F3hexu8)); }
+    if (!is_vex && ((<-insn).prefixes & 04hexu8) != 0u8) { discard(raw pushb(out, 0F2hexu8)); }
+    else if (!is_vex && ((<-insn).prefixes & 02hexu8) != 0u8) { discard(raw pushb(out, 0F3hexu8)); }
     if (mem_at >= 0i64 && (<-insn).ops[mem_at].ea.seg >= 0i64) {
         discard(raw pushb(out, raw seg_byte((<-insn).ops[mem_at].ea.seg)));
     }
@@ -321,6 +329,9 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
     }
     if (mem_at >= 0i64 && raw needs_67(bits, (<-insn).ops[mem_at].ea.addr_size)) {
         discard(raw pushb(out, 067hexu8));
+    }
+    if (!is_vex && ((<-row).prefix == 0F2hexu8 || (<-row).prefix == 0F3hexu8)) {
+        discard(raw pushb(out, (<-row).prefix));
     }
     // REX.
     bool:w = (<-row).opsize == OpSize.O64;

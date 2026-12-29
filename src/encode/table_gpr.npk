@@ -1206,8 +1206,9 @@ func:rows_core = NIL(List<InsnDesc>->:rows) never fails {
     drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F1hexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, false, 0u8);
     drop m_rm_reg(rows, MNEM_CRC32, 2u8, 0F2hexu8, 0F1hexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, true, 0u8);
     drop m_rm_reg(rows, MNEM_CRC32, 2u8, 0F2hexu8, 0F1hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, true, 0u8);
-    drop m_rm_reg(rows, MNEM_CRC32, 2u8, 0F2hexu8, 0F1hexu8, OperandPat.Rm16, OperandPat.Reg32, OpSize.O32, true, 0u8);
+    drop m_rm_reg(rows, MNEM_CRC32, 2u8, 0F2hexu8, 0F1hexu8, OperandPat.Rm16, OperandPat.Reg32, OpSize.O16, true, 0u8);
     drop m_rm_reg(rows, MNEM_CRC32, 2u8, 0F2hexu8, 0F0hexu8, OperandPat.Rm8, OperandPat.Reg32, OpSize.O32, true, 0u8);
+    drop m_rm_reg(rows, MNEM_CRC32, 2u8, 0F2hexu8, 0F0hexu8, OperandPat.Rm8, OperandPat.Reg64, OpSize.O32, true, 0u8);
     // Conditional branches and sets and moves: the condition stands
     // in the opcode's low four bits, and each has its own mnemonic here.
     MnemId[16]:jcc = [MNEM_JO, MNEM_JNO, MNEM_JB, MNEM_JAE, MNEM_JE, MNEM_JNE, MNEM_JBE, MNEM_JA,
