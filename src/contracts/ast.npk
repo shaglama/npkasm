@@ -175,6 +175,8 @@ pub struct:StrucField = { StrId:owner; StrId:full; uint64:off; uint64:size; };
 pub struct:Section = {
     StrId:name;
     bool:named;         // the source named it: kept even empty (doc 01 s.6)
+    bool:has_attrs;
+    int64:order;        // first-appearance stamp; -1 until then     // attributes were said: a later line may not change them
     int64:sec_type;     // an ELF SHT_ value
     uint64:flags;       // ELF SHF_ values
     int64:align;

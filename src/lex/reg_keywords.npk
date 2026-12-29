@@ -23,6 +23,18 @@ pub func:text_reads_ci = bool(Session->:s, int64:at, int64:len, string:what) nev
     pass true;
 };
 
+// Whether a name begins with some text, case aside.
+pub func:name_starts = bool(Session->:s, StrId:name, string:what) never fails {
+    if (s.names[name.i].len < what.len) { pass false; }
+    for (int64:i in 0i64...what.len) {
+        uint8:b = s.text[s.names[name.i].at + i];
+        uint8:c = what.ptr[i];
+        if (b >= 65u8 && b <= 90u8) { b = b + 32u8; }
+        if (b != c) { pass false; }
+    }
+    pass true;
+};
+
 pub func:name_reads_ci = bool(Session->:s, StrId:id, string:what) never fails {
     pass raw text_reads_ci(s, s.names[id.i].at, s.names[id.i].len, what);
 };

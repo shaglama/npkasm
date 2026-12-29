@@ -1180,6 +1180,14 @@ pub func:process_line = NIL(Session->:s, PpState->:pp) never fails {
             if (raw text_reads_ci(s, t0.text_off, t0.text_len, "macro")) { drop consume_macro_block(s, pp); }
             pass NIL;
         }
+        if (raw text_reads_ci(s, t0.text_off, t0.text_len, "use")) {
+            if (pp.line.count > 2i64 && raw text_reads_ci(s, pp.line[1i64].text_off, pp.line[1i64].text_len, "smartalign")) {
+                s.smartalign = true;
+            } else {
+                drop err(s, t0.loc, MAC_DIRECTIVE, "the only package here is smartalign");
+            }
+            pass NIL;
+        }
         if (raw text_reads_ci(s, t0.text_off, t0.text_len, "define")) { drop do_define(s, @pp.line); pass NIL; }
         if (raw text_reads_ci(s, t0.text_off, t0.text_len, "xdefine")) {
             // Eager: what's saved is the body as it expands today.

@@ -66,7 +66,7 @@ pub func:ensure_section = SecId(Session->:s, StrId:name) never fails {
     List<uint8>:bytes = raw list_init::<uint8>(64i64);
     int64:id = s.sections.count;
     drop list_push(@s.sections, Section{
-        name: name, named: false, sec_type: sec_type, flags: flags, align: align,
+        name: name, named: false, has_attrs: false, order: 0i64 - 1i64, sec_type: sec_type, flags: flags, align: align,
         entsize: entsize, bytes: move(bytes), size: 0u64 });
     s.names[name.i].sec = SecId{ i: id };
     pass SecId{ i: id };
@@ -412,7 +412,7 @@ func:parse_ea = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, 
             Reg:was_base = op.ea.base;
             op.ea.base = op.ea.index;
             op.ea.index = was_base;
-        } else if (!(op.ea.base.v == op.ea.index.v && op.ea.scale == 1i64)) {
+        } else {
             drop err(s, open.loc, EA_SHAPE, "rsp can't be an index");
         }
     }
@@ -428,8 +428,10 @@ func:parse_ea = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, 
     if (asize != 0i64) { op.ea.addr_size = asize; }
     // RIP-relative, said or by the default.
     if (rel_word == 1i64) {
-        if (nregs > 0i64) { drop err(s, open.loc, EA_SHAPE, "rel goes with no register"); }
-        op.ea.rel = true;
+        // With a register present the word has nothing to do (the
+        // reference quietly encodes the absolute form); only a bare
+        // value goes by the instruction pointer.
+        if (nregs == 0i64) { op.ea.rel = true; }
     } else if (rel_word == 0i64 && s.default_rel && nregs == 0i64 && op.ea.seg != 4i64 && op.ea.seg != 5i64) {
         op.ea.rel = true;
     }
@@ -498,6 +500,10 @@ func:parse_operand = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:s
 // --- statements -------------------------------------------------------------
 
 pub func:new_stmt = StmtId(Session->:s, StmtKind:kind, SymId:label, Loc:loc) never fails {
+    if (s.sections[s.cur_sec.i].order < 0i64) {
+        s.sections[s.cur_sec.i].order = s.order_counter;
+        s.order_counter += 1i64;
+    }
     int64:id = s.stmts.count;
     drop list_push(@s.stmts, Stmt{
         kind: kind, sec: s.cur_sec, label: label, insn: NO_INSN,
@@ -530,6 +536,9 @@ func:define_label = SymId(Session->:s, Tok:t) never fails {
     s.syms[sym.i].sec = s.cur_sec;
     s.syms[sym.i].defined = true;
     s.syms[sym.i].defined_at = t.loc;
+    if ((s.sections[s.cur_sec.i].flags & 0400hexu64) != 0u64 && s.syms[sym.i].typ == 0u8) {
+        s.syms[sym.i].typ = 6u8;   // STT_TLS: a label in .tdata/.tbss
+    }
     if ((s.sections[s.cur_sec.i].flags & 0400hexu64) != 0u64) { s.syms[sym.i].typ = 6u8; }
     if (!local && !(raw is_macro_local(s, t))) { s.cur_global = sym; }
     pass sym;
@@ -653,6 +662,59 @@ func:parse_name_list = SymId(Session->:s, List<Tok>->:toks, int64->:pos, int64:s
     pass last;
 };
 
+// The attribute words after a section's name: they replace the
+// defaults of doc 01 section 6, and a second line for the same section
+// may repeat them but not change them.
+func:section_attrs = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, SecId:sec, Loc:loc) never fails {
+    if ((<-pos) >= stop || (raw peek(toks, <-pos, stop)).kind == TokKind.Newline) { pass NIL; }
+    int64:new_type = s.sections[sec.i].sec_type;
+    uint64:new_flags = s.sections[sec.i].flags;
+    int64:new_align = s.sections[sec.i].align;
+    bool:saw_any = false;
+    // one attribute word after another to the line's end
+    while ((<-pos) < stop) unbounded {
+        Tok:t = raw peek(toks, <-pos, stop);
+        if (t.kind == TokKind.Comma) { <-pos += 1i64; continue; }
+        if (t.kind != TokKind.Ident) { break; }
+        saw_any = true;
+        <-pos += 1i64;
+        if (raw tok_is(s, t, "progbits")) { new_type = 1i64; }
+        else if (raw tok_is(s, t, "nobits")) { new_type = 8i64; }
+        else if (raw tok_is(s, t, "note")) { new_type = 7i64; }
+        else if (raw tok_is(s, t, "alloc")) { new_flags = new_flags | 02hexu64; }
+        else if (raw tok_is(s, t, "noalloc")) { new_flags = new_flags & ~02hexu64; }
+        else if (raw tok_is(s, t, "exec")) { new_flags = new_flags | 04hexu64; }
+        else if (raw tok_is(s, t, "noexec")) { new_flags = new_flags & ~04hexu64; }
+        else if (raw tok_is(s, t, "code") || raw tok_is(s, t, "text")) { new_flags = new_flags | 06hexu64; }
+        else if (raw tok_is(s, t, "data")) { new_flags = new_flags | 03hexu64; }
+        else if (raw tok_is(s, t, "write")) { new_flags = new_flags | 01hexu64; }
+        else if (raw tok_is(s, t, "nowrite")) { new_flags = new_flags & ~01hexu64; }
+        else if (raw tok_is(s, t, "bss")) { new_type = 8i64; new_flags = new_flags | 03hexu64; }
+        else if (raw tok_is(s, t, "tls")) { new_flags = new_flags | 0400hexu64; }
+        else if (raw tok_is(s, t, "align")) {
+            if ((raw peek(toks, <-pos, stop)).kind == TokKind.Assign) { <-pos += 1i64; }
+            Tok:n = raw peek(toks, <-pos, stop);
+            if (n.kind == TokKind.Number) { new_align = n.num =>! int64; <-pos += 1i64; }
+            else { drop err(s, n.loc, SYN_TOKEN, "align= wants a number"); }
+        }
+        else {
+            drop err(s, t.loc, SYN_TOKEN, "no such section attribute");
+        }
+    }
+    if (!saw_any) { pass NIL; }
+    if (s.sections[sec.i].has_attrs &&
+        (new_type != s.sections[sec.i].sec_type || new_flags != s.sections[sec.i].flags ||
+         new_align != s.sections[sec.i].align)) {
+        drop err(s, loc, SYN_TOKEN, "these attributes don't match the section's first ones");
+        pass NIL;
+    }
+    s.sections[sec.i].sec_type = new_type;
+    s.sections[sec.i].flags = new_flags;
+    s.sections[sec.i].align = new_align;
+    s.sections[sec.i].has_attrs = true;
+    pass NIL;
+};
+
 // One expanded line: toks[first .. first+count), the last of them a Newline.
 pub func:parse_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:count) never fails {
     if (s.in_struc) { drop struc_line(s, toks, first, count); pass NIL; }
@@ -743,6 +805,11 @@ pub func:parse_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:coun
                 pos += 1i64;
                 s.cur_sec = raw ensure_section(s, raw tok_name(s, name_tok));
                 s.sections[s.cur_sec.i].named = true;
+                if (s.sections[s.cur_sec.i].order < 0i64) {
+                    s.sections[s.cur_sec.i].order = s.order_counter;
+                    s.order_counter += 1i64;
+                }
+                drop section_attrs(s, toks, @pos, stop, s.cur_sec, loc);
             } else {
                 drop err(s, name_tok.loc, SYN_TOKEN, "a section name was wanted here");
             }

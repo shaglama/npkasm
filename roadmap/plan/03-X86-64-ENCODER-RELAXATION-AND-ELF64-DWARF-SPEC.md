@@ -137,7 +137,7 @@ After the last pass each field is checked: every `rel8`, `rel16`, `rel32`, `disp
 
 These nine are all that `npkasm` writes. `RelNone` in the contract is a marker for "no relocation" and never reaches a file. `R_X86_64_GOT32` (3) isn't written: no source form in the profile needs it. A relocation of 8 or 16 bits (`dw sym`, `jmp short extern`), the general- and local-dynamic TLS forms and every other type are refused by name.
 
-- **Which symbol.** A reference to a global symbol names that symbol. A reference to a local one names its section's symbol, with the offset in the addend.
+- **Which symbol.** A reference to a symbol defined in this file names its section's symbol, with the offset in the addend -- global ones included; a weak, external or common symbol is named itself. (Amended 2026-12-28: the first draft said a global names itself, but the oracle uses the section symbol for every defined symbol.)
 - **What needs none.** A PC-relative reference to a place in the same section is worked out here, unless the symbol is weak (doc 01 §1).
 - An addend that doesn't fit its field is `NPKASM-REL-002`.
 

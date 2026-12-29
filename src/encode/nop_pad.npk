@@ -1,0 +1,51 @@
+// The canonical multi-byte NOPs (WP-24): Intel SDM's table of 1..9
+// byte no-operations, used for `align` under `%use smartalign`.
+// A long pad is written as 9-byte NOPs and a last short one, so the
+// processor skips it in as few instructions as the table allows
+// instead of one 0x90 at a time.
+
+mod:nop_pad;
+
+use "../contracts/session.npk".*;
+
+// Appends n bytes of canonical NOPs to `out`.
+pub func:write_nops = NIL(List<uint8>->:out, int64:n) never fails {
+    int64:left = n;
+    while (left > 0i64) decreases left {
+        int64:take = is (left > 9i64) : 9i64 : left;
+        if (take == 1i64) { drop list_push(out, 090hexu8); }
+        else if (take == 2i64) { drop list_push(out, 066hexu8); drop list_push(out, 090hexu8); }
+        else if (take == 3i64) {
+            drop list_push(out, 00Fhexu8); drop list_push(out, 01Fhexu8); drop list_push(out, 000hexu8);
+        }
+        else if (take == 4i64) {
+            drop list_push(out, 00Fhexu8); drop list_push(out, 01Fhexu8);
+            drop list_push(out, 040hexu8); drop list_push(out, 000hexu8);
+        }
+        else if (take == 5i64) {
+            drop list_push(out, 00Fhexu8); drop list_push(out, 01Fhexu8);
+            drop list_push(out, 044hexu8); drop list_push(out, 000hexu8); drop list_push(out, 000hexu8);
+        }
+        else if (take == 6i64) {
+            drop list_push(out, 066hexu8); drop list_push(out, 00Fhexu8); drop list_push(out, 01Fhexu8);
+            drop list_push(out, 044hexu8); drop list_push(out, 000hexu8); drop list_push(out, 000hexu8);
+        }
+        else if (take == 7i64) {
+            drop list_push(out, 00Fhexu8); drop list_push(out, 01Fhexu8);
+            drop list_push(out, 080hexu8); drop list_push(out, 000hexu8); drop list_push(out, 000hexu8);
+            drop list_push(out, 000hexu8); drop list_push(out, 000hexu8);
+        }
+        else if (take == 8i64) {
+            drop list_push(out, 00Fhexu8); drop list_push(out, 01Fhexu8);
+            drop list_push(out, 084hexu8); drop list_push(out, 000hexu8); drop list_push(out, 000hexu8);
+            drop list_push(out, 000hexu8); drop list_push(out, 000hexu8); drop list_push(out, 000hexu8);
+        }
+        else {
+            drop list_push(out, 066hexu8); drop list_push(out, 00Fhexu8); drop list_push(out, 01Fhexu8);
+            drop list_push(out, 084hexu8); drop list_push(out, 000hexu8); drop list_push(out, 000hexu8);
+            drop list_push(out, 000hexu8); drop list_push(out, 000hexu8); drop list_push(out, 000hexu8);
+        }
+        left -= take;
+    }
+    pass NIL;
+};

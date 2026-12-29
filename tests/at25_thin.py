@@ -61,7 +61,7 @@ class ObjectFile:
             strtab = self.sections[s["link"]]["data"]
             for at in range(0, s["size"], 24):
                 name, info, other, shndx, value, size = struct.unpack_from("<IBBHQQ", s["data"], at)
-                self.symbols.append(dict(name=self._str(strtab, name), info=info,
+                self.symbols.append(dict(name=self._str(strtab, name), info=info, other=other, size=size,
                                          shndx=shndx, value=value))
         self.relocs = {}   # target section name -> sorted tuples
         for s in self.sections:

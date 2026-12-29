@@ -233,6 +233,8 @@ pub struct:Session = {
     Loc:istruc_loc;
     List<StrucDef>:strucs;
     List<StrucField>:struc_fields;
+    bool:smartalign;
+    int64:order_counter;
     ProcId:in_proc;
     List<int64>:align_marks;   // stmt index, alignment: pairs for %callalign
     List<int64>:jump_marks;    // stmt index, first name, count: %jumps_to
@@ -297,6 +299,8 @@ pub func:new_session = Session(move Options:opt) never fails {
         in_istruc: false, istruc_name: NO_STR, istruc_off: 0u64, istruc_size: 0u64, istruc_loc: NO_LOC,
         strucs: raw list_init::<StrucDef>(4i64),
         struc_fields: raw list_init::<StrucField>(8i64),
+        smartalign: false,
+        order_counter: 0i64,
         in_proc: NO_PROC,
         align_marks: raw list_init::<int64>(4i64),
         jump_marks: raw list_init::<int64>(4i64),
@@ -333,7 +337,7 @@ pub func:new_session = Session(move Options:opt) never fails {
     drop list_push(@s.exps, Expansion{ which: NO_MACRO, loc: NO_LOC, first: 0i64, count: 0i64 });
     List<uint8>:no_bytes = raw list_init::<uint8>(1i64);
     drop list_push(@s.sections, Section{
-        name: NO_STR, named: false, sec_type: 0i64, flags: 0u64, align: 0i64, entsize: 0i64,
+        name: NO_STR, named: false, has_attrs: false, order: 0i64 - 1i64, sec_type: 0i64, flags: 0u64, align: 0i64, entsize: 0i64,
         bytes: move(no_bytes), size: 0u64 });
     drop list_push(@s.stmts, Stmt{
         kind: StmtKind.Empty, sec: NO_SEC, label: NO_SYM, insn: NO_INSN,

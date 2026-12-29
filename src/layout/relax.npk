@@ -24,6 +24,7 @@ use "../source/include_search.npk".*;
 use "../source/diag.npk".*;
 use "../pp/expr_eval.npk".*;
 use "../parse/directives.npk".*;
+use "../encode/nop_pad.npk".*;
 use "../encode/x86_64.npk".*;
 use "../emit/reloc_x64.npk".*;
 
@@ -216,6 +217,12 @@ func:write_stmt = NIL(Session->:s, List<InsnDesc>->:rows, Stmt:st) never fails {
             }
             int64:pad = ((raw align_up(cur, a)) - cur) =>! int64;
             if (st.elem_size == 1i64) { drop write_zeros(s, st, pad); }
+            else if (s.smartalign && (s.sections[st.sec.i].flags & 04hexu64) != 0u64) {
+                // `align` in code under %use smartalign (WP-24).
+                List<uint8>:nops = raw list_init::<uint8>(16i64);
+                drop write_nops(@nops, pad);
+                for (int64:i in 0i64...nops.count) { drop write_byte(s, st, nops[i]); }
+            }
             else { for (int64:i in 0i64...pad) { drop write_byte(s, st, 090hexu8); } }
         },
         (StmtKind.DataStmt) {

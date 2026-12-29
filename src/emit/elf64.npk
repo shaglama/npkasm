@@ -114,14 +114,30 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
     List<int64>:elf_index = raw list_init::<int64>(s.sections.count);
     for (int64:i in 0i64...s.sections.count) { drop list_push(@elf_index, 0i64); }
     int64:next_index = 1i64;
+    // Content sections stand in the order of their first appearance
+    // (doc 03 s.4.2): repeatedly take the unwritten one that appeared
+    // first, creation order breaking ties.
+    int64:placed = 0i64;
+    int64:want = 0i64;
     for (int64:i in 1i64...s.sections.count) {
-        if (s.sections[i].named || s.sections[i].size > 0u64) {
-            elf_index[i] = next_index;
-            next_index += 1i64;
-        }
+        if (s.sections[i].named || s.sections[i].size > 0u64) { want += 1i64; }
     }
-    for (int64:i in 1i64...s.sections.count) {
-        if (elf_index[i] == 0i64) { continue; }
+    while (placed < want) decreases want - placed {
+        int64:best = 0i64 - 1i64;
+        int64:best_key = 0i64;
+        for (int64:i in 1i64...s.sections.count) {
+            if (elf_index[i] != 0i64) { continue; }
+            if (!(s.sections[i].named || s.sections[i].size > 0u64)) { continue; }
+            int64:key = is (s.sections[i].order >= 0i64) : s.sections[i].order : s.order_counter + i;
+            if (best < 0i64 || key < best_key) { best = i; best_key = key; }
+        }
+        elf_index[best] = next_index;
+        next_index += 1i64;
+        placed += 1i64;
+    }
+    for (int64:ei in 1i64...next_index) {
+        int64:i = 0i64;
+        for (int64:k in 1i64...s.sections.count) { if (elf_index[k] == ei) { i = k; } }
         drop list_push(@syms, ElfSym{
             sym: NO_SYM, sec_sym: SecId{ i: i }, bind: 0u8, typ: 3u8, vis: 0u8,
             shndx: elf_index[i], value: 0u64, size: 0u64, name_off: 0i64 });
@@ -141,7 +157,7 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
             if (sym.kind == SymKind.LabelSym) { shndx = elf_index[sym.sec.i]; }
             else if (sym.kind == SymKind.CommonSym) {
                 shndx = 065522i64;
-                value = is (sym.common_align > 0i64) : (sym.common_align =>! uint64) : 1u64;
+                value = (sym.common_align =>! uint64);
             } else if (sym.kind == SymKind.EquSym) {
                 Value:v = raw eval_expr(s, sym.equ, s.cur_sec, 0u64);
                 if (v.class == ValueClass.Sec) { shndx = elf_index[v.sec.i]; value = v.bits; }
@@ -157,8 +173,9 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
     // The output sections, in file order.
     List<OutSec>:outs = raw list_init::<OutSec>(16i64);
     int64:symtab_at = 0i64;     // indexes into `outs`, with 0 kept for null
-    for (int64:i in 1i64...s.sections.count) {
-        if (elf_index[i] == 0i64) { continue; }
+    for (int64:ei in 1i64...next_index) {
+        int64:i = 0i64;
+        for (int64:k in 1i64...s.sections.count) { if (elf_index[k] == ei) { i = k; } }
         drop list_push(@outs, OutSec{
             kind: 0i64, from: SecId{ i: i }, sec_type: s.sections[i].sec_type,
             flags: s.sections[i].flags, align: s.sections[i].align,

@@ -1,9 +1,10 @@
 // Which relocation a field becomes (WP-27, doc 03 section 4.1): the nine
 // types, which symbol one names, and which need none.
 //
-// A value names its symbol directly when the symbol is global, weak,
-// external or common; a local one names its section's symbol, with the
-// offset in the addend. For a PC-relative field the addend is the written
+// A value names its symbol directly when the symbol is weak (its
+// definition may be replaced at link time), external or common; a
+// defined one -- global or local -- names its section's symbol, with
+// the offset in the addend, as the reference does. For a PC-relative field the addend is the written
 // offset minus 4 minus the bytes of immediate that follow the field.
 // What needs none was already settled by the encoder's patch; a field
 // that still stands here gets its relocation or a refusal by name.
@@ -36,7 +37,7 @@ func:decompose = NIL(Session->:s, Value:v, Loc:loc, SymId->:rsym, SecId->:sym_se
         pass NIL;
     }
     if (v.class == ValueClass.Sec) {
-        if (v.sym.i != 0i64 && s.syms[v.sym.i].bind != 0u8) {
+        if (v.sym.i != 0i64 && s.syms[v.sym.i].bind == 2u8) {
             <-rsym = v.sym;
             <-base = (v.bits -% s.syms[v.sym.i].value) =>! int64;
         }
