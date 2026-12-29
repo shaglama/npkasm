@@ -62,12 +62,10 @@ func:eval_quiet = Value(Session->:s, List<Tok>->:toks) never fails {
 // without its % (if, ifdef, ifidn, ... also elif, elifdef and kin, whose
 // test is the same word without the el).
 func:eval_test = bool(Session->:s, PpState->:pp, string:name, Loc:loc) never fails {
-    List<Tok>:args = raw expanded_rest(s, pp, 1i64);
-    int64:n = args.count - 1i64;   // the list ends in a Newline sentinel
     if (raw name.eq("ifdef") || raw name.eq("ifndef")) {
         bool:defined = false;
-        if (n >= 1i64) {
-            Tok:t = args[0i64];
+        if ((<-pp).line.count > 2i64) {
+            Tok:t = (<-pp).line[1i64];
             if (t.kind == TokKind.CtxRef || t.kind == TokKind.CtxParentRef) {
                 StrId:m = raw ctx_mangled_name(s, is (t.kind == TokKind.CtxParentRef) : 1i64 : 0i64, t, loc);
                 defined = s.names[m.i].macro_id.i != 0i64;
@@ -78,6 +76,8 @@ func:eval_test = bool(Session->:s, PpState->:pp, string:name, Loc:loc) never fai
         }
         pass is (raw name.eq("ifdef")) : defined : !defined;
     }
+    List<Tok>:args = raw expanded_rest(s, pp, 1i64);
+    int64:n = args.count - 1i64;   // the list ends in a Newline sentinel
     if (raw name.eq("ifidn") || raw name.eq("ifidni")) {
         int64:comma = 0i64 - 1i64;
         int64:depth = 0i64;

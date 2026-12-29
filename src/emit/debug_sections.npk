@@ -1,0 +1,563 @@
+// DWARF 5 debug sections for -g (WP-31, doc 03 section 4.4).
+//
+// Emits .debug_abbrev, .debug_info, .debug_line, .debug_line_str,
+// .debug_str, .debug_aranges, and (when more than one section holds
+// executable instructions) .debug_rnglists as auxiliary sections and
+// fixups for elf64.npk.
+
+mod:debug_sections;
+
+use "../../.nitpick/lib/nsys.npk".*;
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../source/intern.npk".*;
+use "../source/pool.npk".*;
+
+// DWARF 5 constants.
+fixed uint64:DW_TAG_COMPILE_UNIT = 011hexu64;
+fixed uint8:DW_CHILDREN_NO = 0u8;
+
+fixed uint64:DW_AT_NAME = 003hexu64;
+fixed uint64:DW_AT_STMT_LIST = 010hexu64;
+fixed uint64:DW_AT_LOW_PC = 011hexu64;
+fixed uint64:DW_AT_HIGH_PC = 012hexu64;
+fixed uint64:DW_AT_LANGUAGE = 013hexu64;
+fixed uint64:DW_AT_COMP_DIR = 01Bhexu64;
+fixed uint64:DW_AT_PRODUCER = 025hexu64;
+fixed uint64:DW_AT_RANGES = 055hexu64;
+
+fixed uint64:DW_FORM_ADDR = 001hexu64;
+fixed uint64:DW_FORM_DATA2 = 005hexu64;
+fixed uint64:DW_FORM_STRP = 00Ehexu64;
+fixed uint64:DW_FORM_UDATA = 00Fhexu64;
+fixed uint64:DW_FORM_SEC_OFFSET = 017hexu64;
+fixed uint64:DW_FORM_LINE_STRP = 01Fhexu64;
+
+fixed uint64:DW_LANG_MIPS_ASSEMBLER = 08001hexu64;
+fixed uint8:DW_UT_COMPILE = 001hexu8;
+
+fixed uint64:DW_LNCT_PATH = 001hexu64;
+fixed uint64:DW_LNCT_DIRECTORY_INDEX = 002hexu64;
+
+fixed uint8:DW_LNS_COPY = 001hexu8;
+fixed uint8:DW_LNS_ADVANCE_PC = 002hexu8;
+fixed uint8:DW_LNS_ADVANCE_LINE = 003hexu8;
+fixed uint8:DW_LNS_SET_FILE = 004hexu8;
+
+fixed uint8:DW_LNE_END_SEQUENCE = 001hexu8;
+fixed uint8:DW_LNE_SET_ADDRESS = 002hexu8;
+
+fixed uint8:DW_RLE_END_OF_LIST = 000hexu8;
+fixed uint8:DW_RLE_START_LENGTH = 007hexu8;
+
+struct:DwarfFile = {
+    string:base;
+    int64:dir_idx;
+};
+
+struct:StrPool = {
+    List<uint8>:bytes;
+    List<string>:items;
+    List<int64>:offs;
+};
+
+func:app_u8 = NIL(List<uint8>->:b, uint8:v) never fails {
+    drop list_push(b, v);
+    pass NIL;
+};
+
+func:app_u16 = NIL(List<uint8>->:b, uint64:v) never fails {
+    drop app_u8(b, v =>! uint8);
+    drop app_u8(b, (v >> 8u64) =>! uint8);
+    pass NIL;
+};
+
+func:app_u32 = NIL(List<uint8>->:b, uint64:v) never fails {
+    for (int64:i in 0i64...4i64) {
+        drop app_u8(b, (v >> ((i * 8i64) =>! uint64)) =>! uint8);
+    }
+    pass NIL;
+};
+
+func:app_u64 = NIL(List<uint8>->:b, uint64:v) never fails {
+    for (int64:i in 0i64...8i64) {
+        drop app_u8(b, (v >> ((i * 8i64) =>! uint64)) =>! uint8);
+    }
+    pass NIL;
+};
+
+func:set_u32 = NIL(List<uint8>->:b, int64:at, uint64:v) never fails {
+    for (int64:i in 0i64...4i64) {
+        (<-b)[at + i] = (v >> ((i * 8i64) =>! uint64)) =>! uint8;
+    }
+    pass NIL;
+};
+
+func:app_uleb = NIL(List<uint8>->:b, uint64:v) never fails {
+    uint64:x = v;
+    int64:guard = 10i64;
+    while (guard > 0i64) decreases guard {
+        guard -= 1i64;
+        uint8:byte = (x & 07Fhexu64) =>! uint8;
+        x = x >> 7u64;
+        if (x != 0u64) { byte = byte | 080hexu8; }
+        drop app_u8(b, byte);
+        if (x == 0u64) { break; }
+    }
+    pass NIL;
+};
+
+func:app_sleb = NIL(List<uint8>->:b, int64:v) never fails {
+    int64:x = v;
+    int64:guard = 10i64;
+    while (guard > 0i64) decreases guard {
+        guard -= 1i64;
+        uint8:byte = (x & 07Fhexi64) =>! uint8;
+        x = x >> 7i64;
+        bool:sign = (byte & 040hexu8) != 0u8;
+        bool:done = (x == 0i64 && !sign) || (x == (0i64 - 1i64) && sign);
+        if (!done) { byte = byte | 080hexu8; }
+        drop app_u8(b, byte);
+        if (done) { break; }
+    }
+    pass NIL;
+};
+
+func:pool_add = int64(StrPool->:p, string:text) never fails {
+    for (int64:i in 0i64...(<-p).items.count) {
+        if (raw (<-p).items[i].eq(text)) { pass (<-p).offs[i]; }
+    }
+    int64:off = (<-p).bytes.count;
+    for (int64:i in 0i64...text.len) { drop app_u8(@(<-p).bytes, text.ptr[i]); }
+    drop app_u8(@(<-p).bytes, 0u8);
+    drop list_push(@(<-p).items, text + "");
+    drop list_push(@(<-p).offs, off);
+    pass off;
+};
+
+// Rewrites a path prefix according to --debug-prefix-map=<old>=<new>.
+pub func:apply_debug_prefix_map = string(Session->:s, string:path) never fails {
+    if (s.opt.debug_prefix_was.len == 0i64 || path.len < s.opt.debug_prefix_was.len) {
+        pass path + "";
+    }
+    for (int64:i in 0i64...s.opt.debug_prefix_was.len) {
+        if (path.ptr[i] != s.opt.debug_prefix_was.ptr[i]) { pass path + ""; }
+    }
+    string:tail = (string_slice(path, s.opt.debug_prefix_was.len, path.len) ?| "") + "";
+    pass s.opt.debug_prefix_now + tail;
+};
+
+func:is_synthetic_file = bool(Session->:s, FileId:f) never fails {
+    if (f.i <= 0i64 || f.i >= s.files.count) { pass true; }
+    StrId:nm = s.files[f.i].name;
+    pass raw name_reads(s, nm, "<command line>") ||
+         raw name_reads(s, nm, "<splice>") ||
+         raw name_reads(s, nm, "<deftok>");
+};
+
+func:origin_loc = Loc(Session->:s, Loc:loc) never fails {
+    Loc:l = loc;
+    int64:guard = 256i64;
+    while (raw is_expansion(l) && guard > 0i64) decreases guard {
+        guard -= 1i64;
+        ExpId:e = raw loc_exp(l);
+        int64:ti = raw loc_exp_token(l);
+        if (s.exps[e.i].count == 0i64 || ti >= s.exps[e.i].count) {
+            l = s.exps[e.i].loc;
+        } else {
+            l = s.exp_origins[s.exps[e.i].first + ti];
+        }
+    }
+    pass l;
+};
+
+// Resolves an instruction's Loc to a real source Place according to
+// --debug-macros (call = outermost call site, body = macro body line).
+func:debug_place = Place(Session->:s, Loc:loc) never fails {
+    if (s.opt.debug_macros == 1i64) {
+        Loc:ol = raw origin_loc(s, loc);
+        if (ol.v > 0i64) {
+            Place:bp = raw place_of(s, ol);
+            if (!(raw is_synthetic_file(s, bp.file))) { pass bp; }
+        }
+    }
+    pass raw place_of(s, loc);
+};
+
+func:add_dir = int64(List<string>->:dirs, string:dir) never fails {
+    for (int64:i in 0i64...(<-dirs).count) {
+        if (raw (<-dirs)[i].eq(dir)) { pass i; }
+    }
+    int64:idx = (<-dirs).count;
+    drop list_push(dirs, dir + "");
+    pass idx;
+};
+
+func:register_file = int64(Session->:s, FileId:fid, List<string>->:dirs, List<DwarfFile>->:dfiles) never fails {
+    string:raw_path = raw apply_debug_prefix_map(s, raw name_of(s, s.files[fid.i].path));
+    // Strip leading "./" on relative paths so they stay under directory 0.
+    while (raw_path.len >= 2i64 && raw_path.ptr[0i64] == 46u8 && raw_path.ptr[1i64] == 47u8)
+        decreases raw_path.len {
+        raw_path = (string_slice(raw_path, 2i64, raw_path.len) ?| "") + "";
+    }
+    int64:slash = 0i64 - 1i64;
+    for (int64:i in 0i64...raw_path.len) {
+        if (raw_path.ptr[i] == 47u8) { slash = i; }
+    }
+    int64:dir_idx = 0i64;
+    string:base = raw_path + "";
+    if (slash >= 0i64) {
+        string:dir_part = is (slash == 0i64) : "/" : ((string_slice(raw_path, 0i64, slash) ?| "") + "");
+        base = (string_slice(raw_path, slash + 1i64, raw_path.len) ?| "") + "";
+        dir_idx = raw add_dir(dirs, dir_part);
+    }
+    for (int64:i in 0i64...(<-dfiles).count) {
+        if ((<-dfiles)[i].dir_idx == dir_idx && raw (<-dfiles)[i].base.eq(base)) { pass i; }
+    }
+    int64:idx = (<-dfiles).count;
+    drop list_push(dfiles, DwarfFile{ base: move(base), dir_idx: dir_idx });
+    pass idx;
+};
+
+func:emit_abbrev_attr = NIL(List<uint8>->:b, uint64:attr, uint64:form) never fails {
+    drop app_uleb(b, attr);
+    drop app_uleb(b, form);
+    pass NIL;
+};
+
+func:add_aux_reloc = NIL(Session->:s, int64:aux_sec, uint64:off, AsmRelocKind:kind,
+                         SecId:sym_sec, int64:target_aux, int64:addend) never fails {
+    drop list_push(@s.aux_fixups, AuxFixup{
+        aux_sec: aux_sec, off: off, kind: kind, sym_sec: sym_sec,
+        target_aux: target_aux, addend: addend });
+    pass NIL;
+};
+
+pub func:build_debug_sections = NIL(Session->:s, FileId:main_file) never fails {
+    if (!s.opt.debug) { pass NIL; }
+
+    // 1. Precompute each statement's end offset in its own section in O(N).
+    List<uint64>:last_off = raw list_init::<uint64>(s.sections.count);
+    for (int64:i in 0i64...s.sections.count) { drop list_push(@last_off, s.sections[i].size); }
+    List<uint64>:next_sec_off = raw list_init::<uint64>(s.stmts.count);
+    for (int64:i in 0i64...s.stmts.count) { drop list_push(@next_sec_off, 0u64); }
+    int64:ri = s.stmts.count - 1i64;
+    while (ri >= 1i64) decreases ri {
+        Stmt:st = s.stmts[ri];
+        next_sec_off[ri] = last_off[st.sec.i];
+        last_off[st.sec.i] = st.offset;
+        ri -= 1i64;
+    }
+
+    // 2. Collect executable sections that contain emitted instructions, in
+    // ELF first-appearance order.
+    List<bool>:sec_has_code = raw list_init::<bool>(s.sections.count);
+    for (int64:i in 0i64...s.sections.count) { drop list_push(@sec_has_code, false); }
+    for (int64:i in 1i64...s.stmts.count) {
+        Stmt:st = s.stmts[i];
+        if (st.kind != StmtKind.InsnStmt) { continue; }
+        if (next_sec_off[i] <= st.offset) { continue; }
+        Section->:sc = @s.sections[st.sec.i];
+        if (sc.sec_type != 8i64 && (sc.flags & 04hexu64) != 0u64 && sc.size > 0u64) {
+            sec_has_code[st.sec.i] = true;
+        }
+    }
+    List<SecId>:code_secs = raw list_init::<SecId>(4i64);
+    List<bool>:picked = raw list_init::<bool>(s.sections.count);
+    int64:code_want = 0i64;
+    for (int64:i in 0i64...s.sections.count) {
+        drop list_push(@picked, false);
+        if (i >= 1i64 && sec_has_code[i]) { code_want += 1i64; }
+    }
+    int64:code_placed = 0i64;
+    while (code_placed < code_want) decreases code_want - code_placed {
+        int64:best = 0i64 - 1i64;
+        int64:best_key = 0i64;
+        for (int64:i in 1i64...s.sections.count) {
+            if (!sec_has_code[i] || picked[i]) { continue; }
+            int64:key = is (s.sections[i].order >= 0i64) : s.sections[i].order : s.order_counter + i;
+            if (best < 0i64 || key < best_key) { best = i; best_key = key; }
+        }
+        picked[best] = true;
+        drop list_push(@code_secs, SecId{ i: best });
+        code_placed += 1i64;
+    }
+
+    // 3. Compilation directory and file table (dir 0 = comp_dir, file 0 = main_file).
+    string:cwd_raw = ".";
+    Result<string>:cwd_res = sys_cwd();
+    if (!cwd_res.is_error) { cwd_raw = move(cwd_res.value); }
+    string:comp_dir = raw apply_debug_prefix_map(s, cwd_raw);
+    string:main_name = raw apply_debug_prefix_map(s, raw name_of(s, s.files[main_file.i].path));
+
+    List<string>:dirs = raw list_init::<string>(8i64);
+    drop list_push(@dirs, comp_dir + "");
+    List<DwarfFile>:dfiles = raw list_init::<DwarfFile>(8i64);
+    List<int64>:file_to_dwarf = raw list_init::<int64>(s.files.count);
+    for (int64:i in 0i64...s.files.count) { drop list_push(@file_to_dwarf, 0i64 - 1i64); }
+    file_to_dwarf[main_file.i] = raw register_file(s, main_file, @dirs, @dfiles);
+    for (int64:i in 1i64...s.stmts.count) {
+        Stmt:st = s.stmts[i];
+        if (st.kind != StmtKind.InsnStmt || !sec_has_code[st.sec.i] || next_sec_off[i] <= st.offset) { continue; }
+        Place:pl = raw debug_place(s, st.loc);
+        if (raw is_synthetic_file(s, pl.file)) { continue; }
+        if (file_to_dwarf[pl.file.i] < 0i64) {
+            file_to_dwarf[pl.file.i] = raw register_file(s, pl.file, @dirs, @dfiles);
+        }
+    }
+
+    // 4. Reserve auxiliary section indices so cross-section fixups know their targets.
+    int64:base_aux = s.aux_sections.count;
+    int64:idx_abbrev = base_aux + 0i64;
+    int64:idx_info = base_aux + 1i64;
+    int64:idx_line = base_aux + 2i64;
+    int64:idx_line_str = base_aux + 3i64;
+    int64:idx_str = base_aux + 4i64;
+    int64:idx_aranges = base_aux + 5i64;
+    int64:idx_rnglists = base_aux + 6i64;
+    bool:use_ranges = code_secs.count > 1i64;
+
+    StrPool:dbg_str = StrPool{
+        bytes: raw list_init::<uint8>(128i64),
+        items: raw list_init::<string>(8i64),
+        offs: raw list_init::<int64>(8i64) };
+    StrPool:line_str = StrPool{
+        bytes: raw list_init::<uint8>(128i64),
+        items: raw list_init::<string>(16i64),
+        offs: raw list_init::<int64>(16i64) };
+
+    // 5. .debug_abbrev: single DW_TAG_compile_unit without children.
+    List<uint8>:abbrev = raw list_init::<uint8>(32i64);
+    drop app_uleb(@abbrev, 1u64);
+    drop app_uleb(@abbrev, DW_TAG_COMPILE_UNIT);
+    drop app_u8(@abbrev, DW_CHILDREN_NO);
+    drop emit_abbrev_attr(@abbrev, DW_AT_STMT_LIST, DW_FORM_SEC_OFFSET);
+    if (code_secs.count == 1i64) {
+        drop emit_abbrev_attr(@abbrev, DW_AT_LOW_PC, DW_FORM_ADDR);
+        drop emit_abbrev_attr(@abbrev, DW_AT_HIGH_PC, DW_FORM_UDATA);
+    } else if (use_ranges) {
+        drop emit_abbrev_attr(@abbrev, DW_AT_RANGES, DW_FORM_SEC_OFFSET);
+    }
+    drop emit_abbrev_attr(@abbrev, DW_AT_NAME, DW_FORM_STRP);
+    drop emit_abbrev_attr(@abbrev, DW_AT_COMP_DIR, DW_FORM_STRP);
+    drop emit_abbrev_attr(@abbrev, DW_AT_PRODUCER, DW_FORM_STRP);
+    drop emit_abbrev_attr(@abbrev, DW_AT_LANGUAGE, DW_FORM_DATA2);
+    drop app_u8(@abbrev, 0u8);
+    drop app_u8(@abbrev, 0u8);
+    drop app_u8(@abbrev, 0u8);
+
+    // 6. .debug_info: DWARF 5 compile unit header + DIE 1.
+    List<uint8>:info = raw list_init::<uint8>(64i64);
+    int64:name_off = raw pool_add(@dbg_str, main_name);
+    int64:dir_off = raw pool_add(@dbg_str, comp_dir);
+    int64:prod_off = raw pool_add(@dbg_str, VERSION);
+    drop app_u32(@info, 0u64);              // unit_length (patched below)
+    drop app_u16(@info, 5u64);              // version = 5
+    drop app_u8(@info, DW_UT_COMPILE);      // unit_type = DW_UT_compile
+    drop app_u8(@info, 8u8);                // address_size = 8
+    drop add_aux_reloc(s, idx_info, info.count =>! uint64, AsmRelocKind.Abs32, NO_SEC, idx_abbrev, 0i64);
+    drop app_u32(@info, 0u64);              // debug_abbrev_offset
+    drop app_uleb(@info, 1u64);             // abbrev code 1
+    // DW_AT_stmt_list
+    drop add_aux_reloc(s, idx_info, info.count =>! uint64, AsmRelocKind.Abs32, NO_SEC, idx_line, 0i64);
+    drop app_u32(@info, 0u64);
+    if (code_secs.count == 1i64) {
+        SecId:cs = code_secs[0i64];
+        drop add_aux_reloc(s, idx_info, info.count =>! uint64, AsmRelocKind.Abs64, cs, 0i64 - 1i64, 0i64);
+        drop app_u64(@info, 0u64);
+        drop app_uleb(@info, s.sections[cs.i].size);
+    } else if (use_ranges) {
+        // Points immediately past the 12-byte DWARF 5 .debug_rnglists header.
+        drop add_aux_reloc(s, idx_info, info.count =>! uint64, AsmRelocKind.Abs32, NO_SEC, idx_rnglists, 12i64);
+        drop app_u32(@info, 0u64);
+    }
+    drop add_aux_reloc(s, idx_info, info.count =>! uint64, AsmRelocKind.Abs32, NO_SEC, idx_str, name_off);
+    drop app_u32(@info, 0u64);
+    drop add_aux_reloc(s, idx_info, info.count =>! uint64, AsmRelocKind.Abs32, NO_SEC, idx_str, dir_off);
+    drop app_u32(@info, 0u64);
+    drop add_aux_reloc(s, idx_info, info.count =>! uint64, AsmRelocKind.Abs32, NO_SEC, idx_str, prod_off);
+    drop app_u32(@info, 0u64);
+    drop app_u16(@info, DW_LANG_MIPS_ASSEMBLER);
+    drop set_u32(@info, 0i64, (info.count - 4i64) =>! uint64);
+
+    // 7. .debug_line: DWARF 5 header + one sequence per code section.
+    List<uint8>:line = raw list_init::<uint8>(256i64);
+    drop app_u32(@line, 0u64);              // unit_length (patched below)
+    drop app_u16(@line, 5u64);              // version = 5
+    drop app_u8(@line, 8u8);                // address_size = 8
+    drop app_u8(@line, 0u8);                // segment_selector_size = 0
+    int64:hdr_len_at = line.count;
+    drop app_u32(@line, 0u64);              // header_length (patched below)
+    drop app_u8(@line, 1u8);                // minimum_instruction_length = 1
+    drop app_u8(@line, 1u8);                // maximum_operations_per_instruction = 1
+    drop app_u8(@line, 1u8);                // default_is_stmt = 1
+    drop app_u8(@line, 0FBhexu8);           // line_base = -5
+    drop app_u8(@line, 14u8);               // line_range = 14
+    drop app_u8(@line, 13u8);               // opcode_base = 13
+    uint8[12]:std_lens = [0u8, 1u8, 1u8, 1u8, 1u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 1u8];
+    for (int64:i in 0i64...12i64) { drop app_u8(@line, std_lens[i]); }
+    // Directory table: DW_LNCT_path as DW_FORM_line_strp.
+    drop app_u8(@line, 1u8);
+    drop app_uleb(@line, DW_LNCT_PATH);
+    drop app_uleb(@line, DW_FORM_LINE_STRP);
+    drop app_uleb(@line, dirs.count =>! uint64);
+    for (int64:i in 0i64...dirs.count) {
+        int64:soff = raw pool_add(@line_str, dirs[i] + "");
+        drop add_aux_reloc(s, idx_line, line.count =>! uint64, AsmRelocKind.Abs32, NO_SEC, idx_line_str, soff);
+        drop app_u32(@line, 0u64);
+    }
+    // File table: DW_LNCT_path (line_strp) + DW_LNCT_directory_index (udata).
+    drop app_u8(@line, 2u8);
+    drop app_uleb(@line, DW_LNCT_PATH);
+    drop app_uleb(@line, DW_FORM_LINE_STRP);
+    drop app_uleb(@line, DW_LNCT_DIRECTORY_INDEX);
+    drop app_uleb(@line, DW_FORM_UDATA);
+    drop app_uleb(@line, dfiles.count =>! uint64);
+    for (int64:i in 0i64...dfiles.count) {
+        int64:soff = raw pool_add(@line_str, dfiles[i].base + "");
+        drop add_aux_reloc(s, idx_line, line.count =>! uint64, AsmRelocKind.Abs32, NO_SEC, idx_line_str, soff);
+        drop app_u32(@line, 0u64);
+        drop app_uleb(@line, dfiles[i].dir_idx =>! uint64);
+    }
+    drop set_u32(@line, hdr_len_at, (line.count - (hdr_len_at + 4i64)) =>! uint64);
+
+    // Line number program sequences.
+    for (int64:ci in 0i64...code_secs.count) {
+        SecId:cs = code_secs[ci];
+        uint64:cur_addr = 0u64;
+        int64:cur_line = 1i64;
+        int64:cur_file = 1i64;              // DWARF 5 state machine initial file register is 1
+        bool:have_row = false;
+        int64:last_file = 0i64 - 1i64;
+        int64:last_line = 0i64 - 1i64;
+
+        // DW_LNE_set_address (extended opcode: 0, len=9, op=2, u64 addr)
+        drop app_u8(@line, 0u8);
+        drop app_uleb(@line, 9u64);
+        drop app_u8(@line, DW_LNE_SET_ADDRESS);
+        drop add_aux_reloc(s, idx_line, line.count =>! uint64, AsmRelocKind.Abs64, cs, 0i64 - 1i64, 0i64);
+        drop app_u64(@line, 0u64);
+
+        for (int64:si in 1i64...s.stmts.count) {
+            Stmt:st = s.stmts[si];
+            if (st.sec.i != cs.i || st.kind != StmtKind.InsnStmt) { continue; }
+            if (next_sec_off[si] <= st.offset) { continue; }
+            Place:pl = raw debug_place(s, st.loc);
+            int64:fidx = 0i64;
+            int64:lno = pl.line;
+            if (!(raw is_synthetic_file(s, pl.file)) && file_to_dwarf[pl.file.i] >= 0i64) {
+                fidx = file_to_dwarf[pl.file.i];
+            } else {
+                Place:fb = raw place_of(s, st.loc);
+                if (!(raw is_synthetic_file(s, fb.file)) && file_to_dwarf[fb.file.i] >= 0i64) {
+                    fidx = file_to_dwarf[fb.file.i];
+                    lno = fb.line;
+                }
+            }
+            if (lno <= 0i64) { continue; }
+            if (have_row && fidx == last_file && lno == last_line) { continue; }
+            if (fidx != cur_file) {
+                drop app_u8(@line, DW_LNS_SET_FILE);
+                drop app_uleb(@line, fidx =>! uint64);
+                cur_file = fidx;
+            }
+            uint64:daddr = st.offset - cur_addr;
+            int64:dline = lno - cur_line;
+            bool:emitted = false;
+            if (dline >= (0i64 - 5i64) && dline <= 8i64 && daddr <= 17u64) {
+                uint64:sp = ((dline + 5i64) =>! uint64) + 14u64 * daddr + 13u64;
+                if (sp <= 255u64) {
+                    drop app_u8(@line, sp =>! uint8);
+                    emitted = true;
+                }
+            }
+            if (!emitted) {
+                if (dline != 0i64) {
+                    drop app_u8(@line, DW_LNS_ADVANCE_LINE);
+                    drop app_sleb(@line, dline);
+                }
+                if (daddr != 0u64) {
+                    drop app_u8(@line, DW_LNS_ADVANCE_PC);
+                    drop app_uleb(@line, daddr);
+                }
+                drop app_u8(@line, DW_LNS_COPY);
+            }
+            cur_addr = st.offset;
+            cur_line = lno;
+            have_row = true;
+            last_file = fidx;
+            last_line = lno;
+        }
+        uint64:sec_end = s.sections[cs.i].size;
+        if (sec_end > cur_addr) {
+            drop app_u8(@line, DW_LNS_ADVANCE_PC);
+            drop app_uleb(@line, sec_end - cur_addr);
+        }
+        drop app_u8(@line, 0u8);
+        drop app_uleb(@line, 1u64);
+        drop app_u8(@line, DW_LNE_END_SEQUENCE);
+    }
+    drop set_u32(@line, 0i64, (line.count - 4i64) =>! uint64);
+
+    // 8. .debug_aranges (version 2, 16-byte aligned tuples).
+    List<uint8>:aranges = raw list_init::<uint8>(64i64);
+    drop app_u32(@aranges, 0u64);           // unit_length (patched below)
+    drop app_u16(@aranges, 2u64);           // version = 2
+    drop add_aux_reloc(s, idx_aranges, aranges.count =>! uint64, AsmRelocKind.Abs32, NO_SEC, idx_info, 0i64);
+    drop app_u32(@aranges, 0u64);           // debug_info_offset
+    drop app_u8(@aranges, 8u8);             // address_size = 8
+    drop app_u8(@aranges, 0u8);             // segment_selector_size = 0
+    // Pad header (12 bytes) to 2 * address_size (16 bytes).
+    for (int64:i in 0i64...4i64) { drop app_u8(@aranges, 0u8); }
+    for (int64:ci in 0i64...code_secs.count) {
+        SecId:cs = code_secs[ci];
+        drop add_aux_reloc(s, idx_aranges, aranges.count =>! uint64, AsmRelocKind.Abs64, cs, 0i64 - 1i64, 0i64);
+        drop app_u64(@aranges, 0u64);
+        drop app_u64(@aranges, s.sections[cs.i].size);
+    }
+    drop app_u64(@aranges, 0u64);
+    drop app_u64(@aranges, 0u64);
+    drop set_u32(@aranges, 0i64, (aranges.count - 4i64) =>! uint64);
+
+    // 9. .debug_rnglists (only when more than one section has code).
+    List<uint8>:rnglists = raw list_init::<uint8>(64i64);
+    if (use_ranges) {
+        drop app_u32(@rnglists, 0u64);      // unit_length (patched below)
+        drop app_u16(@rnglists, 5u64);      // version = 5
+        drop app_u8(@rnglists, 8u8);        // address_size = 8
+        drop app_u8(@rnglists, 0u8);        // segment_selector_size = 0
+        drop app_u32(@rnglists, 0u64);      // offset_entry_count = 0
+        for (int64:ci in 0i64...code_secs.count) {
+            SecId:cs = code_secs[ci];
+            drop app_u8(@rnglists, DW_RLE_START_LENGTH);
+            drop add_aux_reloc(s, idx_rnglists, rnglists.count =>! uint64, AsmRelocKind.Abs64, cs, 0i64 - 1i64, 0i64);
+            drop app_u64(@rnglists, 0u64);
+            drop app_uleb(@rnglists, s.sections[cs.i].size);
+        }
+        drop app_u8(@rnglists, DW_RLE_END_OF_LIST);
+        drop set_u32(@rnglists, 0i64, (rnglists.count - 4i64) =>! uint64);
+    }
+
+    // 10. Append generated sections in exact index order reserved above.
+    drop list_push(@s.aux_sections, AuxSection{
+        name: ".debug_abbrev", sec_type: 1i64, flags: 0u64, align: 1i64, entsize: 0i64, bytes: move(abbrev) });
+    drop list_push(@s.aux_sections, AuxSection{
+        name: ".debug_info", sec_type: 1i64, flags: 0u64, align: 1i64, entsize: 0i64, bytes: move(info) });
+    drop list_push(@s.aux_sections, AuxSection{
+        name: ".debug_line", sec_type: 1i64, flags: 0u64, align: 1i64, entsize: 0i64, bytes: move(line) });
+    drop list_push(@s.aux_sections, AuxSection{
+        name: ".debug_line_str", sec_type: 1i64, flags: 030hexu64, align: 1i64, entsize: 1i64, bytes: move(line_str.bytes) });
+    drop list_push(@s.aux_sections, AuxSection{
+        name: ".debug_str", sec_type: 1i64, flags: 030hexu64, align: 1i64, entsize: 1i64, bytes: move(dbg_str.bytes) });
+    drop list_push(@s.aux_sections, AuxSection{
+        name: ".debug_aranges", sec_type: 1i64, flags: 0u64, align: 16i64, entsize: 0i64, bytes: move(aranges) });
+    if (use_ranges) {
+        drop list_push(@s.aux_sections, AuxSection{
+            name: ".debug_rnglists", sec_type: 1i64, flags: 0u64, align: 1i64, entsize: 0i64, bytes: move(rnglists) });
+    }
+    pass NIL;
+};

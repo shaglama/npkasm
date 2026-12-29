@@ -15,6 +15,7 @@ use "../contracts/diag_catalog.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
 use "../pp/expr_eval.npk".*;
+use "./debug_sections.npk".*;
 
 #[derive(Copy)]
 struct:OutSec = {
@@ -122,7 +123,7 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
     drop list_push(@syms, ElfSym{
         sym: NO_SYM, sec_sym: NO_SEC, bind: 0u8, typ: 0u8, vis: 0u8,
         shndx: 0i64, value: 0u64, size: 0u64, name_off: 0i64 });
-    int64:file_name_off = raw strtab_add(@strtab, raw name_of(s, s.files[main_file.i].name));
+    int64:file_name_off = raw strtab_add(@strtab, raw apply_debug_prefix_map(s, raw name_of(s, s.files[main_file.i].name)));
     drop list_push(@syms, ElfSym{
         sym: NO_SYM, sec_sym: NO_SEC, bind: 0u8, typ: 4u8, vis: 0u8,
         shndx: 065521i64, value: 0u64, size: 0u64, name_off: file_name_off });

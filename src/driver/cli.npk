@@ -49,7 +49,7 @@ func:opt_rows = OptRow[24]() never fails {
         OptRow{ name: "-f", act: ACT_FORMAT, takes: 1i64, word: "<elf64|bin>", help: "the output format (default elf64)" },
         OptRow{ name: "-o", act: ACT_OUTPUT, takes: 1i64, word: "<out>", help: "write the object to <out>" },
         OptRow{ name: "-l", act: ACT_LIST, takes: 1i64, word: "<file>", help: "write a listing to <file>" },
-        OptRow{ name: "-g", act: ACT_DEBUG, takes: 0i64, word: "WP-31", help: "write DWARF 5 debug sections" },
+        OptRow{ name: "-g", act: ACT_DEBUG, takes: 0i64, word: "", help: "write DWARF 5 debug sections" },
         OptRow{ name: "-I", act: ACT_INCDIR, takes: 1i64, word: "<dir>", help: "look for %include and incbin files here too" },
         OptRow{ name: "-D", act: ACT_DEFINE, takes: 1i64, word: "<name>[=<val>]", help: "define a single-line macro before the source" },
         OptRow{ name: "-U", act: ACT_UNDEFINE, takes: 1i64, word: "<name>", help: "undefine a macro before the source" },
@@ -80,7 +80,7 @@ pub func:help_text = string() never fails {
     for (int64:i in 0i64...24i64) {
         string:shown = rows[i].name + "";
         string:tail = "";
-        if (rows[i].act == ACT_REFUSE || rows[i].act == ACT_DEBUG) {
+        if (rows[i].act == ACT_REFUSE) {
             if (rows[i].takes != 0i64) { shown = shown + " ..."; }
             tail = ` (comes with &{rows[i].word})`;
         } else if (rows[i].word.len > 0i64 && rows[i].takes != 0i64) {
@@ -302,10 +302,6 @@ pub func:parse_cli = int64(Session->:s, cstring[]:argv) never fails {
             i += 1i64;
         }
         if (!(raw apply_row(s, @rows, found, a, value))) { pass 2i64; }
-    }
-    if (s.opt.debug && s.opt.format == OutFormat.Elf64) {
-        drop fatal(s, NO_LOC, CLI_OPTION, "-g comes with WP-31, which isn't built yet");
-        pass 2i64;
     }
     pass 0i64;
 };

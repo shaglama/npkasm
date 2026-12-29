@@ -8,7 +8,8 @@ The plan is in [`roadmap/plan/`](roadmap/plan/README.md) — six documents,
 
 **Stage 4 is under way.** WP-25 (16- and 32-bit encoding), WP-26
 (layout), WP-27 (ELF64 relocations), WP-28 (`-f bin`, `org`, and `-l`
-listings), and WP-30 (`.eh_frame` unwind tables) are complete.
+listings), WP-29 (full ELF64 objects), WP-30 (`.eh_frame` unwind
+tables), and WP-31 (DWARF 5 `-g` line tables) are complete.
 The assembler takes a NASM-profile subset (labels, `section`,
 `global`, `extern`, `common`, data and
 reserve directives, `equ`, `times`, `align`, `incbin`, `%define`,
@@ -73,8 +74,19 @@ verifies `_Unwind_Backtrace` and GDB 17.1 `stepi` backtraces at every
 instruction across three `%proc` styles, and unwinds a C++ exception
 with callee-saved registers intact.
 
-Work remaining includes `-g` (DWARF 5 line tables), the encoder/proof
-suites, the macro guide and recipes, and the Stage 5 verification gates.
+Debug information (`-g`) writes DWARF 5 `.debug_abbrev`, `.debug_info`,
+`.debug_line`, `.debug_line_str`, `.debug_str`, `.debug_aranges`, and
+(when code spans more than one section) `.debug_rnglists`. By default
+instructions from a macro map to the outermost call line;
+`--debug-macros=body` maps them to the macro body line instead, and
+`--debug-prefix-map=<old>=<new>` rewrites path prefixes so builds in
+different directories match byte for byte. AT-19 verifies the objects
+with `llvm-dwarfdump-20 --verify`, checks GDB 17.1 stops in both macro
+modes across an `%include`d file and two executable sections, and checks
+prefix-mapped reproducibility.
+
+Work remaining includes the encoder/proof suites (WP-32), the macro
+guide and 12 recipes (WP-15), and the Stage 5 verification gates.
 Layout and prefix order follow doc 03 when several encodings would work.
 For example, npkasm emits `66` before `67` when both size prefixes
 appear (matching doc 03 §2 where NASM 3.01 writes `67 66`), keeps
@@ -102,6 +114,7 @@ python3 tests/at16_reloc.py   # Stage 4 ELF64 relocations and linked TLS
 python3 tests/at14_bin.py     # Stage 4 -f bin, bits 16/32 and QEMU boot sector
 python3 tests/at17_list.py    # Stage 4 -l listings compared with NASM 3.01
 python3 tests/at18_ehframe.py # Stage 4 .eh_frame, GDB stepi and C++ throw unwind
+python3 tests/at19_dwarf.py   # Stage 4 DWARF 5 -g, GDB stops and --debug-prefix-map
 ```
 
 `scripts/toolchain.sh` clones the Nitpick commit pinned in

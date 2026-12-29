@@ -24,6 +24,7 @@ use "./encode/table_gpr.npk".*;
 use "./layout/relax.npk".*;
 use "./emit/elf64.npk".*;
 use "./emit/eh_frame.npk".*;
+use "./emit/debug_sections.npk".*;
 use "./emit/flat_bin_list.npk".*;
 use "./sema/proc_abi.npk".*;
 use "../.nitpick/lib/nfs.npk".*;
@@ -132,6 +133,7 @@ func:main = int32(cstring[]:argv) {
             drop emit_flat_bin(@s);
         } else {
             drop build_eh_frame(@s);
+            drop build_debug_sections(@s, main_file);
             drop emit_elf64(@s, main_file);
         }
     }
