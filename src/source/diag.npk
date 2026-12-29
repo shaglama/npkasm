@@ -17,6 +17,7 @@ use "../contracts/session.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "./intern.npk".*;
 use "./pool.npk".*;
+use "./warnings.npk".*;
 
 func:padded = string(int64:n, int64:width) never fails {
     string:t = `&{n}`;
@@ -30,19 +31,64 @@ func:three_digits = string(int64:n) never fails {
     pass `&{n}`;
 };
 
+// What -Z's file will get.
+func:to_file = NIL(Session->:s, string:text) never fails {
+    for (int64:i in 0i64...text.len) { drop list_push(@s.message_bytes, text.ptr[i]); }
+    pass NIL;
+};
+
+// Text for wherever messages go.
+pub func:put_messages = NIL(Session->:s, string:text) never fails {
+    if (s.opt.messages_to == TO_FILE) { drop to_file(s, text); pass NIL; }
+    Result<NIL>:r = is (s.opt.messages_to == TO_STDOUT) : nio_put(@s.out, text) : nio_put(@s.err, text);
+    if (r.is_error) { s.broken_output = true; }
+    pass NIL;
+};
+
+// One line of what's said, now or once it's known that this reading of the
+// source counts.
+pub func:put_line = NIL(Session->:s, string:text) {
+    if (!s.holding) {
+        if (s.opt.messages_to == TO_STDERR) { pass relay nio_line(@s.err, text); }
+        if (s.opt.messages_to == TO_STDOUT) { pass relay nio_line(@s.out, text); }
+        drop to_file(s, text + "\n");
+        pass NIL;
+    }
+    for (int64:i in 0i64...text.len) { drop list_push(@s.held, text.ptr[i]); }
+    drop list_push(@s.held, 10u8);
+    pass NIL;
+};
+
+// This reading counts.
+pub func:let_go = NIL(Session->:s) never fails {
+    s.holding = false;
+    int64:at = s.text.count;
+    for (int64:i in 0i64...s.held.count) { drop list_push(@s.text, s.held[i]); }
+    if (s.held.count > 0i64) { drop put_messages(s, raw text_of(s, at, s.held.count)); }
+    drop list_clear(@s.held);
+    pass NIL;
+};
+
 func:show_line = NIL(Session->:s, Place:p) {
     int64:skipped = is (p.column > 180i64) : p.column - 100i64 : 0i64;
     int64:at = s.files[p.file.i].at + p.line_start + skipped;
     int64:n = 0i64;
     while (n < 200i64 && s.text[at + n] != 10u8 && s.text[at + n] != 0u8) decreases 200i64 - n { n += 1i64; }
-    relay nio_line(@s.err, `&{raw padded(p.line, 6i64)} | &{raw text_of(s, at, n)}`);
+    relay put_line(s, `&{raw padded(p.line, 6i64)} | &{raw text_of(s, at, n)}`);
     string:under = "       | ";
     int64:i = 0i64;
     while (i < p.column - 1i64 - skipped && i < n) decreases n - i {
         under = under + (is (s.text[at + i] == 9u8) : "\t" : " ");
         i += 1i64;
     }
-    pass relay nio_line(@s.err, under + "^");
+    pass relay put_line(s, under + "^");
+};
+
+// A place in the form -X asks for.
+func:place_text = string(Session->:s, Place:p) never fails {
+    string:file = raw name_of(s, p.name);
+    if (s.opt.vc_places) { pass file + `(&{p.line},&{p.column}) : `; }
+    pass file + `:&{p.line}:&{p.column}: `;
 };
 
 func:write_message = NIL(Session->:s, DiagSeverity:severity, Loc:loc, int64:code, string:detail) {
@@ -53,10 +99,14 @@ func:write_message = NIL(Session->:s, DiagSeverity:severity, Loc:loc, int64:code
     string:message = raw diag_text(code);
     if (detail.len > 0i64) { message = message + ": " + detail; }
     string:tail = is (code == 0i64) : "" : ` [&{raw code_name(code)}]`;
-    if (loc.v == 0i64) { pass relay nio_line(@s.err, `npkasm: &{kind}: &{message}&{tail}`); }
+    if ((raw diag_severity(code)) == DiagSeverity.Warning) {
+        string:called = raw warning_name(code);
+        if (called.len > 0i64) { tail = ` [&{raw code_name(code)}, -w+&{called}]`; }
+    }
+    if (loc.v == 0i64) { pass relay put_line(s, `npkasm: &{kind}: &{message}&{tail}`); }
     Place:p = raw place_of(s, loc);
-    if (p.file.i == 0i64) { pass relay nio_line(@s.err, `npkasm: &{kind}: &{message}&{tail}`); }
-    relay nio_line(@s.err, `&{raw name_of(s, p.name)}:&{p.line}:&{p.column}: &{kind}: &{message}&{tail}`);
+    if (p.file.i == 0i64) { pass relay put_line(s, `npkasm: &{kind}: &{message}&{tail}`); }
+    relay put_line(s, (raw place_text(s, p)) + `&{kind}: &{message}&{tail}`);
     relay show_line(s, p);
     // The macros it came out of, the innermost first.
     if (raw is_expansion(loc)) {
@@ -65,7 +115,7 @@ func:write_message = NIL(Session->:s, DiagSeverity:severity, Loc:loc, int64:code
         while (left > 0i64 && raw is_expansion(l)) decreases left {
             MacroId:m = s.exps[(raw loc_exp(l)).i].which;
             if (m.i != 0i64) {
-                relay nio_line(@s.err, `  in expansion of macro "&{raw name_of(s, s.macros[m.i].name)}"`);
+                relay put_line(s, `  in expansion of macro "&{raw name_of(s, s.macros[m.i].name)}"`);
             }
             l = s.exps[(raw loc_exp(l)).i].loc;
             left -= 1i64;
@@ -80,7 +130,8 @@ func:say = NIL(Session->:s, DiagSeverity:severity, Loc:loc, int64:code, string:d
     if (detail.len > 0i64) { message = message + ": " + detail; }
     int64:off = raw add_text(s, message);
     drop list_push(@s.diag_records, DiagRecord{
-        code: code, severity: severity, loc: loc, msg_off: off, msg_len: message.len });
+        code: code, severity: severity, loc: loc, msg_off: off, msg_len: message.len,
+        row: is (s.listing_on) : s.list_lines.count - 1i64 : 0i64 - 1i64, stmt: s.list_stmt });
     if (s.opt.json_diag) { pass NIL; }
     Result<NIL>:r = write_message(s, severity, loc, code, detail);
     if (r.is_error) { s.broken_output = true; }
@@ -90,8 +141,11 @@ func:say = NIL(Session->:s, DiagSeverity:severity, Loc:loc, int64:code, string:d
 pub func:err = NIL(Session->:s, Loc:loc, int64:code, string:detail) never fails {
     if (s.stopped || s.silent) { pass NIL; }
     DiagSeverity:severity = raw diag_severity(code);
+    if (severity == DiagSeverity.Note) { drop say(s, severity, loc, code, detail); pass NIL; }
     if (severity == DiagSeverity.Warning) {
-        if (s.opt.werror) { severity = DiagSeverity.Error; }
+        uint8:state = raw warning_state(s, code);
+        if ((state & WARN_ON) == 0u8) { pass NIL; }
+        if ((state & WARN_ERROR) != 0u8) { severity = DiagSeverity.Error; }
         else {
             s.warnings += 1i64;
             drop say(s, severity, loc, code, detail);
@@ -123,7 +177,7 @@ pub func:note_at = NIL(Session->:s, Loc:loc, string:message) never fails {
         parent: s.diag_records.count - 1i64, loc: loc, msg_off: off, msg_len: message.len });
     if (s.opt.json_diag) { pass NIL; }
     Place:p = raw place_of(s, loc);
-    Result<NIL>:r = nio_line(@s.err, `&{raw name_of(s, p.name)}:&{p.line}:&{p.column}: note: &{message}`);
+    Result<NIL>:r = put_line(s, (raw place_text(s, p)) + `note: &{message}`);
     if (r.is_error) { s.broken_output = true; }
     pass NIL;
 };

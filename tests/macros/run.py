@@ -23,7 +23,7 @@ def main():
             name = os.path.basename(case)
             npk = os.path.join(tmp, "npk.o")
             nasm = os.path.join(tmp, "nasm.o")
-            r1 = subprocess.run([os.path.join(ROOT, "build", "npkasm"), case, "-o", npk],
+            r1 = subprocess.run([os.path.join(ROOT, "build", "npkasm"), "-felf64", case, "-o", npk],
                                 capture_output=True, text=True)
             assert r1.returncode == 0, f"{name}: npkasm failed:\n{r1.stdout}{r1.stderr}"
             r2 = subprocess.run(["nasm", "-f", "elf64", case, "-o", nasm],

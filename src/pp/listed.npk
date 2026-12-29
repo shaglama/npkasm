@@ -1,0 +1,139 @@
+// The rows that -L adds to a listing: what a line came to once its macros
+// were done (e), a macro's call with its arguments (m), and each single-line
+// macro's definition (s). They look like NASM's, and stand under the line
+// they belong to with its number and depth. A row that makes bytes gets them
+// in place of the line above it, because statements go with the last row.
+
+mod:listed;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/tokens.npk".*;
+use "../source/intern.npk".*;
+use "../source/pool.npk".*;
+use "../lex/keywords.npk".*;
+use "./expand.npk".*;
+
+// Puts what the pool holds from `at` on under the last line, as a row.
+func:add_row = NIL(Session->:s, int64:at) never fails {
+    int64:n = s.list_lines.count;
+    if (n == 0i64) { pass NIL; }
+    ListLine:over = s.list_lines[n - 1i64];
+    drop list_push(@s.list_lines, ListLine{
+        line_no: over.line_no, depth: over.depth, text_off: at, text_len: s.text.count - at,
+        trim_indent: false, first_stmt: s.stmts.count, last_stmt: s.stmts.count });
+    pass NIL;
+};
+
+func:add_byte = NIL(Session->:s, uint8:b) never fails { drop list_push(@s.text, b); pass NIL; };
+
+// The words that are directives here and macros in NASM have no such row.
+func:macro_in_nasm = bool(Session->:s, List<Tok>->:line) never fails {
+    int64:kw = raw keyword(s, (<-line)[0i64]);
+    pass (kw == KW_INCBIN || (kw >= KW_STRUC && kw <= KW_ALIGNMODE)) &&
+         ((<-line).count < 2i64 || (<-line)[1i64].kind != TokKind.Colon);
+};
+
+// -Le: a line as the parser gets it, perhaps with one more space.
+pub func:list_expanded = NIL(Session->:s, List<Tok>->:line, bool:space) never fails {
+    int64:n = (<-line).count;
+    if (n == 0i64 || (<-line)[0i64].kind == TokKind.Newline || raw macro_in_nasm(s, line)) { pass NIL; }
+    int64:at = raw add_text(s, " ;;; ");
+    if ((<-line)[0i64].space_before) { drop add_byte(s, 32u8); }
+    discard(raw push_text_of(s, line, 0i64, n));
+    if (space) { drop add_byte(s, 32u8); }
+    drop add_row(s, at);
+    pass NIL;
+};
+
+// And a %pragma, in its brackets.
+pub func:list_pragma = NIL(Session->:s, List<Tok>->:said) never fails {
+    int64:at = raw add_text(s, " ;;; [pragma ");
+    discard(raw push_text_of(s, said, 0i64, (<-said).count));
+    drop add_byte(s, 93u8);
+    drop add_row(s, at);
+    pass NIL;
+};
+
+// -Lm: a call, with every argument in braces and the defaults filled in.
+pub func:list_call = NIL(Session->:s, MacroDef:d, List<Tok>->:toks, List<int64>->:firsts, List<int64>->:counts, int64:from) never fails {
+    int64:at = raw add_text(s, " ;;; [macro] " + raw name_of(s, d.name));
+    for (int64:a in from...(<-firsts).count) {
+        drop add_byte(s, is (a == from) : 32u8 : 44u8);
+        drop add_byte(s, 123u8);
+        discard(raw push_text_of(s, toks, (<-firsts)[a], (<-counts)[a]));
+        drop add_byte(s, 125u8);
+    }
+    drop add_row(s, at);
+    pass NIL;
+};
+
+// A name; one that belongs to a context as [its tag::its number] %$name.
+func:add_name = NIL(Session->:s, StrId:name) never fails {
+    int64:off = s.names[name.i].at;
+    int64:len = s.names[name.i].len;
+    int64:id = 0i64;
+    int64:p = 3i64;
+    if (len > 3i64 && s.text[off] == 46u8 && s.text[off + 1i64] == 46u8 && s.text[off + 2i64] == 64u8) {
+        while (p < len && s.text[off + p] >= 48u8 && s.text[off + p] <= 57u8) decreases len - p {
+            id = id * 10i64 + ((s.text[off + p] - 48u8) => int64);
+            p += 1i64;
+        }
+        int64:up = s.ctx_stack.count - 1i64;
+        while (up >= 0i64 && s.ctx_stack[up].id != id) decreases up + 1i64 { up -= 1i64; }
+        if (up >= 0i64 && p < len && s.text[off + p] == 46u8) {
+            discard(raw add_text(s, `[&{raw name_of(s, s.ctx_stack[up].tag)}::&{id}] %`));
+            for (int64:i in up...s.ctx_stack.count) { drop add_byte(s, 36u8); }
+            for (int64:i in p + 1i64...len) { drop add_byte(s, s.text[off + i]); }
+            pass NIL;
+        }
+    }
+    for (int64:i in 0i64...len) { drop add_byte(s, s.text[off + i]); }
+    pass NIL;
+};
+
+func:add_param = NIL(Session->:s, MacroParam:prm) never fails {
+    if ((prm.kinds & SPF_EVAL) != 0i64) { drop add_byte(s, 61u8); }
+    if ((prm.kinds & SPF_STR) != 0i64) { drop add_byte(s, 38u8); }
+    if ((prm.kinds & SPF_STR_Q) != 0i64) { discard(raw add_text(s, "&&")); }
+    if ((prm.kinds & SPF_KEEP) != 0i64) { drop add_byte(s, 33u8); }
+    if (prm.name.i != 0i64) { drop add_name(s, prm.name); }
+    if (prm.kinds >= SPF_UNSIGNED) {
+        drop add_byte(s, 47u8);
+        if ((prm.kinds & SPF_UNSIGNED) != 0i64) { drop add_byte(s, 117u8); }
+        if (prm.kinds >= SPF_RADIX) { drop add_byte(s, (prm.kinds / SPF_RADIX) =>! uint8); }
+    }
+    pass NIL;
+};
+
+// -Ls: a single-line macro as it was defined, whichever directive did that.
+pub func:list_define = NIL(Session->:s, string:lead, MacroDef:d, List<Tok>->:body, int64:first, int64:count) never fails {
+    int64:at = raw add_text(s, lead);
+    drop add_name(s, d.name);
+    if (d.alias.i != 0i64) {
+        drop add_byte(s, 32u8);
+        drop add_name(s, d.alias);
+        drop add_row(s, at);
+        pass NIL;
+    }
+    if (d.parens) {
+        drop add_byte(s, 40u8);
+        for (int64:i in 0i64...d.params_count) {
+            if (i > 0i64) { drop add_byte(s, 44u8); }
+            drop add_param(s, s.macro_params[d.params_first + i]);
+        }
+        if (d.greedy) { drop add_byte(s, 43u8); }
+        drop add_byte(s, 41u8);
+    }
+    drop add_byte(s, 32u8);
+    discard(raw push_text_of(s, body, first, count));
+    drop add_row(s, at);
+    pass NIL;
+};
+
+// With -Lsd too, its end.
+pub func:list_undef = NIL(Session->:s, MacroDef:d) never fails {
+    drop list_define(s, is (d.alias.i != 0i64) : " ;;; %undefalias " : " ;;; %undef ", d, @s.macro_tokens, d.body_first, d.body_count);
+    pass NIL;
+};

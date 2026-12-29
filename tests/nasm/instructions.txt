@@ -1,0 +1,33 @@
+;lines bin
+;; One program for each kind of instruction that tests/diff_nasm.py lets differ.
+~rolx bits 64|rolx r9, rbp, -1
+~rolx bits 64|rolx eax, ebx, 5
+~mode-64 bits 16|rcl al, rcx
+~disp8-step bits 32|vmovw xmm5, [esi+32]
+~disp8-step bits 32|{evex} vpopcntd ymm6, [byte ebp+1]
+~high-byte bits 64|salx r9, ah
+~amx-16 bits 16|t2rpntlvwz1 tmm4, [127]
+~o16-branch bits 64|ja word $
+~o16-branch bits 64|o16 jo $
+~sae-scalar vgetexpsh xmm5, xmm7, {sae}
+~half-source vcvtph2udq zmm2, ymm3
+~half-source bits 64|vcvtuqq2ph xmm3{k3}, [rdx+64]{1to4}
+~half-source bits 64|vcvtuqq2ph ymm1, [r14]{1to4}
+~vrcpph vrcpph xmm5, xmm6
+~vcvtusi2ss bits 64|vcvtusi2ss xmm27, xmm4, r8, {rd-sae}
+~writes-nothing bits 16|a16 jcxz $+5, ecx
+~writes-nothing bits 16|enqcmd ebp, zword [ebx+32]
+~enqcmd-size bits 16|enqcmd edx, [di-129]
+~fwait bits 64|xrelease fwait
+~short-vcmp bits 32|vcmpsh k4, xmm2, 293
+~nf-mul bits 64|{nf} mul edi, r14d, edi
+;; A one-byte displacement that is cut.
+^bits 16|adc far [byte di+2147483632], ebp
+^bits 32|vstmxcsr dword [byte edx+$]
+;lines elf64
+~branch-number bits 16|js 1
+~branch-number bits 64|jmp 1
+~nop-opcode extern ext|bits 32|nop ext-$, ax, di
+~byte-disp bits 32|vstmxcsr dword [byte edx+$]
+;lines bin -O0
+~o16-rdpid bits 64|o16 rdpid rax

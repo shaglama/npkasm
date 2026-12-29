@@ -80,7 +80,7 @@ def check_recipe4(tmp, dwarfdump):
     src = tmp / "recipe4.asm"
     obj = tmp / "recipe4.o"
     src.write_text(RECIPE4)
-    run(NPKASM, src, "-o", obj)
+    run(NPKASM, "-felf64", src, "-o", obj)
 
     o = ObjectFile(obj)
     ehs = sec_by_name(o, ".eh_frame")
@@ -101,7 +101,7 @@ def check_recipe4(tmp, dwarfdump):
 
     # --no-eh-frame omits .eh_frame entirely.
     no_eh = tmp / "recipe4_noeh.o"
-    run(NPKASM, "--no-eh-frame", src, "-o", no_eh)
+    run(NPKASM, "-felf64", "--no-eh-frame", src, "-o", no_eh)
     o2 = ObjectFile(no_eh)
     assert not sec_by_name(o2, ".eh_frame") and ".eh_frame" not in o2.relocs
 
@@ -111,21 +111,21 @@ def check_edge_cases(tmp, dwarfdump):
     plain = tmp / "plain.asm"
     plain_o = tmp / "plain.o"
     plain.write_text("section .text\nglobal f\nf:\n ret\n")
-    run(NPKASM, plain, "-o", plain_o)
+    run(NPKASM, "-felf64", plain, "-o", plain_o)
     assert not sec_by_name(ObjectFile(plain_o), ".eh_frame")
 
     # Only nounwind %proc: no .eh_frame.
     nw = tmp / "nw.asm"
     nw_o = tmp / "nw.o"
     nw.write_text("section .text\n%proc f nounwind\n ret\n%endproc\n")
-    run(NPKASM, nw, "-o", nw_o)
+    run(NPKASM, "-felf64", nw, "-o", nw_o)
     assert not sec_by_name(ObjectFile(nw_o), ".eh_frame")
 
     # Explicit .note.GNU-stack is not duplicated.
     stk = tmp / "stk.asm"
     stk_o = tmp / "stk.o"
     stk.write_text("section .note.GNU-stack noalloc noexec nowrite progbits\nsection .text\n ret\n")
-    run(NPKASM, stk, "-o", stk_o)
+    run(NPKASM, "-felf64", stk, "-o", stk_o)
     assert len(sec_by_name(ObjectFile(stk_o), ".note.GNU-stack")) == 1
 
     # Large offsets (>63, >255 bytes -> advance_loc1, advance_loc2) and
@@ -154,7 +154,7 @@ section .text
     ret
 %endproc
 """)
-    run(NPKASM, big, "-o", big_o)
+    run(NPKASM, "-felf64", big, "-o", big_o)
     o = ObjectFile(big_o)
     assert len(o.relocs[".eh_frame"]) == 2, o.relocs[".eh_frame"]
     dump = run(dwarfdump, "--eh-frame", big_o).stdout
@@ -166,7 +166,7 @@ section .text
 
 def check_c_and_gdb(tmp, clang, lld, gdb):
     asm_o = tmp / "unwind_asm.o"
-    run(NPKASM, FIXTURES / "unwind_asm.asm", "-o", asm_o)
+    run(NPKASM, "-felf64", FIXTURES / "unwind_asm.asm", "-o", asm_o)
 
     # Link with -fomit-frame-pointer so unwinding relies on .eh_frame.
     exe = tmp / "c_walk"
@@ -266,7 +266,7 @@ print(f"GDB_STEPI_OK {total}")
 
 def check_cpp_throw(tmp, clangxx, lld):
     asm_o = tmp / "unwind_asm.o"
-    run(NPKASM, FIXTURES / "unwind_asm.asm", "-o", asm_o)
+    run(NPKASM, "-felf64", FIXTURES / "unwind_asm.asm", "-o", asm_o)
     exe = tmp / "cpp_throw"
     run(clangxx, f"--ld-path={shutil.which(lld)}", "-O2", "-fomit-frame-pointer",
         "-no-pie", FIXTURES / "cpp_driver.cpp", asm_o, "-o", exe)

@@ -1,0 +1,811 @@
+=== rep count after assign in macro
+%macro m 1
+%assign n %1*2
+%rep n
+ db n
+%endrep
+%endmacro
+m 2
+m 3
+=== exitrep under if in macro
+%macro m 0
+%assign i 0
+%rep 10
+%if i == 3
+%exitrep
+%endif
+ db i
+%assign i i+1
+%endrep
+%endmacro
+m
+=== exitrep under if toplevel
+%assign i 0
+%rep 10
+%if i == 3
+%exitrep
+%endif
+ db i
+%assign i i+1
+%endrep
+=== rotate under false if
+%macro m 2
+%if 0
+%rotate 1
+%endif
+ db %1
+%endmacro
+m 1,2
+=== rotate by assign
+%macro m 1-*
+%assign k 0
+%rep %0
+ db %1
+%rotate 1
+%assign k k+1
+%endrep
+ db k
+%endmacro
+m 1,2,3
+=== macro args expanded early
+%assign i 5
+%macro m 1
+%assign i 0
+ db %1
+%endmacro
+m i
+=== macro args from define list
+%define args 1,2
+%macro m 2
+ db %1+%2
+%endmacro
+m args
+=== overload by count
+%macro m 1
+ db %1
+%endmacro
+%macro m 2
+ dw %1,%2
+%endmacro
+m 1
+m 1,2
+=== overload single-line
+%define f(a) a
+%define f(a,b) a+b
+ db f(1), f(2,3)
+=== braces group
+%macro m 2
+ db %1
+ db %2
+%endmacro
+m {1,2,3}, 4
+=== parens in args
+%macro m 2
+ db %1
+%endmacro
+m (1+2), (3)
+=== idefine
+%idefine FOO 3
+ db foo, Foo, FOO
+=== imacro
+%imacro FOO 1
+ db %1
+%endmacro
+foo 1
+FOO 2
+=== iassign ixdefine
+%iassign X 3
+%ixdefine Y x+1
+ db X, y
+=== unmacro
+%macro m 0
+ db 1
+%endmacro
+%unmacro m 0
+%ifmacro m
+ db 2
+%else
+ db 3
+%endif
+=== ifmacro
+%macro m 1-3
+%endmacro
+%ifmacro m 2
+ db 1
+%endif
+%ifmacro m 4
+ db 2
+%endif
+%ifnmacro q
+ db 3
+%endif
+=== exitmacro
+%macro m 1
+ db %1
+%if %1 > 2
+%exitmacro
+%endif
+ db 0
+%endmacro
+m 1
+m 3
+=== warning directive
+%warning hello there
+ db 1
+=== error unquoted
+%error this is bad
+=== fatal
+%fatal stop
+=== paste numbers
+ db 1 %+ 2
+=== define paste
+%define cat(a,b) a%+b
+cat(foo,bar): db 1
+ dd cat(foo,bar)
+=== assign negative
+%assign x -1
+ dq x
+ db x+2
+%if x < 0
+ db 9
+%endif
+=== defstr assign neg
+%assign x -5
+%defstr s x
+ db s
+=== macro named instruction
+%macro mov 2
+ mov %1,%2
+%endmacro
+ mov eax,ebx
+=== undef only single
+%macro foo 0
+ db 1
+%endmacro
+%undef foo
+ foo
+=== define and macro same name
+%macro foo 1
+ db %1
+%endmacro
+%define foo2 foo
+ foo2 3
+=== local label nested macro
+%macro a 0
+%%x: db 1
+ dd %%x
+%endmacro
+%macro b 0
+%%x: db 2
+ a
+ dd %%x
+%endmacro
+b
+=== default args
+%macro m 1-3 7,8
+ db %1,%2,%3
+%endmacro
+m 1
+m 1,2
+m 1,2,3
+=== default with commas brace
+%macro m 0-1 {1,2}
+ db %1
+%endmacro
+m
+m 5
+=== greedy
+%macro m 1+
+ db %1
+%endmacro
+m 1,2,3
+=== greedy string
+%macro m 2+
+%1: db %2
+%endmacro
+m lab, "hi, there",13,10
+=== star
+%macro m 1-*
+ db %0
+%endmacro
+m 1
+m 1,2,3,4
+=== empty args
+%macro m 0-3
+ db %0
+%endmacro
+m
+m 1
+m ,
+m 1,,
+=== nolist
+%macro m 0 .nolist
+ db 1
+%endmacro
+m
+=== params in strings
+%macro m 1
+ db '%1', "%1"
+%endmacro
+m abc
+=== cc
+%macro retz 1
+ j%-1 %%s
+ ret
+%%s:
+%endmacro
+retz ne
+retz nz
+retz a
+retz c
+=== rep zero
+%rep 0
+ db 1
+%endrep
+ db 2
+=== nested rep with counter
+%assign i 0
+%rep 3
+%assign j 0
+%rep i
+ db i*16+j
+%assign j j+1
+%endrep
+%assign i i+1
+%endrep
+=== ifidn
+%macro m 1
+%ifidn %1,eax
+ db 1
+%elifidni %1,EBX
+ db 2
+%elifidn %1,"q"
+ db 4
+%else
+ db 3
+%endif
+%endmacro
+m eax
+m ebx
+m ecx
+m "q"
+=== ifnum etc
+%macro m 1
+%ifnum %1
+ db 1
+%elifstr %1
+ db 2
+%elifid %1
+ db 3
+%else
+ db 4
+%endif
+%endmacro
+m 5
+m -5
+m 1+2
+m "s"
+m foo
+m eax
+m [eax]
+=== iftoken
+%macro m 1+
+%iftoken %1
+ db 1
+%else
+ db 0
+%endif
+%endmacro
+m 1
+m 1 2
+m -1
+m foo
+=== include
+%include "a.inc"
+ db V
+;file a.inc: %define V 5\n db 9\n
+=== line continuation
+%define foo \
+ 5
+ db foo, \
+ 6
+=== toplevel macro param label
+%macro m 1
+%00: db %1
+%endmacro
+lab: m 3
+ dd lab
+lab2 m 4
+ dd lab2
+=== strlen etc
+%define s 'hello'
+%strlen n s
+ db n
+%strlen n 'abc'
+ db n
+%substr c s 2
+ db c
+%substr c s 2,3
+ db c
+%substr c s 2,-1
+ db c
+%substr c s -3,2
+ db c
+%strcat t "a",'b',s
+ db t
+=== substr comma
+%define s 'hello'
+%substr c s,2,2
+ db c
+=== deftok
+%deftok x 'eax'
+ mov x, 1
+=== defalias
+%define a 1
+%defalias b a
+ db b
+=== concat ctx
+%macro a 0
+%push foo
+%define %$x 3
+%$lab: db %$x
+ dd %$lab
+%pop
+%endmacro
+a
+a
+=== ctx macro through
+%push a
+%define %$x 1
+%push b
+%define %$x 2
+ db %$x, %$$x
+%pop
+ db %$x
+%pop
+=== repl
+%push a
+%repl b
+%ifctx b
+ db 1
+%endif
+%pop b
+=== bare percent mod
+x equ 7
+y equ 4
+ db x % y, x%y
+=== pathsearch
+%pathsearch P "a.inc"
+%strlen n P
+ db n
+;file a.inc: x
+=== line dir
+%line 10+1 foo.asm
+ db __LINE__
+=== macros std
+ db __NASM_MAJOR__
+ db __BITS__
+ db __LINE__
+ db __FILE__
+=== output format
+%ifidn __OUTPUT_FORMAT__, elf64
+ db 1
+%endif
+=== qq macros
+%ifidn __?OUTPUT_FORMAT?__, elf64
+ db 1
+%endif
+ db __?BITS?__
+=== sect
+%ifidn __SECT__,[section .text]
+ db 1
+%endif
+=== use altreg
+%use altreg
+ mov r0, r1l
+=== use fp
+%use fp
+ dd float32(1.5)
+=== use masm
+%use masm
+=== ifdef multi
+%define a
+%ifdef a
+ db 1
+%endif
+%ifndef b
+ db 2
+%endif
+=== elifdef
+%define a
+%ifdef b
+ db 1
+%elifdef a
+ db 2
+%endif
+=== elifn
+%ifdef b
+ db 1
+%elifndef b
+ db 2
+%endif
+=== nested macro definition
+%macro outer 1
+%macro inner_%1 0
+ db %1
+%endmacro
+%endmacro
+outer 3
+inner_3
+=== macro defs params escape
+%macro m 1
+ db %%1
+%endmacro
+=== comment in macro
+%macro m 2 ; cmt
+ db %1 ; x
+ db %2 ; %3
+%endmacro
+ m 1, 2 ; hi
+=== eval
+%define x %eval(1+2)
+%defstr s x
+ db s
+=== cond fns
+ db %cond(1,2,3)
+ db %strlen("abc")
+ db %substr("hello",2,2)
+ db %tok("5")
+ db %str(5)
+ db %strcat("a","b")
+=== isdef
+%define q
+ db %isdef(q), %isdef(r)
+=== count sel
+ db %count(1,2,3), %sel(2,5,6,7)
+=== param quote define &
+%define q(&x) x
+ db q(abc)
+=== param =
+%define q(=x) x
+%assign i 3
+%define z q(i+1)
+ db z
+=== greedy define
+%define q(a,b+) db b
+ q(1,2,3)
+=== undef star
+%define a 1
+%undef a
+%ifdef a
+ db 1
+%else
+ db 0
+%endif
+=== xdefine eager
+%define a 1
+%xdefine b a
+%define a 2
+ db a,b
+=== xdefine params
+%xdefine f(x) x+1
+ db f(2)
+=== define brackets
+%define foo(a) [a+8]
+ mov eax, foo(rbx)
+=== arg macros
+%stacksize flat64
+=== depend
+%depend "x.h"
+ db 1
+=== clear
+%define a 1
+%clear
+%ifdef a
+ db 1
+%else
+ db 0
+%endif
+=== rep with label
+a: times 2 db 1
+%rep 2
+%%l: db 1
+%endrep
+=== macro toks spacing
+%macro m 1
+ db %1 +1
+ db -%1
+%endmacro
+ m 3
+=== pragma
+%pragma foo bar
+ db 1
+=== percent brackets
+%define a b
+%define b 5
+%define c %[a]
+%undef b
+%define b 6
+ db c
+=== indirect
+%define var1 7
+%assign n 1
+ db var%[n]
+%xdefine q var%[n]
+ db q
+=== paste param
+%macro m 1
+ mov e%1x, r%1x %+ 0
+%endmacro
+=== reg paste param
+%macro m 1
+ mov e%1x, e%+%1x
+%endmacro
+=== reg concat
+%macro m 1
+ mov e%1x, 1
+ mov r%1x, 2
+%endmacro
+ m a
+ m b
+=== ifempty
+%macro m 0-1
+%ifempty %1
+ db 1
+%else
+ db 2
+%endif
+%endmacro
+m
+m 1
+=== dup macros args with bracket comma
+%macro m 1
+ db 1
+%endmacro
+ m [rax]
+=== mmac in if false
+%if 0
+%macro z 0
+ db 1
+%endmacro
+%endif
+%ifmacro z
+ db 1
+%else
+ db 2
+%endif
+=== rep in false
+%if 0
+%rep 3
+ garbage here "
+%endrep
+%else
+ db 1
+%endif
+=== unterminated in false
+%if 0
+ don't care
+%endif
+ db 1
+=== a
+%macro m 1+
+%ifnum %1
+ db 1
+%else
+ db 0
+%endif
+%endmacro
+m 5
+m -5
+m +5
+m - 5
+m 1+2
+m 1 2
+m 5 x
+m -5+1
+m --5
+m x 5
+m 1.5
+m (5)
+m 
+m 5 5 5
+m +-5
+m ~5
+m 5h
+m 0x5 + 1
+m 'a'
+m $
+=== b
+%macro m 1+
+%ifid %1
+ db 1
+%else
+ db 0
+%endif
+%endmacro
+m a
+m a b
+m a+1
+m $a
+m .a
+m a.b
+m eax
+m eax, 1
+m _
+m @x
+m ..@x
+m 5a
+=== c
+%macro m 1+
+%ifstr %1
+ db 1
+%else
+ db 0
+%endif
+%endmacro
+m 'a'
+m 'a', 'b'
+m 'a' b
+m `a`
+m a 'a'
+=== d
+%macro m 1+
+%iftoken %1
+ db 1
+%else
+ db 0
+%endif
+%endmacro
+m a
+m a b
+m -1
+m 'a'
+m 'a' 'b'
+m +
+m ,
+m 1+1
+m $a
+=== e
+;differs: idn-spaces
+%macro m 2
+%ifidn %1,%2
+ db 1
+%else
+ db 0
+%endif
+%ifidni %1,%2
+ db 1
+%else
+ db 0
+%endif
+%endmacro
+m a,A
+m {a b},{a  b}
+m {a b},{ab}
+m {a+b},{a + b}
+m a,{ a }
+m {a +b},{a+ b}
+m "a",'a'
+m "a",a
+m {1 2},{12}
+m {a,b},{a,b}
+m {},{}
+=== ctx
+%push a
+%ifctx
+ db 1
+%endif
+%ifctx a
+ db 2
+%endif
+%ifctx A
+ db 3
+%endif
+%ifctx b a
+ db 4
+%endif
+%ifctx a, b
+ db 5
+%endif
+%pop A
+=== map
+%define f(x) f1(x)
+%define g(x,y) g2(x,y)
+%define h(x,y,z) h3(x,y,z)
+"1" %map(f,1,2,3)
+"2" %map(g:(9),1,2,3)
+"3" %map(g::2,1,2,3,4)
+"4" %map(h:(9):2,1,2,3,4)
+"5" %map(g:(9):1,{1,2},3)
+"6" %map(f)
+"7" %map(f,)
+"8" %map(f,{1,2})
+"9" %map(g:(9,8),1)
+=== local
+%stacksize flat64
+%push p
+%assign %$localsize 0
+%local a:qword
+%local b:qword, c:dword
+"l" [a] [b] [c] %$localsize
+%arg i:byte
+%arg j:qword
+"a" [i] [j]
+%pop
+%push q
+%assign %$localsize 0
+%local a:qword
+"l" [a] %$localsize
+%pop
+=== selbits
+"1" %selbits(1,2,3)
+bits 32
+"1" %selbits(1,2,3)
+bits 16
+"1" %selbits(1,2,3) %selbits(1,2)
+=== hex
+"1" %hex(255) %hex(255,8) %hex(255,-8) %hex(255,1) %hex(-1) %hex(0) %hex(255,2,16)
+=== env
+%ifenv PATH
+"yes"
+%endif
+%ifenv %!PATH
+"yes2"
+%endif
+%ifenv NOSUCHVAR_X
+"no"
+%endif
+%!HOME
+"x" %!HOME %!'HOME'
+%ifenv 'HOME'
+"yes3"
+%endif
+=== qq
+%define foo(x) %? %?? x
+%idefine Foo2 %? %?? %*? %*??
+"1" foo(1) fOo2
+%macro Mm 0
+"2" %? %?? %*? %*??
+%define q1 %? %?? %*? %*??
+"3" q1
+%endmacro
+Mm
+=== undefargs
+%define a 1
+%define b 1
+%undef a, b
+"1" a b
+%undef
+=== fparen
+%define g() 1
+"1" g() g(2) g
+%define g(a,b) 2
+"1" g() g(2) g(1,2)
+=== unm
+%macro m 1
+"m1" %1
+%endmacro
+%macro m 2
+"m2"
+%endmacro
+%unmacro m 1-2
+m 1
+%unmacro m 1
+m 1
+=== rmtab
+%macro lp 1
+ "a" %1
+%if %1 > 0
+%assign %%n %1-1
+"n" %%n
+%endif
+%endmacro
+lp 2
+=== selbits
+ dd %selbits(1,2,3)
+=== noenv
+"x" %!NOSUCH_X y
+=== noenv2
+%define a %!HOME/foo
+"x" a
+%!NOSUCH_X

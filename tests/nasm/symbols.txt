@@ -1,0 +1,897 @@
+;lines bin
+;; global, extern, common, struc, org, default and the other directives.
+^default rel fs|x: mov eax,[fs:x]|mov eax,[x]|mov eax,[gs:x]
+default fs rel|x: mov eax,[fs:x]|mov eax,[x]|mov eax,[gs:x]
+^default rel gs fs|x: mov eax,[fs:x]|mov eax,[x]|mov eax,[gs:x]
+^default abs fs|x: mov eax,[fs:x]|mov eax,[x]|mov eax,[gs:x]
+default rel foo|x: mov eax,[fs:x]|mov eax,[x]|mov eax,[gs:x]
+default rel 5|x: mov eax,[fs:x]|mov eax,[x]|mov eax,[gs:x]
+default rel abs|x: mov eax,[fs:x]|mov eax,[x]|mov eax,[gs:x]
+^default fs|x: mov eax,[fs:x]|mov eax,[x]|mov eax,[gs:x]
+default foo
+section e dd*3
+section e dd*4
+section e dd*2
+section e db*2
+section e bw*3
+section e bw*4
+section e bw
+section e dd*6
+section e dq*5
+section e merge dd*3
+section e strings dd*3
+section e merge,strings,dd*3
+default fs abs|x: mov eax,[fs:x]|mov eax,[x]|mov eax,[gs:x]
+default gs rel fs rel|x: mov eax,[fs:x]|mov eax,[x]|mov eax,[gs:x]
+default gs rel fs abs, rel|x: mov eax,[fs:x]|mov eax,[x]|mov eax,[gs:x]
+default ds:rel
+default ds
+default fs: rel
+~half-line default fs:
+^default fs bnd
+~half-line default fs:bnd
+default fs 5
+x: dd -x
+x: dq -x
+x: dq 5-$
+x: mov eax,-x
+x: push -x
+x: nop|section .data|dd -x
+x: nop|section .data|dq x-$
+x: nop|section .data|dq $-x
+^default rel fs
+default fs rel
+^default rel gs fs
+^default abs fs
+^default fs
+^default gs
+^default rel, fs
+^default rel gs
+default fs:rel
+default gs:rel fs:abs
+default fs:abs
+^default rel fs gs
+default rel abs
+cpu 386 foo
+default rel foo
+default rel, abs
+^bits 32,64
+use32 foo
+^org 5 foo
+^org 5,6
+section .text foo
+^absolute 5 foo
+float daz foo
+[list -] foo
+[bits 32] foo
+^struc a, 5 foo|endstruc
+struc a|endstruc foo
+istruc a foo|iend
+align 4 foo
+alignb 4 foo
+^sectalign 4 foo
+sectalign on foo
+[sectalign on foo]
+debug foo bar
+dollarhex on foo
+[dollarhex on foo]
+warning +foo bar
+[warning push foo]
+[warning -db-empty foo]
+bits
+[bits]
+[bits foo]
+[bits 33]
+cpu foo
+[cpu]
+default
+[default]
+use16 32
+endstruc foo
+at a, db 5 6
+db 5 6
+incbin "t.asm" 5
+resb 5 6
+times 3 nop nop
+nop nop
+~takes-more a: b: nop
+%line 5 foo bar
+^[org 5 foo]
+[section .text foo]
+incbin
+incbin 5
+incbin foo
+incbin 'nofile'
+incbin 't.asm',
+incbin 't.asm',,
+incbin 't.asm',,3
+incbin 't.asm',1,
+incbin 't.asm',1,,
+incbin 't.asm',1,3,4
+incbin 't.asm',1 3
+incbin 't.asm' 1
+incbin 't.asm',1,3 nop
+incbin ''
+incbin 't.asm',0,0
+^incbin 't.asm',5000
+^incbin 't.asm',5000,1
+^incbin 't.asm',0,5000
+incbin 't.asm',-1
+~nasm-crashes incbin 't.asm',1,-1
+x: incbin 't.asm',1,2|dw x
+times 3 incbin 't.asm',1,2
+incbin t.asm
+incbin <t.asm>
+incbin `t\x2easm`
+incbin "t.asm",a,b|a equ 1|b equ 2
+incbin "t.asm",$-$$
+incbin: db 1
+incbin, 1
+incbin 't.asm' 1, 2
+incbin 't.asm' 1, 2, 3
+incbin 't.asm' 1 2,3
+incbin 't.asm' ,3
+^incbin "t.asm",999999,999999
+^incbin "t.asm",999999
+^incbin "t.asm",9999
+^incbin "t.asm",999,10
+^incbin "t.asm",30,10
+^incbin "t.asm",29,10
+^incbin "t.asm",28,10
+^incbin "t.asm",27,10
+^incbin "t.asm",5,1000
+^incbin "t.asm",0,1000
+^incbin "t.asm",50,0
+^incbin "t.asm",50
+incbin "t.asm",-1
+~nasm-crashes incbin "t.asm",0,-1
+~nasm-crashes incbin "t.asm",5,-1
+^times 2 incbin "t.asm",50,10
+times 0 incbin "t.asm",50,10
+^section .bss|incbin "t.asm",50,10
+[debug]
+[debug 5]
+[debug a]
+[debug a b]
+[float near]
+[list +]
+[list -]
+[list]
+[list a]
+[list ]
+[warning]
+[warning foo]
+[dollarhex on]
+[dollarhex]
+[dollarhex 5]
+~nasm-crashes [pragma foo]
+[prefix a]
+[osabi]
+[struc a]
+[align 4]
+[sectalign 4]
+~takes-more [sectalign on]
+sectalign on
+strict nop
+a: strict nop
+strict mov eax,5
+strict add eax,5
+strict strict nop
+strict db 5
+strict a: nop
+strict a nop
+strict times 2 nop
+strict section .data
+times 2 strict nop
+times 2 strict|nop
+strict a equ 5
+strict resb 1
+strict foo
+strict [section .data]
+strict %define a
+lock strict|nop
+call abs x|x:
+jne abs x|x:
+jmp abs short x|x:
+jmp near abs x|x:
+jmp short abs x|x:
+~takes-more loop abs x|x:
+push abs x|x:
+xbegin abs x|x:
+jmp abs dword x|x:
+%clear foo
+%clear defines foo
+%clear 5
+~nasm-hangs %clear all 5
+~nasm-hangs %clear all x
+%clear "a"
+^%aliases on x
+%aliases
+%aliases foo
+%aliases 5
+%ifdef 5|db 1|%endif
+%ifdef a 5|db 1|%endif
+%ifdef a b|db 1|%endif
+%define a|%ifdef a 5|db 1|%endif
+%define a|%ifdef a b|db 1|%endif
+%define b|%ifdef a b|db 1|%endif
+%define b|%ifdef a,b|db 1|%endif
+%define b|%ifdef a 5 b|db 1|%endif
+%define b|%ifndef a b|db 1|%endif
+%define b|%define a|%ifndef a b|db 1|%endif
+%ifndef a 5|db 1|%endif
+%ifndef 5|db 1|%endif
+%ifdef a +|%endif
+%ifdef +|%endif
+%ifdef %$a|%endif
+%ifdef a.b|db 1|%endif
+%ifdef eax|db 1|%endif
+%ifdef __FILE__|db 1|%endif
+%ifdef %!HOME|db 1|%endif
+~elif %if 0|%elifdef 5|db 1|%else|db 2|%endif
+times -1
+times 2
+times x|x:
+x equ $|times x
+times $
+times 1.5
+equ:
+equ: nop
+equ : nop
+a: equ:
+incbin 'x
+strict bits 32
+strict align 4
+%define a|%ifdef 5 a|db 1|%endif
+%ifdef a|db 1|%endif
+%iffile|db 1|%endif
+struc
+[struc]
+struc:
+[endstruc]
+^endstruc:
+istruc
+[istruc]
+~half-line istruc:
+at
+[at]
+at:
+[iend]
+^iend:
+align
+[align]
+align:
+alignb
+[alignb]
+alignb:
+sectalign
+[sectalign]
+sectalign:
+section
+~half-line [section]
+section:
+segment
+~half-line [segment]
+segment:
+absolute
+[absolute]
+absolute:
+bits:
+use16
+[use16]
+^use16:
+use32
+[use32]
+^use32:
+use64
+[use64]
+^use64:
+default:
+float
+[float]
+float:
+cpu
+cpu:
+^org
+[org]
+uppercase
+[uppercase]
+uppercase:
+warning
+warning:
+options
+[options]
+options:
+list
+list:
+pragma
+[pragma]
+pragma:
+dollarhex
+dollarhex:
+[incbin]
+incbin:
+times
+[times]
+times:
+resb
+[resb]
+resb:
+db
+[db]
+db:
+equ
+[equ]
+proc
+[proc]
+proc:
+endproc
+[endproc]
+endproc:
+arg
+[arg]
+arg:
+uses
+[uses]
+uses:
+invoke
+[invoke]
+invoke:
+import
+[import]
+import:
+export
+[export]
+export:
+group
+[group]
+group:
+map
+[map]
+map:
+debug
+debug:
+^osabi
+~half-line osabi:
+safeseh
+[safeseh]
+safeseh:
+subsections_via_symbols
+[subsections_via_symbols]
+subsections_via_symbols:
+limit
+[limit]
+limit:
+no_dead_strip
+[no_dead_strip]
+no_dead_strip:
+build_version
+[build_version]
+build_version:
+prefix
+[prefix]
+prefix:
+gprefix
+[gprefix]
+gprefix:
+lprefix
+[lprefix]
+lprefix:
+postfix
+[postfix]
+postfix:
+gpostfix
+[gpostfix]
+gpostfix:
+lpostfix
+[lpostfix]
+lpostfix:
+$$$n: jmp $$$n
+$$1: nop
+$$.a: nop
+dd $$n - $$|$$n:
+dd $$-$$
+dd $$x|x:
+dd $ $n|n:
+%define $n 5|db $$n
+%define n 5|db $n
+%define n 5|n: db 1
+a$$b: nop
+section h,$|db 1
+section a,b
+section a , b
+section a $
+^section "a b"
+section a.b$c
+section a+b
+section a b c
+section 5
+section 5a
+section eax
+section a:b
+section a=b
+^section .x align=8, nobits
+section .x,align=8
+section -
+section .bss|cell: resq 1|dq cell
+^section .bss|cell: resq 1|call cell
+.a|s
+.|s:|.
+%7 nop
+nop %7
+mov eax,%{7}
+%define s %{7}
+%define s %-1
+%define s %*1
+%define s %+1
+%define s %%a
+%macro m 1|%define s %7|%endmacro|m 1
+%macro m 1|%define s %7|%endmacro
+%if 0|%define s %7|%endif
+%rep 2|%define s %7|%endrep
+%error %7
+%warning %7
+; %7
+%%a
+%%a:
+%%a: nop
+%define q(x) x %7
+%define q %7|%undef q
+%undef %7
+%assign %7 5
+%include %7
+%push %7
+%iffile
+%ifnfile
+%iffile x y
+%iffile "x" y|db 1|%endif
+~elif %if 0|%eliffile|%endif
+~elif %if 0|%elifidn|%endif
+~elif %if 0|%elifidn a|%endif
+~elif %if 0|%elif 1 +|%endif
+~elif %if 0|%elif foo|%endif
+%if 0|%elifdef|%endif
+^%if 0|%elif 1 2|db 1|%endif
+bits 16,
+use16,
+default rel,
+^default ,
+cpu 386,
+org 5,
+absolute 5,
+^absolute 5,,
+section .text,
+^section .text,,
+^section ,
+struc a,|endstruc
+struc a|endstruc,
+struc a,,|endstruc
+struc a,4,|.x resb 1|endstruc|dw a.x
+struc a 4|endstruc
+struc a, 4, 5|endstruc
+^struc a,4 5|endstruc
+struc a|.x resw 1|endstruc|istruc a,|at .x, dw 1|iend
+^struc a|.x resw 1|endstruc|istruc a|at .x,|iend
+^struc a|.x resw 1|endstruc|istruc a|at .x, dw 1,|iend
+struc a|.x resw 1|endstruc|istruc a|at .x, dw 1|iend,
+struc a|.x resw 1|endstruc|istruc a b|iend
+struc a|.x resw 1|endstruc|istruc a:|iend
+incbin "a.bin",
+incbin "a.bin",1,
+incbin "a.bin",1,1,
+incbin "a.bin",1,1,1
+^align 4,
+^align 4,db 1,
+align 4,db 1,2
+^alignb 4,
+sectalign 4,
+sectalign on,
+alignmode p6,
+alignmode p6,32,
+warning -all,
+[warning -all,]
+^[bits 16,]
+[section .text,]
+prefix a,
+float daz,
+pragma x,
+list +,
+equ 5,
+x equ 5,
+[osabi foo]
+warning -all
+float daz
+prefix a
+[cpu 386]
+[debug x]
+~nasm-crashes [pragma x]
+[library x]
+[group a b]
+[import a b]
+[export a]
+[safeseh a]
+[imagebase 5]
+[no_dead_strip a]
+[private_extern a]
+[gprefix a]
+[lprefix a]
+[suffix a]
+[gsuffix a]
+[lsuffix a]
+[postfix a]
+[gpostfix a]
+[lpostfix a]
+[default rel]
+[absolute 5]
+[limit a]
+[unknown]
+rep
+repne
+o64
+o16
+o32
+a32
+lock
+wait
+es
+fs
+rep lock es
+o16 a32 fs rep
+xacquire
+xrelease
+~takes-more bnd
+~takes-more nobnd
+bnd nop
+bnd mov eax,1
+bnd ret
+bnd jo $
+bnd jmp $
+bnd call $
+bnd loop $
+bnd jrcxz $
+o64 rep
+~takes-more nobnd nop
+rep bnd ret
+xacquire lock
+o64 o16
+o64 o16 nop
+~takes-more {evex}
+fs gs
+fs fs
+a32 a64
+o32 o16 nop
+fs nop
+fs gs nop
+ptr: nop
+^ptr equ 5
+^ptr equ 5|dd ptr
+PTR: nop
+$ptr: nop
+.ptr: nop
+ptr db 5
+^struc ptr|.a: resb 1|endstruc
+struc a|ptr: resb 1|endstruc
+%macro ptr 0|nop|%endmacro|ptr
+%define ptr 5|dd ptr
+lock lock
+xrelease lock rep
+{pn}
+{pt} lock
+^notrack
+wait lock
+lock a: nop
+lock|nop
+^times 3 lock
+^times 3 xacquire
+%iffile "x",y|db 1|%endif
+%ifusable altreg x|db 1|%endif
+%ifusing altreg x|db 1|%endif
+%ifenv "HOME" x|db 1|%endif
+~takes-more %iffile x y|db 1|%endif
+%ifenv HOME x|db 1|%endif
+%ifdirective db x|db 1|%endif
+%ifctx a b|db 1|%endif
+%ifmacro a 1 b|db 1|%endif
+%ifdefalias a b|db 1|%endif
+%ifid a b|db 1|%endif
+%ifempty a b|db 1|%endif
+%ifusable altreg, x|db 1|%endif
+%ifusable altreg,|db 1|%endif
+dt 5
+do 5
+dy 5
+dz -1
+do -1
+dt -1
+do foo
+dt foo
+dt "ab"
+section .data|x: db 1|section .text|nop|dd x-$, x-$$|dq x-$
+section .data|x: db 1|section .text|nop|db x-$
+x: dd x*2
+x: mov eax, x+x
+jmp 0x100
+call 0x100
+jmp short 0x10
+jo 0x100
+mov eax,[rel 0x100]
+nop|jmp 0x100
+mov al,[0x100]
+;lines elf64
+common a 5
+^common a 5 6
+^common a 5 foo
+~common-size common a 5:4 foo
+common a 5:foo
+common a
+common a foo
+common a 5:3
+common a 5:0
+common a 5,b 6
+^extern a:foo
+extern a:function
+^extern a:function foo
+extern a:function,b
+global a:function foo|a:
+global a:foo|a:
+global a:function hidden foo|a:
+^global a:function 5 6|a:
+global a:function (5)|a:
+global a:data hidden 5+3|a:
+global a:object default|a:
+extern a:weak
+^extern a:weak foo
+required a:foo
+~type-words static a:foo|a:
+extern a:function 5
+extern a:5
+extern a:hidden
+extern a:function hidden
+extern a:object default 5+3
+^extern a:foo bar
+extern a:function 5 6
+extern a:weak function
+extern a:weak strong
+extern a:function data
+extern a:
+extern a:,b
+extern a: function, b: 5, c
+^extern a:foo|call a
+extern a:5+
+extern a:(5
+extern a:"str"
+^extern a:tls 4
+required a:function 5
+required a:5
+^required a:function 5 6
+~type-words global a:foo 5|a:
+static a:function hidden 5|a:
+^static a:function hidden 5 6|a:
+static a:+|a:
+required a
+required a:function
+required a:function foo
+required a:data hidden
+required a:function hidden 5
+required a:weak
+^extern a:foo 5
+~type-words static a:foo 5|a:
+static a:5|a:
+static a:function|a:
+static a:function 5|a:
+~type-words static a:function foo|a:
+^static a:function 5 6|a:
+static a:|a:
+static a:data hidden|a:
+static a:data|a:
+global a:5|a:
+~negated-label x: mov rax,-x
+extern e|dd -e
+extern e|dd 5-e
+extern e|dq -e
+~negated-label x: nop|mov eax,[rbx-x]
+global a b|a:
+global a,b c|a:|b:
+extern a b
+extern a,b c
+static a b|a:
+required foo
+[required foo]
+[global a b]|a:
+global e:f|e:
+global e:function|e:
+global e:function,f|e: db 1|f:
+global e:function (5),f|e: db 1|f:
+global e:function (f-e),f|e: db 1|f:
+global e:(,f|e: db 1|f:
+global e:,f|e: db 1|f:
+global e:|e: db 1|f:
+global e:1+|e: db 1|f:
+global e:data hidden|e: db 1|f:
+static e:data|e: db 1
+extern e:data
+^extern e:foo
+required e:foo
+common e 4:4
+common e 4
+global e:data
+[global e:data]|e:
+~type-words [global e:data,f]|e:|f:
+global 'e':data|e:
+~type-words global e :data|e:
+global e: data|e:
+global e:'data|e:
+global e:%$|e:
+default rel|mov rcx,abs [x]|x:
+default rel|mov rcx,abs qword [x]|x:
+default rel|mov rcx,qword abs [x]|x:
+default rel|mov rcx,abs qword x|x:
+default abs|mov rcx,abs [rel x]|x:
+[common]
+[common a]
+[common a 4]
+[osabi 5]
+static a:strong|a:
+static a:hidden|a:
+static a:weak
+extern a:strong
+extern a:4
+extern a:data 4
+extern a foo
+required a:weak|dq a
+required a foo
+common a 4:weak
+common a:4
+common a:weak 4
+common a 4:4
+global a:data (4) ]|a:
+global a:strong weak|a:
+strict lock inc dword [rbx]
+lock strict inc dword [rbx]
+extern y|call abs y
+extern y|call abs y wrt ..plt
+common a5
+common a(5)
+~common-size common a 5 + 3
+common a -5
+~common-size common a 5*3
+common a`5`
+common a'5'
+common a"5" 4
+strict global a
+~common-size common a (5)
+~common-size common a (5+3)
+~common-size common a 5+3
+~common-size common a 5+3:4
+~common-size common a 5+3 : 4
+~common-size common a 5:4+4
+cpu x64|jmpabs 5
+cpu x64|push2 rax,rbx
+extern
+[extern]
+extern:
+static
+[static]
+static:
+global
+[global]
+global:
+common
+common:
+required
+[required]
+required:
+org:
+$$n:|global $$n
+extern $$n|dq $$n
+global a function|a:
+global a hidden|a:
+global a:|a:
+~type-words global a : function|a:
+extern a weak
+static a weak|a:
+static a:weak|a:
+^global a:data 4 5, b|a:|b:
+^global a:data 4 5|a:
+^global a:data 4 5,|a:
+global a:foo, b|a:|b:
+global a:4 + 4, b|a:|b:
+^global a:4 weak|a:
+^global a:weak 4 weak|a:
+global a, |a:
+global ,a|a:
+global a,,b|a:|b:
+^extern a:foo, b
+^common a 4 5
+common a 4, b 4
+common a 4,, b 4
+common a, b 4
+~common-size common a 4:4 5
+common a: 4
+common 5
+global 5
+extern 5
+global eax
+extern eax
+global nop
+extern nop|dq nop
+~takes-more global $eax|$eax:
+global 'a'|a:
+extern a+b
+extern a.b
+extern .b
+~local-first global .b|a: nop|.b:
+^section .bss|cell: resq 1|mov rcx,[rel cell]
+^section .bss|extern x|mov ecx,x
+^section .bss|extern x|mov ecx,x|db 1|y: resb 1
+global x,
+extern x,
+static x,|x:
+common c 4,
+[global x,]
+global x,,y
+extern x,,
+osabi 3,
+osabi 3
+[osabi 3]
+[osabi 0]
+global x
+common a 4
+extern a
+[static x]
+[required x]
+bnd jmp rax
+o64 nop
+a64
+extern ptr
+global ptr|ptr: nop
+extern ptr|call ptr
+extern a|db a-$
+extern a|dw a-$
+extern a|dw a-$$, a-$
+extern a|dq a-$
+extern a|db a|dw a+3
+extern a|mov al,a
+extern a|mov ax,a
+extern a|mov byte [a], 5
+extern a|add rax, a
+extern a|push a
+extern a|push word a
+extern a|mov eax, [rax+a]
+extern a|jmp short a
+extern a|jo short a
+extern a|mov eax,[rel a+4], 
+extern a|mov dword [rel a+4], 5
+extern a|dd a wrt ..got, a+2 wrt ..sym
+extern a|x: dd 1, a wrt ..gotpc
+~takes-more extern a|mov eax,[rel a-$]
+extern a|mov eax,[a-$]
+extern a|mov eax,a-$
+~takes-more extern a|lea rax,[rel a-$$]
+global x|x: nop|dd x|dq x|call x|dd x-$
+~weak global x:weak|x: nop|dd x|dq x|call x|dd x-$|jmp x
+lea rax,[rel 5]
+extern foo|dq foo wrt ..gotpc
+extern foo|dq 1,foo wrt ..gotpc
+extern foo|mov rax, foo wrt ..gotpc
+extern foo|mov rax, strict qword foo wrt ..gotpc
+~wrt-narrow extern foo|dw foo wrt ..gotpc
+~wrt-narrow extern foo|db foo wrt ..gotpc
+extern b
+global main, helper
+global data1:data 4
+^struc st
+.x: resb 4
+.y: resd 1
+K equ 5
+L equ main+3
+section .text
+main: call a
+.loc: nop
+helper: ret
+section .data
+data1: dd 1
+common c1 8:4
+static zz:function
+zz: nop
+global K

@@ -1,0 +1,76 @@
+// The files npkasm writes. All of a file's bytes are ready before it's
+// opened, so what can go wrong is the disk: then what's there of it is
+// taken away again, as half an object is worse than none.
+
+mod:outputs;
+
+use "../../.nitpick/lib/nio.npk".*;
+use "../../.nitpick/lib/nfs.npk".*;
+use "../../.nitpick/lib/nsys.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../source/diag.npk".*;
+
+fixed int64:CHUNK = 65536i64;
+
+func:write_out = bool(NioW->:w, List<uint8>->:bytes) never fails {
+    int64:n = (<-bytes).count;
+    wild int8->:buf = alloc(CHUNK);
+    bool:ok = true;
+    int64:at = 0i64;
+    while (at < n && ok) unbounded {
+        int64:len = is (n - at < CHUNK) : n - at : CHUNK;
+        for (int64:i in 0i64...len) { buf[i] = (<-bytes)[at + i] =>! int8; }
+        Result<NIL>:r = nio_write_all(w.sink, buf, len);
+        ok = !r.is_error;
+        at += len;
+    }
+    dalloc(buf =>! wild int8->);
+    pass ok;
+};
+
+// Takes a file away that couldn't be finished. Devices stay.
+pub func:take_away = NIL(Session->:s, string:path) never fails {
+    string:devices = "/dev/";
+    bool:device = path.len > devices.len;
+    for (int64:i in 0i64...devices.len) { if (device && path.ptr[i] != devices.ptr[i]) { device = false; } }
+    if (s.opt.keep_all || device || path.len == 0i64) { pass NIL; }
+    int64:cut = 0i64;
+    for (int64:i in 0i64...path.len) { if (path.ptr[i] == 47u8) { cut = i + 1i64; } }
+    string:folder = (string_slice(path, 0i64, cut) ?| "") + "";
+    if (folder.len == 0i64 || folder.ptr[0i64] != 47u8) {
+        Result<string>:here = sys_cwd();
+        if (here.is_error) { pass NIL; }
+        folder = move(here.value) + "/" + folder;
+    }
+    if (folder.len > 1i64) { folder = (string_slice(folder, 0i64, folder.len - 1i64) ?| "") + ""; }
+    Result<Path>:place = path_parse(folder);
+    if (place.is_error) { pass NIL; }
+    Result<fd>:dir = dir_open(place.value);
+    if (dir.is_error) { pass NIL; }
+    discard(unlink_at(dir.value, (string_slice(path, cut, path.len) ?| "") + "") ?| NIL);
+    discard(close(dir.value) ?| NIL);
+    pass NIL;
+};
+
+// One file, whole. False: it couldn't be written, and that's been said.
+pub func:put_file = bool(Session->:s, string:path, List<uint8>->:bytes) never fails {
+    Result<cstring>:name = to_cstring(path);
+    if (name.is_error) { drop err(s, NO_LOC, OUT_WRITE, path); pass false; }
+    Result<NioW>:opened = nio_create(name.value, NioEnding.Lf);
+    if (opened.is_error) { drop err(s, NO_LOC, OUT_WRITE, path); pass false; }
+    NioW:w = opened.value;
+    bool:ok = raw write_out(@w, bytes);
+    Result<NIL>:closed = nio_end(@w);
+    if (ok && !closed.is_error) { pass true; }
+    drop err(s, NO_LOC, OUT_WRITE, path);
+    drop take_away(s, path);
+    pass false;
+};
+
+pub func:bytes_of = List<uint8>(string:text) never fails {
+    List<uint8>:out = raw list_init::<uint8>(text.len + 1i64);
+    for (int64:i in 0i64...text.len) { drop list_push(@out, text.ptr[i]); }
+    pass out;
+};

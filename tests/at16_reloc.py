@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from at15_layout import assemble
+from at15_layout import as_nasm, assemble
 from at25_thin import ROOT, ObjectFile, tool
 
 FIXTURES = ROOT / "tests/at16"
@@ -165,19 +165,20 @@ nop
 here: ret
 call here wrt ..plt
 mov rax, [here wrt ..got]
-mov word [rel here+2 wrt ..got], 3""")
+mov word [rel here wrt ..got], 3""")
     assert obj.relocs[".text"] == [(3, 4, "here", -4), (10, 9, "here", -4),
-                                   (17, 9, "here", -4)], obj.relocs
+                                   (17, 9, "here", -6)], obj.relocs
 
 
 def boundaries(tmp):
-    # Every repetition has one value of $, but each field has its own P.
-    obj = assemble(tmp, """extern e
-times 2 dd e-$, e-$+4, 1+(e-$)
-mov rax, [rel e-$]""")
+    # `$` is where the statement starts for every repetition, but each field
+    # has its own P.
+    source = "extern e\ntimes 2 dd e-$, e-$+4, 1+(e-$)"
+    obj = assemble(tmp, source)
     assert obj.relocs[".text"] == [
         (0, 2, "e", 0), (4, 2, "e", 8), (8, 2, "e", 9),
-        (12, 2, "e", 0), (16, 2, "e", 8), (20, 2, "e", 9), (27, 2, "e", 3)]
+        (12, 2, "e", 12), (16, 2, "e", 20), (20, 2, "e", 21)]
+    as_nasm(source)
 
     # Check the addend after accounting for field width and trailing bytes.
     obj = assemble(tmp, """extern e
@@ -189,21 +190,21 @@ mov rax, dword e-0x80000000""")
     assert obj.relocs[".text"] == [
         (0, 10, "e", -1), (4, 10, "e", 2**32-1), (8, 1, "e", -2**63),
         (17, 2, "e", 2**31-1), (23, 2, "e", -2**31), (34, 11, "e", -2**31)]
+    # What NASM writes, npkasm writes: narrow fields, slots, and addends that
+    # only the linker can judge (a kernel high up counts from 0xFFFF800000000000).
+    for line in ("db e", "dw e", "mov al, e", "mov ax, e", "push byte e", "mov word [rel e], e", "jmp short e",
+                 "mov rax, [abs e wrt ..got]", "mov rax, [rbx+e wrt ..got]", "mov rax, [rel e wrt ..plt]", "call e wrt ..got",
+                 "dq e wrt ..got", "dd e+0x100000000", "dd e-0x80000001", "mov rax, dword e+0x80000000", "call e+0x80000004",
+                 "mov dword [rel e-0x7ffffff9], 0", "mov rax, [abs e-0x80000001]", "dd e-$+0x80000000", "mov eax, e-$",
+                 "t: dq 0\ndd t-0xFFFF800000000000\nmov eax, t-0xFFFF800000000000"):
+        as_nasm("extern e\n" + line)
     rejected = {
-        "REL-001": ["db e", "dw e", "dy e", "mov al, e", "mov ax, e", "push byte e",
-                    "mov word [rel e], e", "jmp short e", "mov rax, [byte rbx+e]",
-                    "mov rax, [abs e wrt ..got]", "mov rax, [rbx+e wrt ..got]",
-                    "mov rax, [rel e wrt ..plt]", "mov rax, [rel e wrt ..got+4]",
-                    "mov rax, [rel e wrt ..tlsgd]", "mov rax, [rel e wrt ..tlsld]",
-                    "mov rax, [fs:e wrt ..gottpoff]", "mov rax, [rel e wrt ..tpoff]",
-                    "mov rax, [fs:rbx+e wrt ..tpoff]", "mov rax, [rel 1 wrt ..got]",
-                    "call e wrt ..got", "call 0 wrt ..plt", "mov eax, e wrt ..plt",
-                    "dq e wrt ..got", "x: dd 0\nmov eax, [fs:x wrt ..tpoff]"],
-        "REL-002": ["dd e+0x100000000", "dd e-0x80000001", "mov rax, dword e+0x80000000",
-                    "call e+0x80000004", "mov dword [rel e-0x7ffffff9], 0",
-                    "mov rax, [abs e-0x80000001]", "dd e-$+0x80000000"],
-        "EXP-009": ["mov eax, e-$", "call e-$", "global w:data weak\nw: dd $-w",
-                    "delta equ e-$\nsection .data\ndd delta"],
+        "REL-001": ["mov rax, [rel e wrt ..tlsgd]", "mov rax, [rel e wrt ..tlsld]",
+                    "mov rax, [fs:e wrt ..gottpoff]", "mov rax, [rel e wrt ..tpoff]", "mov rax, [rel 1 wrt ..got]",
+                    "call 0 wrt ..plt", "mov eax, e wrt ..plt", "x: dd 0\nmov eax, [fs:x wrt ..tpoff]",
+                    "default rel\nx: ret\nmov word [rel x+2 wrt ..got], 3"],
+        "SYN-001": ["dy e", "mov rax, [rel e wrt ..got+4]"],
+        "EXP-009": ["call e-$", "global w:data weak\nw: dd $-w", "delta equ e-$\nsection .data\ndd delta"],
     }
     for code, cases in rejected.items():
         for line in cases:
@@ -213,7 +214,7 @@ mov rax, dword e-0x80000000""")
 
 def link_and_run(tmp, clang, lld):
     obj, exe = tmp / "relocations.o", tmp / "run"
-    check(ROOT / "build/npkasm", FIXTURES / "relocations.asm", "-o", obj)
+    check(ROOT / "build/npkasm", "-felf64", FIXTURES / "relocations.asm", "-o", obj)
     assert {r[1] for rows in ObjectFile(obj).relocs.values() for r in rows} == KINDS
     # Exercise the original GOT/TLS sequences and the linker's optimizations.
     for options in (["-Wl,--no-relax"], []):

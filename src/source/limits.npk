@@ -1,0 +1,55 @@
+// The limits of doc 00 section 2, by name, for --limit-<name> and %pragma
+// limit; and the flags of -L, for it and %pragma list options.
+
+mod:limits;
+
+use "../contracts/session.npk".*;
+
+pub fixed int64:LIMIT_SET       = 0i64;
+pub fixed int64:LIMIT_UNKNOWN   = 1i64;
+pub fixed int64:LIMIT_NO_NUMBER = 2i64;
+
+fixed int64:MOST = 9223372036854775807i64;
+
+// NASM's names and npkasm's own.
+pub func:set_limit = int64(Session->:s, string:name, string:text) never fails {
+    int64:n = 0i64;
+    if (raw text.eq("unlimited")) { n = MOST; }
+    else {
+        if (text.len == 0i64) { pass LIMIT_NO_NUMBER; }
+        for (int64:i in 0i64...text.len) {
+            uint8:c = text.ptr[i];
+            if (c < 48u8 || c > 57u8) { pass LIMIT_NO_NUMBER; }
+            n = is (n > (MOST - 9i64) / 10i64) : MOST : n * 10i64 + ((c - 48u8) => int64);
+        }
+    }
+    if (raw name.eq("include-depth")) { s.opt.limit_include_depth = n; }
+    else if (raw name.eq("macro-depth") || raw name.eq("macro-levels") || raw name.eq("mmacros")) { s.opt.limit_macro_depth = n; }
+    else if (raw name.eq("tokens") || raw name.eq("macro-tokens")) { s.opt.limit_tokens = n; }
+    else if (raw name.eq("rep")) { s.opt.limit_rep = n; }
+    else if (raw name.eq("source-bytes")) { s.opt.limit_source_bytes = n; }
+    else if (raw name.eq("output-bytes")) { s.opt.limit_output_bytes = n; }
+    else if (raw name.eq("errors")) { s.opt.limit_errors = n; }
+    else if (raw name.eq("passes")) { s.opt.relax_max_passes = is (n == MOST) : 0i64 : n; }
+    else if (!(raw name.eq("stalled-passes") || raw name.eq("eval") || raw name.eq("lines"))) { pass LIMIT_UNKNOWN; }
+    pass LIMIT_SET;
+};
+
+// -L and %pragma list options: letters, + and - in front of those they're
+// for, and a + with none behind it for all.
+pub func:list_flags = NIL(Session->:s, string:flags) never fails {
+    bool:yes = true;
+    for (int64:i in 0i64...flags.len) {
+        uint8:c = flags.ptr[i];
+        if (c == 45u8) { yes = false; }
+        bool:every = c == 43u8 && i + 1i64 == flags.len;
+        if (c == 43u8) { yes = true; }
+        if (every || c == 100u8) { s.opt.list_decimal = yes; }
+        if (every || c == 101u8) { s.opt.list_expanded = yes; }
+        if (every || c == 102u8) { s.opt.list_nolist = yes; }
+        if (every || c == 70u8) { s.opt.list_always = yes; }
+        if (every || c == 109u8) { s.opt.list_calls = yes; }
+        if (every || c == 115u8) { s.opt.list_defines = yes; }
+    }
+    pass NIL;
+};

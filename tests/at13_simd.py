@@ -95,7 +95,7 @@ def main():
     bad = []
     with tempfile.TemporaryDirectory() as tmp:
         for case in CASES:
-            mine, err1 = one(tmp, [npkasm], case)
+            mine, err1 = one(tmp, [npkasm, "-felf64"], case)
             theirs, err2 = one(tmp, ["nasm", "-f", "elf64"], case)
             if mine is None:
                 bad.append(f"{case}: npkasm {err1}")

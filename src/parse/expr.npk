@@ -1,0 +1,735 @@
+// Expressions (doc 01 section 3): the cursor over a line's tokens, and the
+// parser that turns them into nodes. A sum of numbers never becomes nodes at
+// all: it's added up on the way, and only what depends on symbols or on $ is
+// left for layout.
+//
+// Inside an address a register can stand anywhere a number can, as long as
+// it's only added, taken away or multiplied by a number. The registers are
+// kept in a list of their own (Session.reg_terms) while the rest of the
+// expression becomes the displacement; operand.npk makes base and index out
+// of them.
+
+mod:expr;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/tokens.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../source/intern.npk".*;
+use "../source/diag.npk".*;
+use "../lex/keywords.npk".*;
+use "../lex/reg_keywords.npk".*;
+use "../lex/lexer.npk".*;
+use "../pp/expr_eval.npk".*;
+use "./floats.npk".*;
+
+// --- the cursor over one line ------------------------------------------------
+
+pub func:peek = Tok(List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    if (pos >= stop) {
+        Tok:nl = NO_TOK;
+        nl.kind = TokKind.Newline;
+        if (stop >= 0i64 && stop < (<-toks).count) { nl.loc = (<-toks)[stop].loc; }
+        pass nl;
+    }
+    pass (<-toks)[pos];
+};
+
+pub func:tok_is = bool(Session->:s, Tok:t, string:word) never fails {
+    if (t.kind != TokKind.Ident) { pass false; }
+    pass raw text_reads_ci(s, t.text_off, t.text_len, word);
+};
+
+pub func:tok_text = string(Session->:s, Tok:t) never fails {
+    pass raw text_of(s, t.text_off, t.text_len);
+};
+
+// The interned spelling of a name or register.
+pub func:tok_name = StrId(Session->:s, Tok:t) never fails {
+    if (t.kind == TokKind.Ident && t.num != 0u64) { pass StrId{ i: t.num =>! int64 }; }
+    pass raw intern_at(s, t.text_off, t.text_len);
+};
+
+pub func:expect_end = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    if (pos < stop) {
+        Tok:t = raw peek(toks, pos, stop);
+        if (t.kind != TokKind.Newline) { drop err(s, t.loc, SYN_NEWLINE, ""); }
+    }
+    pass NIL;
+};
+
+// Likewise for a directive that NASM takes in spite of what follows.
+pub func:pass_over_rest = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    Tok:t = raw peek(toks, pos, stop);
+    if (pos < stop && t.kind != TokKind.Newline) { drop err(s, t.loc, MAC_TRAILING, ""); }
+    pass NIL;
+};
+
+// --- nodes -------------------------------------------------------------------
+
+func:node = ExprId(Session->:s, ExprOp:op, ExprId:lhs, ExprId:rhs, uint64:value, SymId:sym, Loc:loc) never fails {
+    int64:id = s.exprs.count;
+    drop list_push(@s.exprs, ExprNode{
+        op: op, lhs: lhs, rhs: rhs, third: NO_EXPR, value: value, sym: sym, loc: loc });
+    pass ExprId{ i: id };
+};
+
+pub func:const_node = ExprId(Session->:s, uint64:value, Loc:loc) never fails {
+    pass raw node(s, ExprOp.Const, NO_EXPR, NO_EXPR, value, NO_SYM, loc);
+};
+
+pub func:op_node = ExprId(Session->:s, ExprOp:op, ExprId:lhs, ExprId:rhs, Loc:loc) never fails {
+    pass raw node(s, op, lhs, rhs, 0u64, NO_SYM, loc);
+};
+
+pub func:sym_node = ExprId(Session->:s, SymId:sym, Loc:loc) never fails {
+    pass raw node(s, ExprOp.Sym, NO_EXPR, NO_EXPR, 0u64, sym, loc);
+};
+
+pub func:here_node = ExprId(Session->:s, Loc:loc) never fails {
+    pass raw node(s, ExprOp.Dollar, NO_EXPR, NO_EXPR, 0u64, NO_SYM, loc);
+};
+
+// The name `.local` stands for below the current global label.
+pub func:local_name = StrId(Session->:s, int64:off, int64:len) never fails {
+    StrId:parent = s.syms[s.cur_global.i].name;
+    int64:at = s.text.count;
+    int64:from = s.names[parent.i].at;
+    for (int64:i in 0i64...s.names[parent.i].len) { drop list_push(@s.text, s.text[from + i]); }
+    for (int64:i in 0i64...len) { drop list_push(@s.text, s.text[off + i]); }
+    StrId:id = raw intern_at(s, at, s.text.count - at);
+    if (s.names[id.i].at != at) { drop list_truncate(@s.text, at); }
+    pass id;
+};
+
+// Whether a name is a .local, which belongs to the global label above it.
+// ..name and ..@name are not.
+pub func:is_local = bool(Session->:s, Tok:t) never fails {
+    pass t.text_len >= 1i64 && s.text[t.text_off] == 46u8 &&
+         !(t.text_len >= 2i64 && s.text[t.text_off + 1i64] == 46u8);
+};
+
+// The name of the symbol a name means.
+func:symbol_name = StrId(Session->:s, Tok:t) never fails {
+    if (s.cur_global.i != 0i64 && raw is_local(s, t)) { pass raw local_name(s, t.text_off, t.text_len); }
+    pass raw tok_name(s, t);
+};
+
+pub func:symbol_for = SymId(Session->:s, Tok:t) never fails { pass raw symbol_of(s, raw symbol_name(s, t)); };
+
+// --- the parser --------------------------------------------------------------
+
+// What a part of an expression comes to: a number that's known already, or a
+// node. Its registers are Session.reg_terms from `regs` on, up to where the
+// next part's begin. `plain` when there's a number or a symbol in it, and not
+// registers alone.
+#[derive(Copy)]
+pub struct:Part = { bool:known; uint64:bits; ExprId:e; int64:regs; bool:plain; Loc:loc; };
+
+func:number_part = Part(Session->:s, uint64:bits, Loc:loc) never fails {
+    pass Part{ known: true, bits: bits, e: NO_EXPR, regs: s.reg_terms.count, plain: true, loc: loc };
+};
+
+func:node_part = Part(Session->:s, ExprId:e, Loc:loc) never fails {
+    pass Part{ known: false, bits: 0u64, e: e, regs: s.reg_terms.count, plain: true, loc: loc };
+};
+
+// The node of a part, its registers aside.
+pub func:part_node = ExprId(Session->:s, Part:p) never fails {
+    pass is (p.known) : raw const_node(s, p.bits, p.loc) : p.e;
+};
+
+func:no_registers = NIL(Session->:s, int64:from, Loc:loc, string:why) never fails {
+    if (s.reg_terms.count > from) {
+        drop err(s, loc, EA_SHAPE, why);
+        drop list_truncate(@s.reg_terms, from);
+    }
+    pass NIL;
+};
+
+// A string's first 8 bytes, the first one lowest.
+func:string_number = uint64(Session->:s, int64:off, int64:len, Loc:loc) never fails {
+    if (len > 8i64) { drop err(s, loc, LEX_LONG_STR, ""); }
+    uint64:v = 0u64;
+    int64:k = is (len > 8i64) : 8i64 : len;
+    while (k > 0i64) decreases k {
+        k -= 1i64;
+        v = (v << 8u64) | (s.text[off + k] => uint64);
+    }
+    pass v;
+};
+
+// --- functions: __?float32?__(1.5), __utf16__("text"), __?ilog2e?__(x) -----------
+
+fixed int64:FN_FLOAT = 0i64;        // to 8: the FLOAT_ formats, in their order
+fixed int64:FN_UTF16 = 9i64;        // to 14: utf16, utf16le, utf16be, utf32, ...
+fixed int64:FN_ILOG2 = 15i64;       // to 18: LOG2_EXACT, LOG2_WARN, LOG2_FLOOR, LOG2_CEIL
+pub fixed int64:FNS = 19i64;
+pub fixed int64:FN_BFLOAT16 = 2i64; // the one that NASM doesn't call defined
+
+pub func:function_name = string(int64:i) never fails {
+    string[19]:names = [
+        "float8", "float16", "bfloat16", "float32", "float64", "float80m", "float80e", "float128l", "float128h",
+        "utf16", "utf16le", "utf16be", "utf32", "utf32le", "utf32be",
+        "ilog2e", "ilog2w", "ilog2f", "ilog2c" ];
+    pass names[i] + "";
+};
+
+// What a name spells between its underscores: __name__ or __?name?__.
+// `len` comes back 0 when it has none.
+func:inner_name = int64(Session->:s, Tok:t, int64->:len) never fails {
+    <-len = 0i64;
+    int64:n = t.text_len;
+    int64:at = t.text_off;
+    if (t.kind != TokKind.Ident || n < 5i64) { pass at; }
+    if (s.text[at] != 95u8 || s.text[at + 1i64] != 95u8 || s.text[at + n - 1i64] != 95u8 || s.text[at + n - 2i64] != 95u8) { pass at; }
+    if (s.text[at + 2i64] == 63u8) {
+        if (n < 7i64 || s.text[at + n - 3i64] != 63u8) { pass at; }
+        <-len = n - 6i64;
+        pass at + 3i64;
+    }
+    <-len = n - 4i64;
+    pass at + 2i64;
+};
+
+// The function called at `pos`, or -1.
+func:function_at = int64(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    Tok:t = raw peek(toks, pos, stop);
+    int64:len = 0i64;
+    int64:at = raw inner_name(s, t, @len);
+    if (len == 0i64 || (raw peek(toks, pos + 1i64, stop)).kind != TokKind.LParen) { pass 0i64 - 1i64; }
+    for (int64:i in 0i64...FNS) { if (raw text_reads_ci(s, at, len, raw function_name(i))) { pass i; } }
+    pass 0i64 - 1i64;
+};
+
+// Whether a token is one of the floats that are spelled as names, as 1 for
+// infinity, 2 for a quiet NaN and 3 for a signalling one.
+pub func:special_float = int64(Session->:s, Tok:t) never fails {
+    int64:len = 0i64;
+    int64:at = raw inner_name(s, t, @len);
+    if (len == 0i64) { pass 0i64; }
+    if (raw text_reads_ci(s, at, len, "Infinity")) { pass 1i64; }
+    if (raw text_reads_ci(s, at, len, "NaN") || raw text_reads_ci(s, at, len, "QNaN")) { pass 2i64; }
+    pass is (raw text_reads_ci(s, at, len, "SNaN")) : 3i64 : 0i64;
+};
+
+// Whether a name is one of those functions or floats: they're defined, as
+// far as %ifdef goes, though no macro is behind them.
+pub func:is_own_name = bool(Session->:s, Tok:t) never fails {
+    int64:len = 0i64;
+    int64:at = raw inner_name(s, t, @len);
+    if (len == 0i64) { pass false; }
+    for (int64:i in 0i64...FNS) {
+        if (i != FN_BFLOAT16 && raw text_reads_ci(s, at, len, raw function_name(i))) { pass true; }
+    }
+    pass (raw special_float(s, t)) != 0i64;
+};
+
+func:close_paren = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, Loc:open) never fails {
+    if ((raw peek(toks, <-pos, stop)).kind == TokKind.RParen) { <-pos += 1i64; }
+    else { drop err(s, open, SYN_TOKEN, "( wants its )"); }
+    pass NIL;
+};
+
+// Unicode text from a UTF-8 string, in the pool from `off` on.
+func:recode = NIL(Session->:s, Tok:text, bool:wide, bool:big, int64->:off, int64->:len) never fails {
+    int64:at = s.text.count;
+    int64:i = 0i64;
+    while (i < text.text_len) decreases text.text_len - i {
+        uint8:b = s.text[text.text_off + i];
+        int64:more = is (b < 080hexu8) : 0i64 : (is (b >= 0F0hexu8 && b < 0F8hexu8) : 3i64 : (is (b >= 0E0hexu8 && b < 0F0hexu8) : 2i64 :
+                     (is (b >= 0C2hexu8 && b < 0E0hexu8) : 1i64 : 0i64 - 1i64)));
+        uint64:v = b => uint64;
+        if (more > 0i64) { v = v & (03Fhexu64 >> (more =>! uint64)); }
+        i += 1i64;
+        for (int64:k in 0i64...more) {
+            discard(k);
+            uint8:c = is (i < text.text_len) : s.text[text.text_off + i] : 0u8;
+            if ((c & 0C0hexu8) != 080hexu8) { more = 0i64 - 1i64; break; }
+            v = (v << 6u64) | ((c & 03Fhexu8) => uint64);
+            i += 1i64;
+        }
+        if (more < 0i64 || v > 010FFFFhexu64) {
+            drop err(s, text.loc, SYN_TOKEN, "this string isn't UTF-8");
+            break;
+        }
+        uint64[2]:units = [v, 0u64];
+        int64:count = 1i64;
+        if (!wide && v > 0FFFFhexu64) {
+            units[0i64] = 0D800hexu64 + ((v - 010000hexu64) >> 10u64);
+            units[1i64] = 0DC00hexu64 + ((v - 010000hexu64) & 03FFhexu64);
+            count = 2i64;
+        }
+        int64:width = is (wide) : 4i64 : 2i64;
+        for (int64:u in 0i64...count) {
+            for (int64:k in 0i64...width) {
+                int64:which = is (big) : width - 1i64 - k : k;
+                drop list_push(@s.text, (units[u] >> ((which * 8i64) =>! uint64)) =>! uint8);
+            }
+        }
+    }
+    <-off = at;
+    <-len = s.text.count - at;
+    pass NIL;
+};
+
+// Reads a string at `pos`, plain or through a __utf16__ function. False,
+// with nothing read, when there is none.
+pub func:read_string = bool(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, int64->:off, int64->:len) never fails {
+    Tok:t = raw peek(toks, <-pos, stop);
+    if (t.kind == TokKind.Str) {
+        <-off = t.text_off;
+        <-len = t.text_len;
+        <-pos += 1i64;
+        pass true;
+    }
+    int64:fn = raw function_at(s, toks, <-pos, stop);
+    if (fn < FN_UTF16 || fn >= FN_ILOG2) { pass false; }
+    Tok:text = raw peek(toks, (<-pos) + 2i64, stop);
+    <-pos += 2i64;
+    if (text.kind != TokKind.Str) {
+        drop err(s, text.loc, SYN_TOKEN, "a string was wanted here");
+        <-pos = stop;
+        pass true;
+    }
+    <-pos += 1i64;
+    int64:kind = fn - FN_UTF16;
+    drop recode(s, text, kind >= 3i64, kind % 3i64 == 2i64, off, len);
+    drop close_paren(s, toks, pos, stop, t.loc);
+    pass true;
+};
+
+// The bits of a float written as a function: __?float32?__(-1.5).
+func:float_call = Part(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, int64:format) never fails {
+    Loc:loc = (raw peek(toks, <-pos, stop)).loc;
+    <-pos += 2i64;
+    bool:neg = false;
+    Tok:t = raw peek(toks, <-pos, stop);
+    while (t.kind == TokKind.Minus || t.kind == TokKind.Plus) unbounded {   // each turn takes a sign
+        if (t.kind == TokKind.Minus) { neg = !neg; }
+        <-pos += 1i64;
+        t = raw peek(toks, <-pos, stop);
+    }
+    uint64[2]:bits = [0u64, 0u64];
+    if (t.kind == TokKind.FloatLit || t.kind == TokKind.Number || (raw special_float(s, t)) != 0i64) {
+        drop float_bits(s, t, raw special_float(s, t), neg, format, @bits);
+        <-pos += 1i64;
+    } else { drop err(s, t.loc, SYN_TOKEN, "a floating-point number was wanted here"); }
+    drop close_paren(s, toks, pos, stop, loc);
+    pass raw number_part(s, bits[0i64], loc);
+};
+
+// ilog2, of what stands in the parentheses.
+func:ilog2_call = Part(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, int64:kind) never fails {
+    Loc:loc = (raw peek(toks, <-pos, stop)).loc;
+    <-pos += 1i64;
+    Part:p = raw parse_primary(s, toks, pos, stop);
+    pass raw join(s, ExprOp.Log2, p, raw number_part(s, kind =>! uint64, loc), loc);
+};
+
+// --- operators -------------------------------------------------------------------
+
+func:parse_primary = Part(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop) never fails {
+    Tok:t = raw peek(toks, <-pos, stop);
+    if ((<-pos) >= stop) {
+        drop err(s, t.loc, SYN_TOKEN, "an expression was wanted here");
+        pass raw number_part(s, 0u64, t.loc);
+    }
+    pick (t.kind) {
+        (TokKind.Number) {
+            <-pos += 1i64;
+            if (t.text_len > 0i64 && s.text[t.text_off] == 36u8) { drop err(s, t.loc, LEX_DOLLAR_HEX, ""); }
+            pass raw number_part(s, t.num, t.loc);
+        },
+        (TokKind.BadNum) {
+            <-pos += 1i64;
+            drop report_bad(s, t);
+            pass raw number_part(s, t.num, t.loc);
+        },
+        (TokKind.FloatLit) {
+            <-pos += 1i64;
+            drop err(s, t.loc, SYN_TOKEN, "a float stands only in data, or in a function like __?float32?__()");
+            pass raw number_part(s, 0u64, t.loc);
+        },
+        (TokKind.Str) {
+            <-pos += 1i64;
+            pass raw number_part(s, raw string_number(s, t.text_off, t.text_len, t.loc), t.loc);
+        },
+        (TokKind.Dollar) { <-pos += 1i64; pass raw node_part(s, raw here_node(s, t.loc), t.loc); },
+        (TokKind.DblDollar) {
+            <-pos += 1i64;
+            pass raw node_part(s, raw node(s, ExprOp.DollarDollar, NO_EXPR, NO_EXPR, 0u64, NO_SYM, t.loc), t.loc);
+        },
+        (TokKind.Reg) {
+            <-pos += 1i64;
+            Part:p = raw number_part(s, 0u64, t.loc);
+            if (s.pp_expr) { drop err(s, t.loc, SYN_TOKEN, "a register has no value here"); pass p; }
+            Reg:r = Reg{ v: t.num =>! int64 };
+            if (s.hint == HINT_NONE) { s.hint = HINT_BASE; s.hint_reg = r; }
+            drop list_push(@s.reg_terms, RegTerm{ reg: r, times: 1i64 });
+            p.plain = false;
+            pass p;
+        },
+        (TokKind.LParen) {
+            <-pos += 1i64;
+            if (s.nesting >= 1000i64) {
+                drop err(s, t.loc, SYN_TOKEN, "there are too many ( inside one another");
+                <-pos = stop;
+                pass raw number_part(s, 0u64, t.loc);
+            }
+            s.nesting += 1i64;
+            Part:p = raw parse_part(s, toks, pos, stop, 0i64);
+            s.nesting -= 1i64;
+            drop close_paren(s, toks, pos, stop, t.loc);
+            pass p;
+        },
+        (TokKind.MacroLocal) {
+            drop err(s, t.loc, SYN_TOKEN, "%%name stands only in a macro body (%% for signed modulo wants spaces around it)");
+            <-pos += 1i64;
+            pass raw number_part(s, 0u64, t.loc);
+        },
+        (TokKind.Ident) { },
+        (*) {
+            drop err(s, t.loc, SYN_TOKEN, "an expression was wanted here");
+            <-pos += 1i64;
+            pass raw number_part(s, 0u64, t.loc);
+        }
+    }
+    // A name. The preprocessor asks about it without making a symbol of it.
+    if (s.text[t.text_off] == 95u8) {
+        int64:fn = raw function_at(s, toks, <-pos, stop);
+        if (fn >= FN_ILOG2) { pass raw ilog2_call(s, toks, pos, stop, fn - FN_ILOG2); }
+        if (fn >= FN_UTF16) {
+            int64:off = 0i64;
+            int64:len = 0i64;
+            discard(raw read_string(s, toks, pos, stop, @off, @len));
+            pass raw number_part(s, raw string_number(s, off, len, t.loc), t.loc);
+        }
+        if (fn >= FN_FLOAT) { pass raw float_call(s, toks, pos, stop, fn); }
+    }
+    <-pos += 1i64;
+    if (s.pp_expr) {
+        pass raw node_part(s, raw node(s, ExprOp.Sym, NO_EXPR, NO_EXPR, (raw symbol_name(s, t)).i =>! uint64, NO_SYM, t.loc), t.loc);
+    }
+    if (t.text_len == 3i64 && raw text_reads_ci(s, t.text_off, 3i64, "ptr") && !t.escaped) { drop err(s, t.loc, SYN_PTR, ""); }
+    int64:kw = raw keyword(s, t);
+    if (kw == KW_SEG) {
+        drop err(s, t.loc, REL_REFUSED, "neither format has segments");
+        pass raw parse_unary(s, toks, pos, stop);
+    }
+    if (kw >= KW_EQU) {
+        drop err(s, t.loc, SYN_TOKEN, "an expression was wanted here");
+        pass raw number_part(s, 0u64, t.loc);
+    }
+    SymId:sym = raw symbol_for(s, t);
+    s.syms[sym.i].said = s.syms[sym.i].said | SAID_USED;
+    if (s.syms[sym.i].kind == SymKind.EquSym) {
+        ExprNode:e = s.exprs[s.syms[sym.i].equ.i];
+        if (e.op == ExprOp.Const) { pass raw number_part(s, e.value, t.loc); }
+    }
+    pass raw node_part(s, raw sym_node(s, sym, t.loc), t.loc);
+};
+
+func:parse_unary = Part(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop) never fails {
+    Tok:t = raw peek(toks, <-pos, stop);
+    if (t.kind == TokKind.Plus) { <-pos += 1i64; pass raw parse_unary(s, toks, pos, stop); }
+    if (t.kind != TokKind.Minus && t.kind != TokKind.Tilde && t.kind != TokKind.Bang) {
+        pass raw parse_primary(s, toks, pos, stop);
+    }
+    <-pos += 1i64;
+    if (s.nesting >= 1000i64) {
+        drop err(s, t.loc, SYN_TOKEN, "there are too many signs in a row");
+        <-pos = stop;
+        pass raw number_part(s, 0u64, t.loc);
+    }
+    s.nesting += 1i64;
+    Part:p = raw parse_unary(s, toks, pos, stop);
+    s.nesting -= 1i64;
+    if (t.kind == TokKind.Minus) {
+        for (int64:i in p.regs...s.reg_terms.count) { s.reg_terms[i].times = 0i64 -% s.reg_terms[i].times; }
+    } else { drop no_registers(s, p.regs, t.loc, "a register can only be added, or multiplied by a number"); }
+    if (p.known) {
+        p.bits = is (t.kind == TokKind.Minus) : 0u64 -% p.bits : (is (t.kind == TokKind.Tilde) : ~p.bits :
+                 (is (p.bits == 0u64) : 1u64 : 0u64));
+        pass p;
+    }
+    ExprOp:op = is (t.kind == TokKind.Minus) : ExprOp.Neg : (is (t.kind == TokKind.Tilde) : ExprOp.BitNot : ExprOp.LogNot);
+    p.e = raw op_node(s, op, p.e, NO_EXPR, t.loc);
+    pass p;
+};
+
+// Precedence, loosest first in doc 01 section 3.2; the numbers grow tighter.
+func:op_prec = int64(TokKind:k) never fails {
+    pick (k) {
+        (TokKind.Question) { pass 1i64; },
+        (TokKind.DPipe) { pass 2i64; },
+        (TokKind.DCaret) { pass 3i64; },
+        (TokKind.DAmp) { pass 4i64; },
+        (TokKind.EqCmp) { pass 5i64; }, (TokKind.Assign) { pass 5i64; },
+        (TokKind.NeCmp) { pass 5i64; }, (TokKind.Lt) { pass 5i64; },
+        (TokKind.Le) { pass 5i64; }, (TokKind.Gt) { pass 5i64; },
+        (TokKind.Ge) { pass 5i64; }, (TokKind.Cmp3) { pass 5i64; },
+        (TokKind.Pipe) { pass 6i64; },
+        (TokKind.Caret) { pass 7i64; },
+        (TokKind.Amp) { pass 8i64; },
+        (TokKind.Shl) { pass 9i64; }, (TokKind.ShrL) { pass 9i64; },
+        (TokKind.RotL) { pass 9i64; }, (TokKind.ShrA) { pass 9i64; },
+        (TokKind.Plus) { pass 10i64; }, (TokKind.Minus) { pass 10i64; },
+        (TokKind.Star) { pass 11i64; }, (TokKind.Slash) { pass 11i64; },
+        (TokKind.DblSlash) { pass 11i64; }, (TokKind.Mod) { pass 11i64; },
+        (TokKind.DblMod) { pass 11i64; },
+        (*) { pass 0i64; }
+    }
+};
+
+func:binop_of = ExprOp(TokKind:k) never fails {
+    pick (k) {
+        (TokKind.DPipe) { pass ExprOp.LogOr; },
+        (TokKind.DCaret) { pass ExprOp.LogXor; },
+        (TokKind.DAmp) { pass ExprOp.LogAnd; },
+        (TokKind.EqCmp) { pass ExprOp.Eq; }, (TokKind.Assign) { pass ExprOp.Eq; },
+        (TokKind.NeCmp) { pass ExprOp.Ne; }, (TokKind.Lt) { pass ExprOp.Lt; },
+        (TokKind.Le) { pass ExprOp.Le; }, (TokKind.Gt) { pass ExprOp.Gt; },
+        (TokKind.Ge) { pass ExprOp.Ge; }, (TokKind.Cmp3) { pass ExprOp.Cmp3; },
+        (TokKind.Pipe) { pass ExprOp.BitOr; }, (TokKind.Caret) { pass ExprOp.BitXor; },
+        (TokKind.Amp) { pass ExprOp.BitAnd; },
+        (TokKind.Shl) { pass ExprOp.Shl; }, (TokKind.ShrL) { pass ExprOp.ShrL; },
+        (TokKind.RotL) { pass ExprOp.RotL; }, (TokKind.ShrA) { pass ExprOp.ShrA; },
+        (TokKind.Plus) { pass ExprOp.Add; }, (TokKind.Minus) { pass ExprOp.Sub; },
+        (TokKind.Star) { pass ExprOp.Mul; }, (TokKind.Slash) { pass ExprOp.DivU; },
+        (TokKind.DblSlash) { pass ExprOp.DivS; }, (TokKind.Mod) { pass ExprOp.ModU; },
+        (*) { pass ExprOp.ModS; }
+    }
+};
+
+// Adds up the registers from `from` on that are there twice, and leaves out
+// what comes to nothing.
+pub func:merge_registers = NIL(Session->:s, int64:from) never fails {
+    int64:kept = from;
+    for (int64:i in from...s.reg_terms.count) {
+        RegTerm:t = s.reg_terms[i];
+        bool:seen = false;
+        for (int64:k in from...kept) {
+            if (s.reg_terms[k].reg.v == t.reg.v) {
+                s.reg_terms[k].times = s.reg_terms[k].times +% t.times;
+                if (s.reg_terms[k].times != 0i64) { s.hint = HINT_LOST; }
+                seen = true;
+            }
+        }
+        if (!seen) { s.reg_terms[kept] = t; kept += 1i64; }
+    }
+    drop list_truncate(@s.reg_terms, kept);
+    kept = from;
+    for (int64:i in from...s.reg_terms.count) {
+        if (s.reg_terms[i].times != 0i64) { s.reg_terms[kept] = s.reg_terms[i]; kept += 1i64; }
+    }
+    drop list_truncate(@s.reg_terms, kept);
+    pass NIL;
+};
+
+// What happens to the registers of `a op b`: b's begin where a's end.
+func:join_registers = NIL(Session->:s, ExprOp:op, Part:a, Part:b, Loc:loc) never fails {
+    int64:top = s.reg_terms.count;
+    if (top == a.regs) { pass NIL; }
+    if (op == ExprOp.Sub) {
+        for (int64:i in b.regs...top) { s.reg_terms[i].times = 0i64 -% s.reg_terms[i].times; }
+    }
+    if (op == ExprOp.Add || op == ExprOp.Sub) {
+        if (a.regs < b.regs && b.regs < top) { drop merge_registers(s, a.regs); }
+        pass NIL;
+    }
+    if (op != ExprOp.Mul || (a.regs < b.regs && b.regs < top)) {
+        drop no_registers(s, a.regs, loc, "a register can only be added, or multiplied by a number");
+        pass NIL;
+    }
+    Part:by = is (a.regs < b.regs) : b : a;
+    uint64:n = by.bits;
+    if (!by.known) {
+        Value:v = raw eval_now(s, by.e);
+        if (v.class != ValueClass.Abs) { drop no_registers(s, a.regs, loc, "a register's scale must be known here"); pass NIL; }
+        n = v.bits;
+    }
+    for (int64:i in a.regs...top) {
+        if (n == 1u64 && s.hint == HINT_BASE && s.hint_reg.v == s.reg_terms[i].reg.v) { s.hint = HINT_INDEX; }
+        s.reg_terms[i].times = s.reg_terms[i].times *% (n =>! int64);
+    }
+    pass NIL;
+};
+
+func:join = Part(Session->:s, ExprOp:op, Part:a, Part:b, Loc:loc) never fails {
+    // A product is as plain as the side with the registers.
+    bool:sum = op == ExprOp.Add || op == ExprOp.Sub;
+    Part:p = a;
+    p.plain = is (sum) : (a.plain || b.plain) : ((a.regs == b.regs || a.plain) && (b.regs == s.reg_terms.count || b.plain));
+    drop join_registers(s, op, a, b, loc);
+    if (sum && a.plain && b.plain) {
+        // Only what comes to 0 leaves the hint alone. A sum with symbols in
+        // it is taken for something else.
+        p.plain = !a.known || !b.known || (is (op == ExprOp.Add) : a.bits +% b.bits : a.bits -% b.bits) != 0u64;
+        if (p.plain) { s.hint = HINT_LOST; }
+    }
+    if (a.known && b.known) {
+        uint64:v = 0u64;
+        int64:trouble = raw arith(op, a.bits, b.bits, @v);
+        if (trouble == EXP_LOG2_DOWN) { drop err(s, loc, trouble, ""); }
+        if (trouble == 0i64 || trouble == EXP_LOG2_DOWN) { p.bits = v; pass p; }
+    } else if (b.known && b.bits == 0u64 && (op == ExprOp.Add || op == ExprOp.Sub)) { pass p; }
+    else if (a.known && a.bits == 0u64 && op == ExprOp.Add) {
+        p.known = false;
+        p.e = b.e;
+        pass p;
+    }
+    ExprId:left = raw part_node(s, a);
+    p.e = raw op_node(s, op, left, raw part_node(s, b), loc);
+    p.known = false;
+    pass p;
+};
+
+// An expression whose operators bind at least as tight as `min_prec`. Its
+// registers are left at the end of Session.reg_terms.
+pub func:parse_part = Part(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, int64:min_prec) never fails {
+    Part:left = raw parse_unary(s, toks, pos, stop);
+    // Each turn takes one operator off the line.
+    while ((<-pos) < stop) unbounded {
+        Tok:t = raw peek(toks, <-pos, stop);
+        int64:prec = raw op_prec(t.kind);
+        if (prec == 0i64 || prec < min_prec) { break; }
+        <-pos += 1i64;
+        if (t.kind != TokKind.Question) {
+            Part:right = raw parse_part(s, toks, pos, stop, prec + 1i64);
+            left = raw join(s, raw binop_of(t.kind), left, right, t.loc);
+            continue;
+        }
+        Part:when_true = raw parse_part(s, toks, pos, stop, 0i64);
+        if ((raw peek(toks, <-pos, stop)).kind == TokKind.Colon) { <-pos += 1i64; }
+        else { drop err(s, t.loc, SYN_TOKEN, "? wants its :"); }
+        Part:when_false = raw parse_part(s, toks, pos, stop, prec);
+        drop no_registers(s, left.regs, t.loc, "a register can't stand in a choice");
+        if (left.known) {
+            left = is (left.bits != 0u64) : when_true : when_false;
+            left.regs = s.reg_terms.count;
+            continue;
+        }
+        ExprId:yes = raw part_node(s, when_true);
+        ExprId:no = raw part_node(s, when_false);
+        left.e = raw op_node(s, ExprOp.Ternary, left.e, yes, t.loc);
+        s.exprs[left.e.i].third = no;
+    }
+    pass left;
+};
+
+// An expression with no registers in it.
+pub func:parse_expr = ExprId(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, int64:min_prec) never fails {
+    Part:p = raw parse_part(s, toks, pos, stop, min_prec);
+    drop no_registers(s, p.regs, p.loc, "a register can't stand in this value");
+    pass raw part_node(s, p);
+};
+
+// --- values wanted at once ---------------------------------------------------------
+
+// Check this while parsing, before later definitions can hide a forward
+// reference. In particular (end - $$) could look absolute after parsing.
+pub func:known_here = bool(Session->:s, ExprId:e, int64:depth, bool:externs) never fails {
+    if (e.i == 0i64) { pass true; }
+    if (depth > 2000i64) { pass false; }
+    ExprNode:n = s.exprs[e.i];
+    if (n.op == ExprOp.Const) { pass true; }
+    if (n.op == ExprOp.Sym) {
+        AsmSym:sym = s.syms[n.sym.i];
+        if (sym.kind == SymKind.EquSym) { pass raw known_here(s, sym.equ, depth + 1i64, externs); }
+        pass sym.kind == SymKind.LabelSym || (externs && sym.kind == SymKind.ExternSym);
+    }
+    pass raw known_here(s, n.lhs, depth + 1i64, externs) && raw known_here(s, n.rhs, depth + 1i64, externs) &&
+         raw known_here(s, n.third, depth + 1i64, externs);
+};
+
+// An expression that names nothing defined below it (doc 01 section 3.3).
+pub func:parse_critical = ExprId(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop) never fails {
+    Loc:loc = (raw peek(toks, <-pos, stop)).loc;
+    ExprId:e = raw parse_expr(s, toks, pos, stop, 0i64);
+    if (!(raw known_here(s, e, 0i64, false))) {
+        drop err(s, loc, EXP_FORWARD, "");
+        pass raw const_node(s, 0u64, loc);
+    }
+    pass e;
+};
+
+// What an expression comes to in names defined below: how many it adds less
+// how many it takes away, or UNCOUNTED for anything but sums of them.
+fixed int64:UNCOUNTED = 1073741824i64;
+
+func:names_below = int64(Session->:s, ExprId:e, int64:depth) never fails {
+    if (e.i == 0i64) { pass 0i64; }
+    if (depth > 2000i64) { pass UNCOUNTED; }
+    ExprNode:n = s.exprs[e.i];
+    if (n.op == ExprOp.Sym) {
+        // An equ that itself goes by names from below won't do any harm.
+        SymKind:kind = s.syms[n.sym.i].kind;
+        pass is (kind == SymKind.LabelSym || kind == SymKind.EquSym) : 0i64 : 1i64;
+    }
+    int64:left = raw names_below(s, n.lhs, depth + 1i64);
+    int64:right = raw names_below(s, n.rhs, depth + 1i64);
+    if (left == UNCOUNTED || right == UNCOUNTED || (raw names_below(s, n.third, depth + 1i64)) != 0i64) { pass UNCOUNTED; }
+    if (n.op == ExprOp.Add) { pass left + right; }
+    if (n.op == ExprOp.Sub) { pass left - right; }
+    if (n.op == ExprOp.Neg) { pass 0i64 - left; }
+    if (n.op == ExprOp.Eq || n.op == ExprOp.Ne || n.op == ExprOp.Lt || n.op == ExprOp.Le || n.op == ExprOp.Gt || n.op == ExprOp.Ge) {
+        pass is (left == right) : 0i64 : UNCOUNTED;
+    }
+    if (n.op == ExprOp.Mul && right == 0i64 && s.exprs[n.rhs.i].op == ExprOp.Const) { pass left * (raw sign_of(s.exprs[n.rhs.i].value)); }
+    if (n.op == ExprOp.Mul && left == 0i64 && s.exprs[n.lhs.i].op == ExprOp.Const) { pass right * (raw sign_of(s.exprs[n.lhs.i].value)); }
+    pass is (left == 0i64 && right == 0i64) : 0i64 : UNCOUNTED;
+};
+
+func:sign_of = int64(uint64:v) never fails { pass is (v == 0u64) : 0i64 : is ((v =>! int64) < 0i64) : 0i64 - 1i64 : 1i64; };
+
+// How often or how much: `times`, `dup` and resb. The size of a table that
+// stands further down will do here, for layout goes over the source until
+// everything has its place. As in NASM, `times` and `dup` take names from
+// below only where they cancel out; resb (`loose`) takes them all.
+pub func:parse_count = ExprId(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, bool:loose) never fails {
+    Loc:loc = (raw peek(toks, <-pos, stop)).loc;
+    pass raw as_count(s, raw parse_expr(s, toks, pos, stop, 0i64), loc, loose);
+};
+
+pub func:as_count = ExprId(Session->:s, ExprId:e, Loc:loc, bool:loose) never fails {
+    if (raw known_here(s, e, 0i64, false)) { pass e; }
+    if (!loose && (raw names_below(s, e, 0i64)) != 0i64) {
+        drop err(s, loc, EXP_FORWARD, "");
+        pass raw const_node(s, 0u64, loc);
+    }
+    s.counts_below = true;
+    pass e;
+};
+
+// A plain number, as a directive wants one: no labels, whose addresses
+// aren't known yet. False, with the reason said, when it isn't.
+pub func:parse_number = bool(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, uint64->:value) never fails {
+    Loc:loc = (raw peek(toks, <-pos, stop)).loc;
+    int64:exprs = s.exprs.count;
+    ExprId:e = raw parse_expr(s, toks, pos, stop, 0i64);
+    ExprNode:n = s.exprs[e.i];
+    drop list_truncate(@s.exprs, exprs);
+    if (n.op != ExprOp.Const) { drop err(s, loc, EXP_FORWARD, "a plain number was wanted here"); pass false; }
+    <-value = n.value;
+    pass true;
+};
+
+// The word after `wrt`, when there is one at `pos`.
+pub func:parse_wrt = WrtKind(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop) never fails {
+    Tok:t = raw peek(toks, <-pos, stop);
+    if ((raw keyword(s, t)) != KW_WRT) { pass WrtKind.None; }
+    <-pos += 1i64;
+    Tok:what = raw peek(toks, <-pos, stop);
+    if ((<-pos) < stop) { <-pos += 1i64; }
+    if (s.opt.format == OutFormat.Bin) { drop err(s, t.loc, OUT_NOT_IN_BIN, "wrt"); pass WrtKind.None; }
+    string[7]:names = ["..got", "..plt", "..gotpc", "..gotoff", "..sym", "..gottpoff", "..tpoff"];
+    WrtKind[7]:kinds = [WrtKind.Got, WrtKind.Plt, WrtKind.GotPc, WrtKind.GotOff, WrtKind.Sym, WrtKind.GotTpOff, WrtKind.TpOff];
+    string:said = raw tok_text(s, what);
+    for (int64:i in 0i64...7i64) { if (raw said.eq(names[i])) { pass kinds[i]; } }      // no letter case aside, here
+    drop err(s, what.loc, REL_REFUSED, said);
+    pass WrtKind.None;
+};

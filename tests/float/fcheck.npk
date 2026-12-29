@@ -1,4 +1,4 @@
-// Prints the bytes float_to_bytes makes of each line "SIZE SPELLING"
+// Prints the bytes write_float makes of each line "SIZE SPELLING"
 // in the file named first, one hex string a line. A Python driver knows
 // IEEE's answers independently (struct), so the conversion is checked
 // against something this repo didn't write.
@@ -12,7 +12,8 @@ use "../../src/contracts/loc.npk".*;
 use "../../src/contracts/session.npk".*;
 use "../../src/source/pool.npk".*;
 use "../../src/driver/cli.npk".*;
-use "../../src/parse/directives.npk".*;
+use "../../src/contracts/ast.npk".*;
+use "../../src/parse/floats.npk".*;
 
 error:E9;
 
@@ -24,7 +25,7 @@ func:main = int32(cstring[]:argv) {
     if (argv.len < 2i64) { exit 2i32; }
     Session:s = raw new_session(raw default_options());
     string:content = read_named(argv[1i64]) ?! E9;
-    FileId:f = raw add_file(@s, "<cases>", "<cases>", move(content), NO_LOC);
+    FileId:f = raw add_file(@s, "<cases>", move(content), NO_LOC);
     discard(f);
     int64:base = s.files[f.i].at;
     int64:flen = 0i64;
@@ -45,7 +46,11 @@ func:main = int32(cstring[]:argv) {
         while (i < flen && s.text[base + i] != 10u8 && s.text[base + i] != 32u8) decreases flen - i { i += 1i64; }
         if (i == start) { continue; }
         List<uint8>:made = raw list_init::<uint8>(16i64);
-        discard(raw float_to_bytes(@s, base + start, i - start, size, NO_LOC, @made));
+        bool:neg = s.text[base + start] == 45u8;
+        if (neg) { start += 1i64; }
+        DataItem:it = DataItem{ kind: is (neg) : DataKind.MinusFloat : DataKind.FloatItem, wrt: WrtKind.None, width: size =>! int8,
+                                expr: NO_EXPR, str_off: base + start, str_len: i - start, loc: NO_LOC };
+        discard(raw write_float(@s, it, @made));
         string:line = "";
         for (int64:k in 0i64...made.count) {
             uint8:b = made[k];

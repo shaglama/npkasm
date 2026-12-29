@@ -1,0 +1,206 @@
+// Which warnings are given, and which of them are errors: -w and -W on the
+// command line, [warning ...] in the source. The names are NASM's where it
+// has the same warning, and a name's first words stand for all of its kind:
+// `pp` for pp-trailing, pp-rep-negative and so on.
+//
+// The state is a set: one byte for each warning. A [warning ...] makes a
+// new set out of the one before it, and nothing changes one that has been
+// used, so layout, which runs when the whole source has been read, can go
+// back to the set that a statement was under.
+
+mod:warnings;
+
+use "../contracts/handles.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/diag_catalog.npk".*;
+
+pub fixed uint8:WARN_ON    = 1u8;
+pub fixed uint8:WARN_ERROR = 2u8;
+
+pub fixed int64:WARNINGS = 67i64;
+
+struct:WarnRow = { int64:code; string:name; };
+
+func:warn_rows = WarnRow[67]() never fails {
+    pass [
+        WarnRow{ code: MAC_REP_COUNT, name: "pp-rep-negative" },
+        WarnRow{ code: MAC_SELECT, name: "pp-sel-range" },
+        WarnRow{ code: MAC_TRAILING, name: "pp-trailing" },
+        WarnRow{ code: MAC_ORDER, name: "pp-else-elif" },
+        WarnRow{ code: MAC_ELSE_ELSE, name: "pp-else-else" },
+        WarnRow{ code: MAC_OPEN_STRING, name: "pp-open-string" },
+        WarnRow{ code: MAC_OPEN_BRACE, name: "pp-open-braces" },
+        WarnRow{ code: MAC_OPEN_BRACKET, name: "pp-open-brackets" },
+        WarnRow{ code: MAC_EMPTY_BRACES, name: "pp-empty-braces" },
+        WarnRow{ code: MAC_CASE, name: "pp-macro-def-case-single" },
+        WarnRow{ code: MAC_SHADOW, name: "pp-macro-def-greedy-single" },
+        WarnRow{ code: MAC_NEAR, name: "pp-macro-params-multi" },
+        WarnRow{ code: MAC_EMPTY_ARG, name: "pp-macro-params-legacy" },
+        WarnRow{ code: MAC_REDEFINED, name: "pp-macro-redef-multi" },
+        WarnRow{ code: MAC_DEFAULTS, name: "pp-macro-defaults" },
+        WarnRow{ code: MAC_ENVIRONMENT, name: "pp-environment" },
+        WarnRow{ code: MAC_CTX_OPEN, name: "pp-context-open" },
+        WarnRow{ code: MAC_WARNING_DIR, name: "user" },
+        WarnRow{ code: LEX_BIG, name: "number-overflow" },
+        WarnRow{ code: EXP_RANGE, name: "number-overflow" },
+        WarnRow{ code: EXP_FAR, name: "number-overflow" },
+        WarnRow{ code: EXP_LOG2_DOWN, name: "other" },
+        WarnRow{ code: EA_CUT, name: "number-overflow" },
+        WarnRow{ code: OUT_FIELD, name: "number-overflow" },
+        WarnRow{ code: LEX_LONG_STR, name: "number-string" },
+        WarnRow{ code: EXP_SHIFT, name: "number-shift" },
+        WarnRow{ code: SYN_ALONE, name: "label-orphan" },
+        WarnRow{ code: SYN_NO_DATA, name: "db-empty" },
+        WarnRow{ code: SYN_RESB_PROGBITS, name: "zeroing" },
+        WarnRow{ code: SYN_BSS_DATA, name: "other" },
+        WarnRow{ code: MAC_NOT_ENDED, name: "other" },
+        WarnRow{ code: SYN_ATTRIBUTE, name: "other" },
+        WarnRow{ code: SYN_WARN_POP, name: "warn-stack-empty" },
+        WarnRow{ code: ENC_GUESSED, name: "size-guessed" },
+        WarnRow{ code: SRC_INCBIN_RANGE, name: "incbin-range" },
+        WarnRow{ code: ENC_REG_SIZE, name: "regsize" },
+        WarnRow{ code: ENC_LOCK, name: "prefix-lock-error" },
+        WarnRow{ code: ENC_OPSIZE, name: "prefix-opsize" },
+        WarnRow{ code: ENC_HINT_NOP, name: "hint-nop" },
+        WarnRow{ code: ABI_MISALIGNED, name: "abi-align" },
+        WarnRow{ code: ABI_NOT_RESTORED, name: "abi-restore" },
+        WarnRow{ code: ABI_UNKNOWN_DEPTH, name: "abi-depth" },
+        WarnRow{ code: ABI_FALL_OFF, name: "abi-end" },
+        WarnRow{ code: ABI_INDIRECT, name: "abi-indirect" },
+        WarnRow{ code: ABI_SAVES, name: "abi-saves" },
+        WarnRow{ code: CLI_LIMIT, name: "other" },
+        WarnRow{ code: CLI_SAME_NAME, name: "other" },
+        WarnRow{ code: EA_ABSOLUTE, name: "ea-absolute" },
+        WarnRow{ code: EA_DISPSIZE, name: "ea-dispsize" },
+        WarnRow{ code: EA_IMPLICIT_ABS, name: "implicit-abs-deprecated" },
+        WarnRow{ code: EA_REL_REGS, name: "other" },
+        WarnRow{ code: ENC_SEG_IGNORED, name: "prefix-seg" },
+        WarnRow{ code: ENC_LOCK_XCHG, name: "prefix-lock-xchg" },
+        WarnRow{ code: ENC_HLE, name: "prefix-hle" },
+        WarnRow{ code: ENC_HINT_DROPPED, name: "prefix-hint-dropped" },
+        WarnRow{ code: ENC_REP, name: "prefix-invalid" },
+        WarnRow{ code: ENC_REPEATED, name: "other" },
+        WarnRow{ code: ENC_REMOVED, name: "obsolete-removed" },
+        WarnRow{ code: ENC_OUTDATED, name: "obsolete-valid" },
+        WarnRow{ code: ENC_NOW_NOP, name: "obsolete-nop" },
+        WarnRow{ code: LEX_DOLLAR_HEX, name: "number-deprecated-hex" },
+        WarnRow{ code: SYN_PTR, name: "ptr" },
+        WarnRow{ code: EXP_FLOAT_BIG, name: "float-overflow" },
+        // Given only when asked for.
+        WarnRow{ code: EXP_FLOAT_SMALL, name: "float-underflow" },
+        WarnRow{ code: EXP_FLOAT_DENORMAL, name: "float-denorm" },
+        WarnRow{ code: SYN_ORPHAN_LOCAL, name: "orphan-local" },
+        WarnRow{ code: LAY_RELAX_LIMIT, name: "relax-limit" }
+    ];
+};
+
+// Older names NASM still takes.
+func:current_name = string(string:name) never fails {
+    if (raw name.eq("orphan-labels")) { pass "label-orphan"; }
+    if (raw name.eq("macro-params")) { pass "pp-macro-params"; }
+    if (raw name.eq("macro-params-multi")) { pass "pp-macro-params-multi"; }
+    if (raw name.eq("macro-params-legacy")) { pass "pp-macro-params-legacy"; }
+    if (raw name.eq("macro-defaults")) { pass "pp-macro-defaults"; }
+    if (raw name.eq("environment")) { pass "pp-environment"; }
+    if (raw name.eq("lock")) { pass "prefix-lock"; }
+    pass name + "";
+};
+
+// What -w calls the warning of a code.
+pub func:warning_name = string(int64:code) never fails {
+    WarnRow[67]:rows = raw warn_rows();
+    for (int64:i in 0i64...WARNINGS) { if (rows[i].code == code) { pass rows[i].name + ""; } }
+    pass "";
+};
+
+// The state of a warning now: WARN_ON, WARN_ERROR, both or neither.
+pub func:warning_state = uint8(Session->:s, int64:code) never fails {
+    if (s.warn_sets.count == 0i64) { pass WARN_ON; }
+    WarnRow[67]:rows = raw warn_rows();
+    for (int64:i in 0i64...WARNINGS) { if (rows[i].code == code) { pass s.warn_sets[s.warn_set * WARNINGS + i]; } }
+    pass WARN_ON;
+};
+
+pub func:first_warnings = NIL(Session->:s) never fails {
+    for (int64:i in 0i64...WARNINGS) { drop list_push(@s.warn_sets, is (i < WARNINGS - 4i64) : WARN_ON : 0u8); }
+    pass NIL;
+};
+
+func:covers = bool(string:wanted, string:name) never fails {
+    if (raw wanted.eq("all") || raw wanted.eq(name)) { pass true; }
+    if (name.len <= wanted.len || name.ptr[wanted.len] != 45u8) { pass false; }
+    for (int64:i in 0i64...wanted.len) { if (name.ptr[i] != wanted.ptr[i]) { pass false; } }
+    pass true;
+};
+
+// Whether `text` begins with `word`, which is then taken off it.
+func:take = bool(string->:text, string:word) never fails {
+    string:whole = (<-text) + "";
+    if (whole.len < word.len) { pass false; }
+    for (int64:i in 0i64...word.len) { if (whole.ptr[i] != word.ptr[i]) { pass false; } }
+    <-text = (string_slice(whole, word.len, whole.len) ?| "") + "";
+    pass true;
+};
+
+// Carries out +name, -name, *name, error=name and their like on the present
+// set. A name nobody knows changes nothing, as in NASM.
+pub func:change_warnings = NIL(Session->:s, string:asked) never fails {
+    string:text = asked + "";
+    bool:reset = raw take(@text, "*");
+    bool:off = raw take(@text, "-") || raw take(@text, "no-");
+    discard(raw take(@text, "+"));
+    bool:strict = false;
+    if (raw text.eq("error")) { strict = true; text = "all"; }
+    else { strict = raw take(@text, "error="); }
+    if (reset && text.len == 0i64) { text = "all"; }
+    string:wanted = raw current_name(text);
+    bool:every = raw wanted.eq("all");
+    WarnRow[67]:rows = raw warn_rows();
+    for (int64:i in 0i64...WARNINGS) {
+        if (!(raw covers(wanted, rows[i].name + ""))) { continue; }
+        int64:at = s.warn_set * WARNINGS + i;
+        uint8:now = s.warn_sets[at];
+        if (reset) { now = s.warn_sets[i]; }
+        else if (strict) {
+            now = is (off) : now & ~WARN_ERROR : now | WARN_ERROR;
+            if (!off && !every) { now = now | WARN_ON; }
+        }
+        else { now = is (off) : now & ~WARN_ON : now | WARN_ON; }
+        s.warn_sets[at] = now;
+    }
+    pass NIL;
+};
+
+// The set `set` holds from the next statement on.
+func:mark_set = NIL(Session->:s, int64:set) never fails {
+    s.warn_set = set;
+    drop list_push(@s.warn_marks, WarnMark{ stmt: s.stmts.count, set: set });
+    pass NIL;
+};
+
+// [warning ...]; false when `pop` finds nothing pushed.
+pub func:warning_directive = bool(Session->:s, string:asked) never fails {
+    if (raw asked.eq("push")) { drop list_push(@s.warn_stack, s.warn_set); pass true; }
+    if (raw asked.eq("pop")) {
+        if (s.warn_stack.count == 0i64) { pass false; }
+        drop mark_set(s, list_pop(@s.warn_stack) ?| 0i64);
+        pass true;
+    }
+    int64:from = s.warn_set * WARNINGS;
+    int64:made = s.warn_sets.count / WARNINGS;
+    for (int64:i in 0i64...WARNINGS) { drop list_push(@s.warn_sets, s.warn_sets[from + i]); }
+    drop mark_set(s, made);
+    drop change_warnings(s, asked);
+    pass true;
+};
+
+// Goes back to the warnings that statement `stmt` was under. Layout calls
+// this for each statement in turn, so it's mostly a step from the last one.
+pub func:warnings_at = NIL(Session->:s, int64:stmt) never fails {
+    int64:n = s.warn_marks.count;
+    if (n == 0i64) { pass NIL; }
+    if (s.warn_cursor > 0i64 && s.warn_marks[s.warn_cursor - 1i64].stmt > stmt) { s.warn_cursor = 0i64; }
+    while (s.warn_cursor < n && s.warn_marks[s.warn_cursor].stmt <= stmt) decreases n - s.warn_cursor { s.warn_cursor += 1i64; }
+    s.warn_set = is (s.warn_cursor == 0i64) : 0i64 : s.warn_marks[s.warn_cursor - 1i64].set;
+    pass NIL;
+};

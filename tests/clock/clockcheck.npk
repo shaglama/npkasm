@@ -1,0 +1,42 @@
+// Prints what the clock module makes of each moment named, in the time zone
+// TZ says: the shift of local time, then its date and time as numbers.
+// tests/clock/run.py asks the C library the same.
+
+mod:clockcheck;
+
+use "../../.nitpick/lib/nio.npk".*;
+use "../../src/source/clock.npk".*;
+
+func:main = int32(cstring[]:argv) {
+    NioW:out = raw nio_stdout();
+    for (int64:i in 1i64...argv.len) {
+        int64:v = 0i64;
+        bool:down = argv[i].len > 0i64 && argv[i].ptr[0i64] == 45u8;
+        for (int64:k in (is (down) : 1i64 : 0i64)...argv[i].len) {
+            if (argv[i].ptr[k] < 48u8 || argv[i].ptr[k] > 57u8 || v > 100000000000i64) { exit 2i32; }
+            v = v * 10i64 + ((argv[i].ptr[k] - 48u8) => int64);
+        }
+        if (down) { v = 0i64 - v; }
+        int64:shift = raw local_shift(v);
+        Moment:m = raw moment_of(v + shift);
+        discard(nio_line(@out, `&{shift} &{m.date} &{m.time}`) ?| NIL);
+    }
+    discard(nio_end(@out) ?| NIL);
+    pass 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (BadPath) { exit 94i32; },
+        (RequiresViolated) { exit 83i32; }, (EnsuresViolated) { exit 84i32; },
+        (IntOverflow) { exit 85i32; }, (OutOfBounds) { exit 86i32; },
+        (DecreasesViolated) { exit 87i32; }, (ShiftRange) { exit 88i32; },
+        (DivByZero) { exit 81i32; }, (DivOverflow) { exit 82i32; },
+        (LimitViolated) { exit 80i32; },
+        (HeapOom) { exit 96i32; }, (HeapBadRequest) { exit 97i32; },
+        (Unreachable) { exit 95i32; }, (WildLeak) { exit 89i32; },
+        (StackExhausted) { exit 78i32; }, (MachineFault) { exit 79i32; },
+        (*) { exit 99i32; }
+    }
+    exit 99i32;
+};

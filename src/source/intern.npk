@@ -52,7 +52,9 @@ pub func:intern_hashed = StrId(Session->:s, int64:at, int64:len, uint64:hash) ne
     int64:n = s.names.count;
     s.name_slots[slot =>! int64] = n =>! int32;
     drop list_push(@s.names, NameEntry{
-        at: at, len: len, hash: hash, sym: NO_SYM, macro_id: NO_MACRO, sec: NO_SEC });
+        at: at, len: len, hash: hash, sym: NO_SYM, sec: NO_SEC, macro_id: NO_MACRO,
+        multi_id: NO_MACRO, ci_single: 0i32, ci_multi: 0i32, fold: 0i32, fold_first: 0i32, fold_next: 0i32,
+        reg: NOT_LOOKED_UP, mnem: NOT_LOOKED_UP, stmt: NOT_LOOKED_UP, word: NOT_LOOKED_UP });
     if (n * 4i64 > s.name_slots.count * 3i64) { drop grow_names(s); }
     pass StrId{ i: n };
 };
@@ -75,6 +77,32 @@ pub func:intern = StrId(Session->:s, string:name) never fails {
     // It was there already: take the text out again.
     if (s.names[id.i].at != at) { drop list_truncate(@s.text, at); }
     pass id;
+};
+
+// The same spelling with its letters in lower case, as a name.
+pub func:fold_of = StrId(Session->:s, StrId:n) never fails {
+    int32:known = s.names[n.i].fold;
+    if (known != 0i32) { pass StrId{ i: known => int64 }; }
+    int64:from = s.names[n.i].at;
+    int64:len = s.names[n.i].len;
+    bool:lower_already = true;
+    for (int64:i in 0i64...len) {
+        uint8:b = s.text[from + i];
+        if (b >= 65u8 && b <= 90u8) { lower_already = false; break; }
+    }
+    StrId:r = n;
+    if (!lower_already) {
+        int64:at = s.text.count;
+        for (int64:i in 0i64...len) {
+            uint8:b = s.text[from + i];
+            drop list_push(@s.text, is (b >= 65u8 && b <= 90u8) : b + 32u8 : b);
+        }
+        r = raw intern_at(s, at, len);
+        if (s.names[r.i].at != at) { drop list_truncate(@s.text, at); }
+        s.names[r.i].fold = r.i =>! int32;
+    }
+    s.names[n.i].fold = r.i =>! int32;
+    pass r;
 };
 
 pub func:text_of = string(Session->:s, int64:at, int64:len) never fails {
@@ -101,10 +129,9 @@ pub func:symbol_of = SymId(Session->:s, StrId:name) never fails {
     SymId:known = s.names[name.i].sym;
     if (known.i != 0i64) { pass known; }
     int64:n = s.syms.count;
-    drop list_push(@s.syms, AsmSym{
-        name: name, kind: SymKind.Undef, sec: NO_SEC, value: 0u64, equ: NO_EXPR,
-        size: 0u64, size_expr: NO_EXPR, common_align: 0i64,
-        bind: 0u8, vis: 0u8, typ: 0u8, defined: false, defined_at: NO_LOC });
+    AsmSym:sym = NEW_SYM;
+    sym.name = name;
+    drop list_push(@s.syms, sym);
     s.names[name.i].sym = SymId{ i: n };
     pass SymId{ i: n };
 };

@@ -23,8 +23,14 @@ pub enum:ExprOp = {
     BitAnd; BitOr; BitXor;
     Eq; Ne; Lt; Le; Gt; Ge; Cmp3;
     LogAnd; LogOr; LogXor;
+    Log2;       // of lhs, and rhs is what to do when it isn't a whole number: LOG2_EXACT, ...
     Ternary;
 };
+
+pub fixed uint64:LOG2_EXACT = 0u64;     // an error
+pub fixed uint64:LOG2_WARN  = 1u64;     // round down with a warning
+pub fixed uint64:LOG2_FLOOR = 2u64;
+pub fixed uint64:LOG2_CEIL  = 3u64;
 
 #[derive(Copy)]
 pub struct:ExprNode = {
@@ -38,6 +44,7 @@ pub struct:ExprNode = {
 };
 
 // A value is a 64-bit pattern together with one class (doc 01 section 3.1).
+// Diff is a symbol less a place in the section the value is used in.
 #[derive(Copy)]
 pub enum:ValueClass = { Abs; Sec; Ext; Diff; };
 
@@ -53,10 +60,24 @@ pub struct:Value = {
 pub fixed Value:ABS_ZERO = Value{
     class: ValueClass.Abs, bits: 0u64, sec: NO_SEC, sym: NO_SYM, place: NO_LOC };
 
+// While an address is parsed, the registers in it are kept apart from the
+// expression: register `reg`, `times` over.
+#[derive(Copy)]
+pub struct:RegTerm = { Reg:reg; int64:times; };
+
+// What the source says of base and index when either register could be both.
+// The first register is the base, unless it's multiplied by 1, which makes it
+// the index. Adding up two numbers, or a register to itself, loses the hint
+// as it does in NASM, and the names' alphabetical order decides.
+pub fixed int64:HINT_NONE = 0i64;
+pub fixed int64:HINT_BASE = 1i64;
+pub fixed int64:HINT_INDEX = 2i64;
+pub fixed int64:HINT_LOST = 3i64;
+
 // --- effective addresses and operands ----------------------------------------
 
 #[derive(Copy)]
-pub enum:WrtKind = { None; Plt; Got; GotTpOff; TpOff; };
+pub enum:WrtKind = { None; Plt; Got; GotPc; GotOff; Sym; GotTpOff; TpOff; };
 
 // A displacement whose width the source fixed: Free lets layout choose.
 #[derive(Copy)]
@@ -73,13 +94,18 @@ pub struct:EffAddr = {
     int64:seg;          // -1 for none, else 0..5 for es cs ss ds fs gs
     DispWidth:width;
     int64:addr_size;    // 8, 4 or 2 bytes
+    int64:said_size;    // the same where a word in the brackets said it, or 0
+    int64:alone;        // a single register's scale when it's the index as written, or 0
 };
 
+// FarOp is segment:offset, the offset in `imm` and the segment in ea.disp.
+// FlagsOp is APX's {dfv=...}, its four bits in reg.v.
 #[derive(Copy)]
-pub enum:OperandKind = { RegOp; MemOp; ImmOp; };
+pub enum:OperandKind = { RegOp; MemOp; ImmOp; FarOp; FlagsOp; };
 
+// The words that can stand before an operand and pick a form.
 #[derive(Copy)]
-pub enum:BranchHint = { Auto; Short; Near; };
+pub enum:Hint = { Auto; Short; Near; Far; To; };
 
 #[derive(Copy)]
 pub struct:Operand = {
@@ -89,38 +115,81 @@ pub struct:Operand = {
     ExprId:imm;
     int64:size;         // bytes; 0 when the source doesn't say
     bool:strict;
-    BranchHint:branch;
+    Hint:hint;
     Loc:loc;
 };
 
 pub fixed EffAddr:NO_EA = EffAddr{
     base: NO_REG, index: NO_REG, scale: 1i64, disp: NO_EXPR, rel: false,
-    wrt: WrtKind.None, seg: 0i64 - 1i64, width: DispWidth.Free, addr_size: 8i64 };
+    wrt: WrtKind.None, seg: 0i64 - 1i64, width: DispWidth.Free, addr_size: 8i64, said_size: 0i64, alone: 0i64 };
 
 pub fixed Operand:NO_OPERAND = Operand{
     kind: OperandKind.ImmOp, reg: NO_REG, ea: NO_EA, imm: NO_EXPR,
-    size: 0i64, strict: false, branch: BranchHint.Auto, loc: NO_LOC };
+    size: 0i64, strict: false, hint: Hint.Auto, loc: NO_LOC };
 
 // --- instructions and statements ----------------------------------------------
 
-// `prefixes`: bit 0 lock, bit 1 rep, bit 2 repne, as in InsnDesc.allow.
+// The prefixes a line can say, as bits. A segment override is its number
+// plus one, PFX_SEG times.
+pub fixed int32:PFX_LOCK     = 1i32;
+pub fixed int32:PFX_REP      = 2i32;        // rep, repe, repz: F3
+pub fixed int32:PFX_REPNE    = 4i32;        // repne, repnz: F2
+pub fixed int32:PFX_XACQUIRE = 8i32;
+pub fixed int32:PFX_XRELEASE = 16i32;
+pub fixed int32:PFX_BND      = 32i32;
+pub fixed int32:PFX_NOTRACK  = 64i32;
+pub fixed int32:PFX_WAIT     = 128i32;
+pub fixed int32:PFX_O16      = 256i32;
+pub fixed int32:PFX_O32      = 512i32;
+pub fixed int32:PFX_O64      = 1024i32;
+pub fixed int32:PFX_A16      = 2048i32;
+pub fixed int32:PFX_A32      = 4096i32;
+pub fixed int32:PFX_A64      = 8192i32;
+pub fixed int32:PFX_TAKEN    = 16384i32;    // {pt}: 3E
+pub fixed int32:PFX_NOTTAKEN = 32768i32;    // {pn}: 2E
+pub fixed int32:PFX_SEG      = 65536i32;
+pub fixed int32:PFX_SEG_MASK = 7i32;
+pub fixed int32:PFX_AUTO_BND = 524288i32;   // `default bnd`: only where it can stand
+
+// What the {decorations} on a line and its operands come to.
+#[derive(Copy)]
+pub struct:Deco = {
+    int8:mask;          // {k1} to {k7}, or 0
+    bool:zero;          // {z}
+    int8:bcst;          // the N of {1toN}, or 0
+    int8:round;         // 0 none, 1 {sae}, then {rn-sae} {rd-sae} {ru-sae} {rz-sae}
+    int8:enc;           // an EncWanted
+    bool:nf;            // {nf}: leave the flags alone
+};
+
+pub fixed int8:WANT_ANY  = 0i8;
+pub fixed int8:WANT_VEX  = 1i8;
+pub fixed int8:WANT_VEX2 = 2i8;
+pub fixed int8:WANT_VEX3 = 3i8;
+pub fixed int8:WANT_EVEX = 4i8;
+pub fixed int8:WANT_REX  = 5i8;
+pub fixed int8:WANT_REX2 = 6i8;
+
+pub fixed Deco:NO_DECO = Deco{ mask: 0i8, zero: false, bcst: 0i8, round: 0i8, enc: 0i8, nf: false };
+
 // No Copy: it holds an array of operands, and is read where it stands.
 pub struct:Insn = {
     MnemId:mnem;
-    Operand[4]:ops;
+    Operand[5]:ops;
     int64:op_count;
-    uint8:prefixes;
+    int32:prefixes;     // PFX_ bits
+    Deco:deco;
     Loc:loc;
 };
 
 // Compact storage forms kept inside Session so 200k-line files stay well
-// below 128 MiB RSS (AT-23): MemOp's EffAddr is stored out-of-line in
+// below 128 MiB RSS (AT-23): an EffAddr is stored out-of-line in
 // Session.eas, and each instruction stores only its op_count operands.
 #[derive(Copy)]
 pub struct:StoredOp = {
     OperandKind:kind;
-    BranchHint:branch;
-    int32:ea_idx;       // into Session.eas when kind == MemOp, else -1
+    Hint:hint;
+    int32:ea_idx;       // into Session.eas when it has an address, else -1
     int8:size;
     bool:strict;
     Reg:reg;
@@ -132,8 +201,10 @@ pub struct:StoredOp = {
 pub struct:StoredInsn = {
     MnemId:mnem;
     int32:op_first;
+    int32:deco;         // into Session.decos; 0 is NO_DECO
+    int32:prefixes;
     int8:op_count;
-    uint8:prefixes;
+    int8:cpu;           // the `cpu` level it's under
     Loc:loc;
 };
 
@@ -141,12 +212,21 @@ pub struct:StoredInsn = {
 pub enum:StmtKind = {
     Empty;      // a label alone, or nothing
     InsnStmt;
-    DataStmt;   // db..dy; `elem_size` is the element's width
-    ResStmt;    // resb..resy; `times` is the count expression
-    IncbinStmt; // file and range in the data items' string fields
-    AlignStmt;  // align/alignb; `times` is the alignment expression
+    DataStmt;   // db..dz; `elem_size` is the element's width
+    ResStmt;    // resb..resz; its one data item is the count
+    IncbinStmt; // file and range in the data items
+    AlignStmt;  // align/alignb; `times` is the alignment, `elem_size` a PAD_ kind
+    SectAlignStmt;  // the section is aligned to `times`, and nothing stands here
+    FillStmt;   // `times` zero bytes inside an istruc
     OrgStmt;    // `times` is the address expression
 };
+
+// What align writes. Above PAD_SMART it's an `alignmode`, and data_first is
+// how many bytes it takes before a jump over them pays.
+pub fixed int64:PAD_NOPS  = 0i64;
+pub fixed int64:PAD_ZEROS = 1i64;
+pub fixed int64:PAD_SMART = 2i64;
+pub fixed int64:PAD_ONLY  = 16i64;      // added when the section isn't to be aligned
 
 #[derive(Copy)]
 pub struct:Stmt = {
@@ -164,71 +244,88 @@ pub struct:Stmt = {
     int64:latch;        // first of its consecutive layout latches, or -1
 };
 
+// One value of a db line, `width` bytes wide or, for a string, a multiple of
+// that. A GroupItem is a dup list: `expr` is how often (or NO_EXPR for once),
+// and the `str_len` items behind it are what's repeated.
 #[derive(Copy)]
-pub enum:DataKind = { ExprItem; StrItem; FloatItem; BinItem; };
+pub enum:DataKind = {
+    ExprItem; StrItem; FloatItem; MinusFloat; BcdItem; MinusBcd;
+    HoleItem;           // ?
+    GroupItem;
+    BinItem;            // incbin's file, once it's read
+};
 
 #[derive(Copy)]
 pub struct:DataItem = {
     DataKind:kind;
+    WrtKind:wrt;
+    int8:width;
     ExprId:expr;
-    int64:str_off;      // string or float text, in the pool
+    int64:str_off;      // string or number text, in the pool
     int64:str_len;
     Loc:loc;
 };
 
-// A layout latch: one choice between a short and a long form (doc 03
-// section 3.1). It goes from short to long and never back.
-#[derive(Copy)]
-pub enum:LatchKind = { BranchLatch; DispLatch; ZeroDispLatch; ImmLatch; };
+// A layout choice: whether a value that depends on addresses takes a short
+// form (doc 03 section 3.1). It goes from short to long and never back. The
+// encoder says which choices an instruction has as a set of these bits.
+pub fixed uint8:CH_SHORT = 1u8;     // a branch with a one-byte distance
+pub fixed uint8:CH_ZERO  = 2u8;     // an address without its displacement
+pub fixed uint8:CH_DISP8 = 4u8;     // a one-byte displacement
+pub fixed uint8:CH_ONE   = 8u8;     // a shift by 1
+pub fixed uint8:CH_BYTE  = 16u8;    // an immediate byte that sign-extends
+pub fixed uint8:CH_ZEXT  = 32u8;    // mov r64: a dword that zero-extends
+pub fixed uint8:CH_SEXT  = 64u8;    // mov r64: a dword that sign-extends
 
 #[derive(Copy)]
 pub struct:Latch = {
-    LatchKind:kind;
     StmtId:stmt;
     ExprId:expr;
+    uint8:choice;       // one CH_ bit
+    int8:param;         // CH_BYTE: the operand's bytes; CH_DISP8: log2 of its unit; CH_SHORT: the short form's length
     bool:long_form;
-    int64:repeat;     // per-copy choices under times, or -1
-    ImmKind:narrow;
-    ImmKind:wide;
+    int32:repeat;       // per-copy choices under times, or -1
 };
 
 // Only repeated instructions with variable widths need per-copy state.
-// A bit for each field choice and a cached length fit in two bytes.
+// The choices lost and a cached length fit in two bytes.
 #[derive(Copy)]
 pub struct:CopyWidth = { uint8:longs; int8:length; };
 pub struct:RepeatedInsn = { List<CopyWidth>:copies; };
-
-// A field left free here takes the encoder's ordinary shortest form.
-#[derive(Copy)]
-pub struct:Widths = {
-    ImmKind:imm;
-    int64:disp;         // -1 free, 0 omitted, 1 or 4 bytes
-};
-
-pub fixed Widths:FREE_WIDTHS = Widths{ imm: ImmKind.None, disp: 0i64 - 1i64 };
 
 // --- sections, fixups, unwind ---------------------------------------------------
 //
 // A section owns its bytes, so it is not Copy. `size` counts NOBITS bytes
 // past the end of `bytes` too. Alignments are the number itself.
-
-#[derive(Copy)]
-pub struct:StrucDef = { StrId:name; uint64:size; };
-
-#[derive(Copy)]
-pub struct:StrucField = { StrId:owner; StrId:full; uint64:off; uint64:size; };
+//
+// An absolute section (absolute, struc) has a `base` and is never written:
+// a label in it is that expression plus its offset.
+//
+// What follows `size` is for -f bin (doc 03 section 5).
 
 pub struct:Section = {
     StrId:name;
+    ExprId:base;
     bool:named;         // the source named it: kept even empty (doc 01 s.6)
-    bool:has_attrs;
-    int64:order;        // first-appearance stamp; -1 until then     // attributes were said: a later line may not change them
+    bool:has_attrs;     // attributes were said
+    int64:order;        // first-appearance stamp; -1 until then
     int64:sec_type;     // an ELF SHT_ value
     uint64:flags;       // ELF SHF_ values
     int64:align;
     int64:entsize;
     List<uint8>:bytes;
     uint64:size;
+    ExprId:start;       // start=, vstart=, or NO_EXPR
+    ExprId:vstart;
+    StrId:follows;      // follows=, vfollows=, or NO_STR
+    StrId:vfollows;
+    int64:valign;       // 0 when it wasn't said
+    bool:has_align;     // whether align= was said
+    bool:asked_align;   // whether anything was; -f bin has a default that this replaces
+    SecId:start_of;     // not a section but where that one begins, or NO_SEC
+    Loc:loc;            // where the source first named it
+    uint64:place;       // worked out: where it stands in the file
+    uint64:address;     // and in memory
 };
 
 // `sec` is the section the field stands in. The relocation names `sym`,
@@ -260,7 +357,8 @@ pub struct:CfiOp = {
 
 // --- encoded bytes --------------------------------------------------------------
 //
-// Up to 15 bytes and up to two fields whose final values only layout knows.
+// The instruction's bytes and up to three fields whose final values only
+// layout knows.
 
 #[derive(Copy)]
 pub enum:FieldKind = { NoField; DispField; ImmField; RelField; };
@@ -271,22 +369,25 @@ pub struct:EncField = {
     int64:width;
     FieldKind:kind;
     Value:value;
-    ExprId:expr;
-    int64:bytes_after; // bytes of the instruction after this field's end
-    WrtKind:wrt;       // what `wrt` said, for the relocation it becomes
-    ImmKind:imm_kind;  // Id or IdSigned also distinguishes absolute dword displacements
-    bool:pc_rel;       // its value wants the field's own place taken away
+    int64:bytes_after;  // bytes of the instruction after this field's end
+    WrtKind:wrt;        // what `wrt` said, for the relocation it becomes
+    bool:is_signed;     // the processor sign-extends it
+    bool:pc_rel;        // its value wants the field's own place taken away
 };
 
 pub fixed EncField:NO_FIELD = EncField{
     at: 0i64, width: 0i64, kind: FieldKind.NoField, value: ABS_ZERO,
-    expr: NO_EXPR, bytes_after: 0i64, wrt: WrtKind.None, imm_kind: ImmKind.None, pc_rel: false };
+    bytes_after: 0i64, wrt: WrtKind.None, is_signed: false, pc_rel: false };
 
 // No Copy: it holds arrays. The encoder hands one out and layout reads it.
 pub struct:Encoded = {
-    uint8[15]:bytes;
+    uint8[40]:bytes;
     int64:count;
-    EncField[2]:fields;
-    ImmKind:imm;        // chosen row's first immediate and its widest alternative
-    ImmKind:widest;
+    EncField[3]:fields;
+    int64:field_count;
+    uint8:asked;        // the CH_ bits of the choices that went short
+    ExprId:asked_imm;   // whose value the immediate's choices are about
+    ExprId:asked_disp;  // and the displacement's
+    int8:imm_size;      // Latch.param for each
+    int8:disp_shift;
 };

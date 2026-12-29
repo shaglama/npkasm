@@ -20,8 +20,15 @@ use "../contracts/diag_catalog.npk".*;
 use "../lex/reg_keywords.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
-use "../parse/parser.npk".*;
+use "../source/warnings.npk".*;
+use "../parse/expr.npk".*;
+use "../parse/stmt.npk".*;
+use "../encode/forms.npk".*;
+use "../encode/insn_table.npk".*;
+use "../layout/data_bytes.npk".*;
 use "../pp/macro_core.npk".*;
+use "../pp/words.npk".*;
+use "../pp/expand.npk".*;
 use "../pp/expr_eval.npk".*;
 
 // ------------------------------------------------------------------
@@ -42,6 +49,16 @@ func:saved_slot = int64(Reg:r) never fails {
     pass 0i64 - 1i64;
 };
 
+// The same for a register that's written: ebx, bx, bl and bh are parts of
+// rbx, and changing one changes it.
+func:written_slot = int64(Reg:r) never fails {
+    int64:c = raw reg_class(r);
+    if (c > REG_GPR64) { pass 0i64 - 1i64; }
+    int64:i = raw reg_index(r);
+    if (raw reg_is_hi(r)) { i = i & 3i64; }
+    pass raw saved_slot(raw make_reg(REG_GPR64, i));
+};
+
 func:slot_name = string(int64:slot) never fails {
     string[6]:names = ["rbx", "rbp", "r12", "r13", "r14", "r15"];
     pass names[slot] + "";
@@ -50,12 +67,13 @@ func:slot_name = string(int64:slot) never fails {
 // %proc name [saves reg, ...] [locals N] [nounwind]
 func:do_proc = NIL(Session->:s, PpState->:pp) never fails {
     Tok:t0 = pp.line[0i64];
+    drop expand_line(s, @pp.line, @pp.work);
     if (s.in_proc.i != 0i64) {
         drop err(s, t0.loc, MAC_BALANCE, "%proc inside a %proc");
         pass NIL;
     }
     if (pp.line.count < 3i64 || pp.line[1i64].kind != TokKind.Ident) {
-        drop err(s, t0.loc, MAC_DIRECTIVE, "%proc wants the procedure's name");
+        drop err(s, t0.loc, MAC_SYNTAX, "%proc wants the procedure's name");
         pass NIL;
     }
     Tok:name_tok = pp.line[1i64];
@@ -90,7 +108,7 @@ func:do_proc = NIL(Session->:s, PpState->:pp) never fails {
             continue;
         }
         if (raw is_word(s, t, "nounwind")) { nounwind = true; pos += 1i64; continue; }
-        drop err(s, t.loc, MAC_DIRECTIVE, "%proc takes saves, locals or nounwind there");
+        drop err(s, t.loc, MAC_SYNTAX, "%proc takes saves, locals or nounwind there");
         break;
     }
     // The procedure's name stands here as a global function symbol.
@@ -98,13 +116,10 @@ func:do_proc = NIL(Session->:s, PpState->:pp) never fails {
     if (s.syms[sym.i].defined) {
         drop err(s, name_tok.loc, SYN_REDEFINED, raw name_of(s, s.syms[sym.i].name));
     } else {
-        s.syms[sym.i].kind = SymKind.LabelSym;
-        s.syms[sym.i].sec = s.cur_sec;
-        s.syms[sym.i].defined = true;
-        s.syms[sym.i].defined_at = name_tok.loc;
-        s.syms[sym.i].bind = 1u8;
+        discard(raw define_label(s, name_tok));
+        if (s.syms[sym.i].bind == 0u8) { s.syms[sym.i].bind = 1u8; }
+        s.syms[sym.i].said = s.syms[sym.i].said | SAID_GLOBAL;
         s.syms[sym.i].typ = 2u8;
-        s.cur_global = sym;
     }
     int64:proc_id = s.procs.count;
     drop list_push(@s.procs, Proc{
@@ -141,6 +156,7 @@ func:do_endproc = NIL(Session->:s, PpState->:pp) never fails {
 // %jumps_to label, label...  and  %callalign 32 -- notes for the next
 // instruction statement.
 func:do_jumps_to = NIL(Session->:s, PpState->:pp) never fails {
+    drop expand_line(s, @pp.line, @pp.work);
     int64:first = s.jump_names.count;
     int64:pos = 1i64;
     int64:last = pp.line.count - 1i64;
@@ -156,6 +172,7 @@ func:do_jumps_to = NIL(Session->:s, PpState->:pp) never fails {
 };
 
 func:do_callalign = NIL(Session->:s, PpState->:pp) never fails {
+    drop expand_line(s, @pp.line, @pp.work);
     int64:n = 16i64;
     if (pp.line.count > 2i64 && pp.line[1i64].kind == TokKind.Number) {
         n = pp.line[1i64].num =>! int64;
@@ -165,13 +182,13 @@ func:do_callalign = NIL(Session->:s, PpState->:pp) never fails {
     pass NIL;
 };
 
-// Handles this unit's directive words. False: not ours.
-pub func:try_proc_directive = bool(Session->:s, PpState->:pp, string:word) never fails {
-    if (raw word.eq("proc")) { drop do_proc(s, pp); pass true; }
-    if (raw word.eq("endproc")) { drop do_endproc(s, pp); pass true; }
-    if (raw word.eq("jumps_to")) { drop do_jumps_to(s, pp); pass true; }
-    if (raw word.eq("callalign")) { drop do_callalign(s, pp); pass true; }
-    pass false;
+// This unit's directives.
+pub func:do_proc_directive = NIL(Session->:s, PpState->:pp, int64:word) never fails {
+    if (word == PW_PROC) { drop do_proc(s, pp); }
+    if (word == PW_ENDPROC) { drop do_endproc(s, pp); }
+    if (word == PW_JUMPS_TO) { drop do_jumps_to(s, pp); }
+    if (word == PW_CALLALIGN) { drop do_callalign(s, pp); }
+    pass NIL;
 };
 
 // ------------------------------------------------------------------
@@ -229,6 +246,67 @@ func:states_equal = bool(PState:a, PState:b) never fails {
     pass true;
 };
 
+// --- what an instruction does, as far as the stack goes ---
+
+fixed uint8:DOES_WRITE = 0u8;       // changes its first operand: what most do
+fixed uint8:DOES_READ  = 1u8;       // changes no register it names
+fixed uint8:DOES_SWAP  = 2u8;       // changes its second operand as well
+fixed uint8:DOES_PUSH  = 3u8;
+fixed uint8:DOES_POP   = 4u8;
+fixed uint8:DOES_PUSHF = 5u8;
+fixed uint8:DOES_POPF  = 6u8;
+fixed uint8:DOES_ENTER = 7u8;
+fixed uint8:DOES_LEAVE = 8u8;
+fixed uint8:DOES_CPUID = 9u8;       // changes rbx without naming it
+fixed uint8:DOES_CALL  = 10u8;
+fixed uint8:DOES_JUMP  = 11u8;
+fixed uint8:DOES_RET   = 12u8;
+fixed uint8:DOES_END   = 13u8;      // nothing runs behind it
+fixed uint8:DOES_LOOP  = 14u8;      // may go to the label it names, or on
+
+func:set_roles = NIL(List<uint8>->:roles, uint8:role, string:list) never fails {
+    int64:from = 0i64;
+    for (int64:i in 0i64...list.len + 1i64) {
+        if (i < list.len && list.ptr[i] != 32u8) { continue; }
+        string:word = string_slice(list, from, i) ?| "";
+        MnemId:m = raw insn_called(word);
+        if (m.i != 0i64) { (<-roles)[m.i] = role; }
+        from = i + 1i64;
+    }
+    pass NIL;
+};
+
+// Every instruction's role, by its MnemId.
+func:list_roles = NIL(List<uint8>->:roles) never fails {
+    for (int64:i in 0i64...raw insn_count() + 1i64) {
+        uint8:role = DOES_WRITE;
+        if (i > 0i64) {
+            // An operand that's a short or a near target makes a branch.
+            int64:first = 0i64;
+            int64:rows = raw rows_of(MnemId{ i: i }, @first);
+            int64:op = is ((raw rows_end(rows)) > first) : raw cell(rows, first, ROW_OPS) : 0i64;
+            if ((raw cell(rows, first, ROW_NOPS)) > 0i64 && (op == OP_SHORT || (op >= OP_NEAR16 && op <= OP_NEAR64))) { role = DOES_LOOP; }
+            if (raw insn_starts(MnemId{ i: i }, "hint_nop")) { role = DOES_READ; }
+        }
+        drop list_push(roles, role);
+    }
+    drop set_roles(roles, DOES_READ,
+        "bound bt cmp test nop mul div idiv ptwrite prefetchw enqcmd enqcmds movdir64b invept invpcid invvpid vmwrite lldt ltr lmsw llwpcb lwpins lwpval incsspd incsspq senduipi tpause umonitor umwait ud0 ud1 ud2b uwrmsr wrfsbase wrgsbase wrshr");
+    drop set_roles(roles, DOES_SWAP, "xchg xadd mulx");
+    drop set_roles(roles, DOES_PUSH, "push pushp push2 push2p");
+    drop set_roles(roles, DOES_POP, "pop popp pop2 pop2p");
+    drop set_roles(roles, DOES_PUSHF, "pushf pushfq pushfw");
+    drop set_roles(roles, DOES_POPF, "popf popfq popfw");
+    drop set_roles(roles, DOES_ENTER, "enter enterq");
+    drop set_roles(roles, DOES_LEAVE, "leave leaveq");
+    drop set_roles(roles, DOES_CPUID, "cpuid");
+    drop set_roles(roles, DOES_CALL, "call");
+    drop set_roles(roles, DOES_JUMP, "jmp");
+    drop set_roles(roles, DOES_RET, "ret retn retq retnq retf retfq");
+    drop set_roles(roles, DOES_END, "ud2 ud2a iret iretq iretd uiret sysret sysexit jmpabs eretu erets");
+    pass NIL;
+};
+
 // Operand shape questions the transfer asks.
 func:is_reg = bool(Operand:o, int64:index) never fails {
     pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_GPR64 && (raw reg_index(o.reg)) == index;
@@ -274,41 +352,129 @@ func:lose_depth = NIL(PState->:st) never fails {
     pass NIL;
 };
 
-// The state after one instruction (control flow is the driver's).
-func:transfer = PState(Session->:s, Stmt:stmt, PState:st) never fails {
+// One value pushed: `slot` when it's a callee-saved register, or -1.
+func:push_one = NIL(PState->:st, int64:slot, int64:bytes) never fails {
+    if ((<-st).depth_known) { drop set_depth(st, (<-st).depth + bytes); }
+    else if ((<-st).depth_mod >= 0i64) { (<-st).depth_mod = ((<-st).depth_mod + bytes) % 16i64; }
+    if (slot < 0i64) { pass NIL; }
+    if ((<-st).depth_known && bytes == 8i64) {
+        // Only its first value is worth finding again.
+        if ((<-st).saved[slot] == 0i64) {
+            (<-st).saved[slot] = 1i64;
+            (<-st).saved_at[slot] = (<-st).depth;
+        }
+    } else if ((<-st).saved[slot] == 0i64) { (<-st).saved[slot] = 3i64; }
+    pass NIL;
+};
+
+// One value popped, into `slot`'s register or somewhere that doesn't matter.
+func:pop_one = NIL(PState->:st, int64:slot, int64:bytes) never fails {
+    if (slot >= 0i64) {
+        if (bytes == 8i64 && (<-st).depth_known && (<-st).saved[slot] == 1i64 && (<-st).saved_at[slot] == (<-st).depth) {
+            (<-st).saved[slot] = 0i64;
+        } else { drop change(st, slot); }
+    }
+    if ((<-st).depth_known) { drop set_depth(st, (<-st).depth - bytes); }
+    else if ((<-st).depth_mod >= 0i64) { (<-st).depth_mod = ((<-st).depth_mod + 16i64 - bytes) % 16i64; }
+    if (slot == 1i64) { drop leave_frame(st); }
+    pass NIL;
+};
+
+// A callee-saved register has another value now. That's fine when its own
+// is saved, and something to answer for at the return when it isn't.
+func:change = NIL(PState->:st, int64:slot) never fails {
+    if (slot >= 0i64 && (<-st).saved[slot] == 0i64) { (<-st).saved[slot] = 2i64; }
+    pass NIL;
+};
+
+// rbp is no longer the frame's, so the CFA is reckoned from rsp again.
+func:leave_frame = NIL(PState->:st) never fails {
+    if ((<-st).cfa_kind != 1i64) { pass NIL; }
+    if ((<-st).depth_known) { (<-st).cfa_kind = 0i64; (<-st).cfa_off = (<-st).depth; }
+    else { (<-st).cfa_kind = 2i64; }
+    pass NIL;
+};
+
+// A register is written: rsp, a callee-saved one, or neither.
+func:write_reg = NIL(PState->:st, Operand:o) never fails {
+    if (o.kind != OperandKind.RegOp) { pass NIL; }
+    int64:c = raw reg_class(o.reg);
+    if (c <= REG_GPR64 && (raw reg_index(o.reg)) == 4i64 && !(raw reg_is_hi(o.reg))) { drop lose_depth(st); pass NIL; }
+    int64:slot = raw written_slot(o.reg);
+    drop change(st, slot);
+    if (slot == 1i64) { drop leave_frame(st); }
+    pass NIL;
+};
+
+// rsp is a multiple of 2^k from here on, whatever it was: `and rsp, -2^k`.
+func:realign = NIL(PState->:st, int64:imm) never fails {
+    int64:step = 0i64 - imm;
+    bool:aligns = step >= 16i64 && step <= 01000000hexi64 && (step & (step - 1i64)) == 0i64;
+    bool:was_rbp = (<-st).cfa_kind == 1i64;
+    drop lose_depth(st);
+    if (aligns && was_rbp) { (<-st).cfa_kind = 1i64; (<-st).depth_mod = 0i64; }
+    pass NIL;
+};
+
+// The state after one instruction (control flow is the driver's), which
+// `times` may have repeated.
+func:transfer = PState(Session->:s, Stmt:stmt, PState:st, List<uint8>->:roles) never fails {
     PState:o = st;
     if (stmt.kind != StmtKind.InsnStmt) { pass o; }
+    if (stmt.times.i == 0i64) { pass raw transfer_one(s, stmt, o, roles); }
+    int64:n = raw critical(s, stmt.times, stmt.sec, stmt.offset, stmt.loc);
+    for (int64:i in 0i64...n) {
+        PState:next = raw transfer_one(s, stmt, o, roles);
+        if (raw states_equal(next, o)) { break; }
+        if (i > 65536i64) { drop lose_depth(@o); break; }
+        o = next;
+    }
+    pass o;
+};
+
+func:transfer_one = PState(Session->:s, Stmt:stmt, PState:st, List<uint8>->:roles) never fails {
+    PState:o = st;
     Insn:insn = raw insn_of(s, stmt.insn);
     int64:m = insn.mnem.i;
+    uint8:role = (<-roles)[m];
     Operand:o0 = insn.ops[0i64];
     Operand:o1 = insn.ops[1i64];
-    int64:slot0 = is (o0.kind == OperandKind.RegOp) : raw saved_slot(o0.reg) : 0i64 - 1i64;
+    int64:count = insn.op_count;
+    int64:slot0 = is (count > 0i64 && o0.kind == OperandKind.RegOp) : raw saved_slot(o0.reg) : 0i64 - 1i64;
     int64:imm = 0i64;
-    // push / pop
-    if (m == MNEM_PUSH.i) {
-        if (o.depth_known) { drop set_depth(@o, o.depth + 8i64); }
-        if (slot0 >= 0i64 && o.depth_known) {
-            o.saved[slot0] = 1i64;
-            o.saved_at[slot0] = o.depth;
-        } else if (slot0 >= 0i64) { o.saved[slot0] = 3i64; }
-        pass o;
-    }
-    if (m == MNEM_POP.i) {
-        if (raw is_reg(o0, 4i64)) { drop lose_depth(@o); pass o; }
-        if (slot0 >= 0i64) {
-            if (o.depth_known && o.saved[slot0] == 1i64 && o.saved_at[slot0] == o.depth) {
-                o.saved[slot0] = 0i64;
-            } else if (o.saved[slot0] == 1i64 || o.saved[slot0] == 0i64) {
-                o.saved[slot0] = 2i64;
+    int64:step = is ((insn.prefixes & PFX_O16) != 0i32 || (count > 0i64 &&
+                     (o0.size == 2i64 || (o0.kind == OperandKind.RegOp && (raw reg_class(o0.reg)) == REG_GPR16)))) : 2i64 : 8i64;
+    if (role == DOES_PUSH || role == DOES_POP) {
+        for (int64:k in 0i64...count) {
+            Operand:each = insn.ops[k];
+            if (role == DOES_PUSH) {
+                int64:slot = is (each.kind == OperandKind.RegOp) : raw saved_slot(each.reg) : 0i64 - 1i64;
+                drop push_one(@o, slot, step);
+                continue;
             }
-        }
-        if (o.depth_known) { drop set_depth(@o, o.depth - 8i64); }
-        if (slot0 == 1i64 && o.cfa_kind == 1i64) {
-            if (o.depth_known) { o.cfa_kind = 0i64; o.cfa_off = o.depth; }
-            else { o.cfa_kind = 2i64; }
+            int64:slot = is (each.kind == OperandKind.RegOp) : raw written_slot(each.reg) : 0i64 - 1i64;
+            if (raw is_reg(each, 4i64)) { drop lose_depth(@o); } else { drop pop_one(@o, slot, step); }
         }
         pass o;
     }
+    if (role == DOES_PUSHF || role == DOES_POPF) {
+        if (raw insn_starts(insn.mnem, "pushfw") || raw insn_starts(insn.mnem, "popfw")) { step = 2i64; }
+        if (role == DOES_PUSHF) { drop push_one(@o, 0i64 - 1i64, step); } else { drop pop_one(@o, 0i64 - 1i64, step); }
+        pass o;
+    }
+    if (role == DOES_ENTER) {
+        // push rbp; mov rbp, rsp; sub rsp, the first operand
+        drop push_one(@o, 1i64, 8i64);
+        drop change(@o, 1i64);
+        o.cfa_kind = is (o.depth_known) : 1i64 : 2i64;
+        o.cfa_off = o.depth;
+        int64:level = 0i64;
+        if (raw imm_of(s, o0, stmt.sec, stmt.offset, @imm) && raw imm_of(s, o1, stmt.sec, stmt.offset, @level) && o.depth_known) {
+            drop set_depth(@o, o.depth + imm + 8i64 * (level % 32i64));
+        } else { drop lose_depth(@o); }
+        pass o;
+    }
+    if (role == DOES_CPUID) { drop change(@o, 0i64); pass o; }
     // The frame idioms and rsp arithmetic.
     if (m == MNEM_MOV.i && raw is_reg(o0, 5i64) && raw is_reg(o1, 4i64)) {
         // mov rbp, rsp: the frame is reckoned from rbp from here.
@@ -326,7 +492,7 @@ func:transfer = PState(Session->:s, Stmt:stmt, PState:st) never fails {
         else { drop lose_depth(@o); }
         pass o;
     }
-    if (m == MNEM_LEAVE.i) {
+    if (role == DOES_LEAVE) {
         bool:was_rbp = o.cfa_kind == 1i64;
         if (was_rbp) { drop set_depth(@o, o.cfa_off); }
         else { drop lose_depth(@o); }
@@ -343,19 +509,16 @@ func:transfer = PState(Session->:s, Stmt:stmt, PState:st) never fails {
         }
         pass o;
     }
-    if ((m == MNEM_SUB.i || m == MNEM_ADD.i) && raw is_reg(o0, 4i64) && raw imm_of(s, o1, stmt.sec, stmt.offset, @imm)) {
+    if ((m == MNEM_SUB.i || m == MNEM_ADD.i) && count == 2i64 && raw is_reg(o0, 4i64) && raw imm_of(s, o1, stmt.sec, stmt.offset, @imm)) {
         if (o.depth_known) {
             drop set_depth(@o, o.depth + (is (m == MNEM_SUB.i) : imm : 0i64 - imm));
+        } else if (o.depth_mod >= 0i64) {
+            o.depth_mod = (((o.depth_mod + (is (m == MNEM_SUB.i) : imm : 0i64 - imm)) % 16i64) + 16i64) % 16i64;
         }
         pass o;
     }
-    if (m == MNEM_AND.i && raw is_reg(o0, 4i64) && raw imm_of(s, o1, stmt.sec, stmt.offset, @imm)) {
-        // and rsp, -16 (or -32, -64): the depth is lost, its alignment
-        // kept -- rsp is a multiple of 16 and the CFA is one too.
-        bool:aligns = imm == 0i64 - 16i64 || imm == 0i64 - 32i64 || imm == 0i64 - 64i64;
-        bool:was_rbp = o.cfa_kind == 1i64;
-        drop lose_depth(@o);
-        if (aligns && was_rbp) { o.cfa_kind = 1i64; o.depth_mod = 0i64; }
+    if (m == MNEM_AND.i && count == 2i64 && raw is_reg(o0, 4i64) && raw imm_of(s, o1, stmt.sec, stmt.offset, @imm)) {
+        drop realign(@o, imm);
         pass o;
     }
     if (m == MNEM_LEA.i && raw is_reg(o0, 4i64)) {
@@ -379,7 +542,7 @@ func:transfer = PState(Session->:s, Stmt:stmt, PState:st) never fails {
         int64:slot = raw saved_slot(o1.reg);
         int64:base = 0i64;
         int64:nn = 0i64;
-        if (slot >= 0i64 && raw frame_ref(s, o0, stmt.sec, stmt.offset, @base, @nn)) {
+        if (slot >= 0i64 && o.saved[slot] == 0i64 && raw frame_ref(s, o0, stmt.sec, stmt.offset, @base, @nn)) {
             if (base == 5i64 && o.cfa_kind == 1i64) {
                 o.saved[slot] = 1i64;
                 o.saved_at[slot] = o.cfa_off - nn;
@@ -401,51 +564,33 @@ func:transfer = PState(Session->:s, Stmt:stmt, PState:st) never fails {
                 if (o.saved[slot0] == 1i64 && o.saved_at[slot0] == o.depth - nn) { restores = true; }
             }
         }
-        o.saved[slot0] = is (restores) : 0i64 : 2i64;
-        if (slot0 == 1i64 && o.cfa_kind == 1i64) {
-            if (o.depth_known) { o.cfa_kind = 0i64; o.cfa_off = o.depth; }
-            else { o.cfa_kind = 2i64; }
-        }
+        if (restores) { o.saved[slot0] = 0i64; } else { drop change(@o, slot0); }
+        if (slot0 == 1i64) { drop leave_frame(@o); }
         pass o;
     }
-    // Any other write of rsp loses the thread.
-    if (raw is_reg(o0, 4i64) && m != MNEM_CMP.i && m != MNEM_TEST.i &&
-        m != MNEM_CALL.i && m != MNEM_RET.i && m != MNEM_JMP.i) {
-        drop lose_depth(@o);
-        pass o;
-    }
-    // A write of a callee-saved register: fine when its value is saved,
-    // a change to answer for when it isn't. Writing rbp also drops it as CFA.
-    if (slot0 >= 0i64 && m != MNEM_CMP.i && m != MNEM_TEST.i) {
-        if (o.saved[slot0] == 0i64) { o.saved[slot0] = 2i64; }
-        if (slot0 == 1i64 && o.cfa_kind == 1i64) {
-            if (o.depth_known) { o.cfa_kind = 0i64; o.cfa_off = o.depth; }
-            else { o.cfa_kind = 2i64; }
-        }
-    }
+    if (role != DOES_WRITE && role != DOES_SWAP) { pass o; }
+    if (m == MNEM_IMUL.i && count == 1i64) { pass o; }
+    if (count > 0i64) { drop write_reg(@o, o0); }
+    if (role == DOES_SWAP && count > 1i64) { drop write_reg(@o, o1); }
     pass o;
 };
 
 // ------------------------------------------------------------------
 // The fixpoint, the checks, and the unwind record's ingredients.
 
-func:is_jcc = bool(int64:m) never fails {
-    pass (m >= MNEM_JO.i && m <= MNEM_JG.i) || m == MNEM_LOOP.i || m == MNEM_LOOPE.i ||
-         m == MNEM_LOOPNE.i || m == MNEM_JRCXZ.i;
-};
-
 // Where a branch operand goes: 0 = a statement in this procedure (its
-// index in `to_stmt`), 1 = somewhere else, 2 = through a register or
+// place in it in `to_stmt`), 1 = somewhere else, 2 = through a register or
 // memory (indirect).
-func:branch_kind = int64(Session->:s, Stmt:stmt, List<int64>->:label_stmt, int64->:to_stmt) never fails {
+func:branch_kind = int64(Session->:s, Stmt:stmt, List<int64>->:label_stmt, int64:first, int64:n,
+                         int64->:to_stmt) never fails {
     Insn:insn = raw insn_of(s, stmt.insn);
     Operand:o = insn.ops[0i64];
     if (o.kind == OperandKind.RegOp || o.kind == OperandKind.MemOp) { pass 2i64; }
     if (o.kind != OperandKind.ImmOp) { pass 1i64; }
     Value:v = raw eval_expr(s, o.imm, stmt.sec, stmt.offset);
-    if (v.sym.i != 0i64 && v.sym.i < (<-label_stmt).count && (<-label_stmt)[v.sym.i] >= 0i64) {
-        <-to_stmt = (<-label_stmt)[v.sym.i];
-        pass 0i64;
+    if (v.sym.i != 0i64 && v.sym.i < (<-label_stmt).count) {
+        int64:at = (<-label_stmt)[v.sym.i] - first;
+        if (at >= 0i64 && at < n) { <-to_stmt = at; pass 0i64; }
     }
     pass 1i64;
 };
@@ -465,7 +610,27 @@ func:check_ret = NIL(Session->:s, Stmt:stmt, PState:st, string:what) never fails
     pass NIL;
 };
 
-func:analyze_proc = NIL(Session->:s, ProcId:proc_id) never fails {
+// Where the notes of a %proc begin in a list of them: they're kept in the
+// order of their statements, `width` numbers each.
+func:first_note = int64(List<int64>->:notes, int64:width, int64:stmt) never fails {
+    int64:low = 0i64;
+    int64:high = (<-notes).count / width;
+    while (low < high) decreases high - low {
+        int64:mid = (low + high) / 2i64;
+        if ((<-notes)[width * mid] < stmt) { low = mid + 1i64; } else { high = mid; }
+    }
+    pass width * low;
+};
+
+// Joins what's known along one way into a place with what was known there.
+func:flow_to = bool(List<PState>->:states, int64:at, PState:post) never fails {
+    PState:joined = raw join_state((<-states)[at], post);
+    if (raw states_equal(joined, (<-states)[at])) { pass false; }
+    (<-states)[at] = joined;
+    pass true;
+};
+
+func:analyze_proc = NIL(Session->:s, ProcId:proc_id, List<uint8>->:roles, List<int64>->:label_stmt) never fails {
     Proc:proc = s.procs[proc_id.i];
     int64:first = proc.first_stmt;
     int64:last = proc.last_stmt;
@@ -476,20 +641,23 @@ func:analyze_proc = NIL(Session->:s, ProcId:proc_id) never fails {
     if (end_off >= start_off && s.syms[proc.name.i].size_expr.i == 0i64) {
         s.syms[proc.name.i].size = end_off - start_off;
     }
-    // Labels in the procedure to their statements.
-    List<int64>:label_stmt = raw list_init::<int64>(s.syms.count);
-    for (int64:i in 0i64...s.syms.count) { drop list_push(@label_stmt, 0i64 - 1i64); }
-    for (int64:i in 0i64...n) {
-        Stmt:st = s.stmts[first + i];
-        if (st.label.i != 0i64) { label_stmt[st.label.i] = i; }
-    }
-    // The notes (%callalign, %jumps_to) resolved to statements.
+    // The notes (%callalign, %jumps_to) belong to the instruction behind them.
     List<int64>:align_of = raw list_init::<int64>(n + 1i64);
-    for (int64:i in 0i64...n + 1i64) { drop list_push(@align_of, 16i64); }
-    for (int64:mi in 0i64...s.align_marks.count / 2i64) {
-        int64:at = s.align_marks[2i64 * mi] - first;
-        while (at < n && s.stmts[first + at].kind != StmtKind.InsnStmt) decreases n - at { at += 1i64; }
-        if (at >= 0i64 && at < n) { align_of[at] = s.align_marks[2i64 * mi + 1i64]; }
+    List<int64>:jump_note = raw list_init::<int64>(n + 1i64);
+    for (int64:i in 0i64...n + 1i64) { drop list_push(@align_of, 16i64); drop list_push(@jump_note, 0i64 - 1i64); }
+    int64:mi = raw first_note(@s.align_marks, 2i64, first);
+    while (mi < s.align_marks.count) decreases s.align_marks.count - mi {
+        int64:at = raw next_insn(s, s.align_marks[mi], last) - first;
+        if (at >= n) { break; }
+        align_of[at] = s.align_marks[mi + 1i64];
+        mi += 2i64;
+    }
+    mi = raw first_note(@s.jump_marks, 3i64, first);
+    while (mi < s.jump_marks.count) decreases s.jump_marks.count - mi {
+        int64:at = raw next_insn(s, s.jump_marks[mi], last) - first;
+        if (at >= n) { break; }
+        jump_note[at] = mi;
+        mi += 3i64;
     }
     // The fixpoint.
     List<PState>:states = raw list_init::<PState>(n + 1i64);
@@ -504,49 +672,23 @@ func:analyze_proc = NIL(Session->:s, ProcId:proc_id) never fails {
             PState:pre = states[i];
             if (!pre.live) { continue; }
             Stmt:st = s.stmts[first + i];
-            PState:post = raw transfer(s, st, pre);
-            bool:go_on = true;
-            if (st.kind == StmtKind.InsnStmt) {
-                int64:m = s.insns[st.insn.i].mnem.i;
-                int64:to_stmt = 0i64;
-                if (m == MNEM_RET.i || m == MNEM_RETF.i) { go_on = false; }
-                else if (raw is_jcc(m)) {
-                    if ((raw branch_kind(s, st, @label_stmt, @to_stmt)) == 0i64) {
-                        PState:joined = raw join_state(states[to_stmt], post);
-                        if (!(raw states_equal(joined, states[to_stmt]))) { states[to_stmt] = joined; changed = true; }
-                    }
-                } else if (m == MNEM_JMP.i) {
-                    go_on = false;
-                    int64:bk = raw branch_kind(s, st, @label_stmt, @to_stmt);
-                    if (bk == 0i64) {
-                        PState:joined = raw join_state(states[to_stmt], post);
-                        if (!(raw states_equal(joined, states[to_stmt]))) { states[to_stmt] = joined; changed = true; }
-                    } else if (bk == 2i64) {
-                        // %jumps_to names this jump's targets, if given.
-                        for (int64:mi in 0i64...s.jump_marks.count / 3i64) {
-                            int64:at = s.jump_marks[3i64 * mi] - first;
-                            while (at < n && s.stmts[first + at].kind != StmtKind.InsnStmt) decreases n - at { at += 1i64; }
-                            if (at == i) {
-                                for (int64:k in 0i64...s.jump_marks[3i64 * mi + 2i64]) {
-                                    StrId:tn = s.jump_names[s.jump_marks[3i64 * mi + 1i64] + k];
-                                    SymId:ts = raw symbol_of(s, tn);
-                                    if (label_stmt[ts.i] >= 0i64) {
-                                        PState:joined = raw join_state(states[label_stmt[ts.i]], post);
-                                        if (!(raw states_equal(joined, states[label_stmt[ts.i]]))) {
-                                            states[label_stmt[ts.i]] = joined;
-                                            changed = true;
-                                        }
-                                    }
-                                }
-                            }
-                        }
+            PState:post = raw transfer(s, st, pre, roles);
+            uint8:role = is (st.kind == StmtKind.InsnStmt) : (<-roles)[s.insns[st.insn.i].mnem.i] : DOES_READ;
+            int64:to_stmt = 0i64;
+            if (role == DOES_LOOP || role == DOES_JUMP) {
+                int64:bk = raw branch_kind(s, st, label_stmt, first, n, @to_stmt);
+                if (bk == 0i64 && raw flow_to(@states, to_stmt, post)) { changed = true; }
+                int64:note = jump_note[i];
+                if (bk == 2i64 && note >= 0i64) {
+                    // %jumps_to names this jump's targets.
+                    for (int64:k in 0i64...s.jump_marks[note + 2i64]) {
+                        SymId:ts = raw symbol_of(s, s.jump_names[s.jump_marks[note + 1i64] + k]);
+                        int64:at = is (ts.i < (<-label_stmt).count) : (<-label_stmt)[ts.i] - first : 0i64 - 1i64;
+                        if (at >= 0i64 && at < n && raw flow_to(@states, at, post)) { changed = true; }
                     }
                 }
             }
-            if (go_on) {
-                PState:joined = raw join_state(states[i + 1i64], post);
-                if (!(raw states_equal(joined, states[i + 1i64]))) { states[i + 1i64] = joined; changed = true; }
-            }
+            if (role != DOES_JUMP && role != DOES_RET && role != DOES_END && raw flow_to(@states, i + 1i64, post)) { changed = true; }
         }
     }
     // What the converged states say, each thing once.
@@ -562,12 +704,12 @@ func:analyze_proc = NIL(Session->:s, ProcId:proc_id) never fails {
         }
         Stmt:st = s.stmts[first + i];
         if (st.kind != StmtKind.InsnStmt) { continue; }
-        if (!proc.nounwind && !cfa_said && raw transfer_cfa_unknown(s, st, pre)) {
+        if (!proc.nounwind && !cfa_said && (raw transfer(s, st, pre, roles)).cfa_kind == 2i64) {
             drop err(s, st.loc, ABI_UNKNOWN_CFA, "");
             cfa_said = true;
         }
-        int64:m = s.insns[st.insn.i].mnem.i;
-        if (m == MNEM_CALL.i) {
+        uint8:role = (<-roles)[s.insns[st.insn.i].mnem.i];
+        if (role == DOES_CALL) {
             int64:want = align_of[i];
             if (pre.depth_known) {
                 if (((pre.depth % want) + want) % want != 0i64) {
@@ -577,15 +719,15 @@ func:analyze_proc = NIL(Session->:s, ProcId:proc_id) never fails {
                 drop err(s, st.loc, ABI_UNKNOWN_DEPTH, "");
             }
         }
-        if (m == MNEM_RET.i || m == MNEM_RETF.i) {
+        if (role == DOES_RET) {
             drop check_ret(s, st, pre, "at this return");
         }
-        if (m == MNEM_JMP.i) {
+        if (role == DOES_JUMP) {
             int64:to_stmt = 0i64;
-            int64:bk = raw branch_kind(s, st, @label_stmt, @to_stmt);
+            int64:bk = raw branch_kind(s, st, label_stmt, first, n, @to_stmt);
             if (bk == 1i64) {
                 drop check_ret(s, st, pre, "at this tail call");
-            } else if (bk == 2i64 && !(raw has_jumps_to(s, first + i))) {
+            } else if (bk == 2i64 && jump_note[i] < 0i64) {
                 drop err(s, st.loc, ABI_INDIRECT, "");
             }
         }
@@ -606,18 +748,11 @@ func:analyze_proc = NIL(Session->:s, ProcId:proc_id) never fails {
     pass NIL;
 };
 
-func:transfer_cfa_unknown = bool(Session->:s, Stmt:st, PState:pre) never fails {
-    PState:post = raw transfer(s, st, pre);
-    pass post.cfa_kind == 2i64;
-};
-
-func:has_jumps_to = bool(Session->:s, int64:stmt_index) never fails {
-    for (int64:mi in 0i64...s.jump_marks.count / 3i64) {
-        int64:at = s.jump_marks[3i64 * mi];
-        while (at < s.stmts.count && s.stmts[at].kind != StmtKind.InsnStmt) decreases s.stmts.count - at { at += 1i64; }
-        if (at == stmt_index) { pass true; }
-    }
-    pass false;
+// The first instruction from statement `at` on, or `last`.
+func:next_insn = int64(Session->:s, int64:at, int64:last) never fails {
+    int64:i = at;
+    while (i < last && s.stmts[i].kind != StmtKind.InsnStmt) decreases last - i { i += 1i64; }
+    pass i;
 };
 
 // The offset where statement `first + i` ends in `sec` (the offset of
@@ -684,14 +819,21 @@ func:emit_cfi = NIL(Session->:s, ProcId:proc_id, int64:first, int64:n, uint64:en
 
 // Every procedure, once layout has given the statements their offsets.
 pub func:analyze_procs = NIL(Session->:s) never fails {
-    bool:was_werror = s.opt.werror;
     bool:was_silent = s.silent;
-    if (s.opt.abi_check == 2i64) { s.opt.werror = true; }
-    if (s.opt.abi_check == 0i64) { s.silent = true; }   // findings off; the CfiOps still get written
-    for (int64:i in 1i64...s.procs.count) {
-        drop analyze_proc(s, ProcId{ i: i });
+    if (!s.opt.abi_check) { s.silent = true; }   // findings off; the CfiOps still get written
+    if (s.procs.count > 1i64) {
+        List<uint8>:roles = raw list_init::<uint8>(4096i64);
+        drop list_roles(@roles);
+        List<int64>:label_stmt = raw list_init::<int64>(s.syms.count);
+        for (int64:i in 0i64...s.syms.count) { drop list_push(@label_stmt, 0i64 - 1i64); }
+        for (int64:i in 1i64...s.stmts.count) {
+            if (s.stmts[i].label.i != 0i64) { label_stmt[s.stmts[i].label.i] = i; }
+        }
+        for (int64:i in 1i64...s.procs.count) {
+            drop warnings_at(s, s.procs[i].first_stmt);
+            drop analyze_proc(s, ProcId{ i: i }, @roles, @label_stmt);
+        }
     }
-    s.opt.werror = was_werror;
     s.silent = was_silent;
     pass NIL;
 };

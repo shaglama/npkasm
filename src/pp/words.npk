@@ -1,0 +1,174 @@
+// The preprocessor's own words: every %directive, every %if test and every
+// %function(), each a number. A name's directive is looked up once and kept
+// with the name (NameEntry.word), so dispatch compares numbers.
+
+mod:words;
+
+use "../contracts/handles.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/tokens.npk".*;
+use "../source/intern.npk".*;
+
+pub fixed int64:PW_NONE = 0i64;
+pub fixed int64:PW_DEFINE = 1i64;
+pub fixed int64:PW_IDEFINE = 2i64;
+pub fixed int64:PW_XDEFINE = 3i64;
+pub fixed int64:PW_IXDEFINE = 4i64;
+pub fixed int64:PW_ASSIGN = 5i64;
+pub fixed int64:PW_IASSIGN = 6i64;
+pub fixed int64:PW_UNDEF = 7i64;
+pub fixed int64:PW_DEFALIAS = 8i64;
+pub fixed int64:PW_IDEFALIAS = 9i64;
+pub fixed int64:PW_UNDEFALIAS = 10i64;
+pub fixed int64:PW_CLEAR = 11i64;
+pub fixed int64:PW_STRLEN = 12i64;
+pub fixed int64:PW_SUBSTR = 13i64;
+pub fixed int64:PW_STRCAT = 14i64;
+pub fixed int64:PW_DEFSTR = 15i64;
+pub fixed int64:PW_IDEFSTR = 16i64;
+pub fixed int64:PW_DEFTOK = 17i64;
+pub fixed int64:PW_IDEFTOK = 18i64;
+pub fixed int64:PW_PATHSEARCH = 19i64;
+pub fixed int64:PW_DEPEND = 20i64;
+pub fixed int64:PW_MACRO = 21i64;
+pub fixed int64:PW_IMACRO = 22i64;
+pub fixed int64:PW_RMACRO = 23i64;
+pub fixed int64:PW_IRMACRO = 24i64;
+pub fixed int64:PW_ENDMACRO = 25i64;
+pub fixed int64:PW_ENDM = 26i64;
+pub fixed int64:PW_UNMACRO = 27i64;
+pub fixed int64:PW_UNIMACRO = 28i64;
+pub fixed int64:PW_ROTATE = 29i64;
+pub fixed int64:PW_EXITMACRO = 30i64;
+pub fixed int64:PW_REP = 31i64;
+pub fixed int64:PW_ENDREP = 32i64;
+pub fixed int64:PW_EXITREP = 33i64;
+pub fixed int64:PW_FOR = 34i64;
+pub fixed int64:PW_ENDFOR = 35i64;
+pub fixed int64:PW_SCOPE = 36i64;
+pub fixed int64:PW_ENDSCOPE = 37i64;
+pub fixed int64:PW_LET = 38i64;
+pub fixed int64:PW_PUSH = 39i64;
+pub fixed int64:PW_POP = 40i64;
+pub fixed int64:PW_REPL = 41i64;
+pub fixed int64:PW_INCLUDE = 42i64;
+pub fixed int64:PW_USE = 43i64;
+pub fixed int64:PW_LINE = 44i64;
+pub fixed int64:PW_PRAGMA = 45i64;
+pub fixed int64:PW_ERROR = 46i64;
+pub fixed int64:PW_WARNING = 47i64;
+pub fixed int64:PW_FATAL = 48i64;
+pub fixed int64:PW_NOTE = 49i64;
+pub fixed int64:PW_PROC = 50i64;
+pub fixed int64:PW_ENDPROC = 51i64;
+pub fixed int64:PW_CALLALIGN = 52i64;
+pub fixed int64:PW_JUMPS_TO = 53i64;
+pub fixed int64:PW_STACKSIZE = 54i64;
+pub fixed int64:PW_ARG = 55i64;
+pub fixed int64:PW_LOCAL = 56i64;
+pub fixed int64:PW_REQUIRE = 57i64;
+pub fixed int64:PW_ALIASES = 58i64;
+pub fixed int64:PW_NULL = 59i64;
+pub fixed int64:PW_ISTRLEN = 60i64;     // these four aren't in NASM's manual, but it has them
+pub fixed int64:PW_ISUBSTR = 61i64;
+pub fixed int64:PW_ISTRCAT = 62i64;
+pub fixed int64:PW_IPATHSEARCH = 63i64;
+pub fixed int64:PW_ELSE = 64i64;
+pub fixed int64:PW_ENDIF = 65i64;
+fixed int64:WORDS = 65i64;
+
+// The %if family: PW_IF for an %if and PW_ELIF for an %elif, plus twice the
+// test, plus 1 for the tests with an n (%ifndef).
+pub fixed int64:PW_IF = 1000i64;
+pub fixed int64:PW_ELIF = 2000i64;
+
+pub fixed int64:TEST_EXPR = 0i64;
+pub fixed int64:TEST_DEF = 1i64;
+pub fixed int64:TEST_IDN = 2i64;
+pub fixed int64:TEST_IDNI = 3i64;
+pub fixed int64:TEST_NUM = 4i64;
+pub fixed int64:TEST_STR = 5i64;
+pub fixed int64:TEST_ID = 6i64;
+pub fixed int64:TEST_TOKEN = 7i64;
+pub fixed int64:TEST_EMPTY = 8i64;
+pub fixed int64:TEST_CTX = 9i64;
+pub fixed int64:TEST_MACRO = 10i64;
+pub fixed int64:TEST_ENV = 11i64;
+pub fixed int64:TEST_DEFALIAS = 12i64;
+pub fixed int64:TEST_FILE = 13i64;
+pub fixed int64:TEST_USABLE = 14i64;
+pub fixed int64:TEST_USING = 15i64;
+pub fixed int64:TEST_DIRECTIVE = 16i64;
+fixed int64:TESTS = 16i64;
+// An %if... or %elif... that's spelled like no test. It's an error where it
+// counts, and it wants its %endif all the same.
+pub fixed int64:TEST_UNKNOWN = 17i64;
+
+func:word_text = string(int64:i) never fails {
+    string[65]:words = [
+        "define", "idefine", "xdefine", "ixdefine", "assign", "iassign", "undef", "defalias",
+        "idefalias", "undefalias", "clear", "strlen", "substr", "strcat", "defstr", "idefstr",
+        "deftok", "ideftok", "pathsearch", "depend", "macro", "imacro", "rmacro", "irmacro",
+        "endmacro", "endm", "unmacro", "unimacro", "rotate", "exitmacro", "rep", "endrep",
+        "exitrep", "for", "endfor", "scope", "endscope", "let", "push", "pop", "repl", "include",
+        "use", "line", "pragma", "error", "warning", "fatal", "note", "proc", "endproc",
+        "callalign", "jumps_to", "stacksize", "arg", "local", "require", "aliases",
+        "null", "istrlen", "isubstr", "istrcat", "ipathsearch", "else", "endif" ];
+    pass words[i - 1i64] + "";
+};
+
+func:test_text = string(int64:i) never fails {
+    string[16]:tests = [
+        "def", "idn", "idni", "num", "str", "id", "token", "empty", "ctx", "macro", "env",
+        "defalias", "file", "usable", "using", "directive" ];
+    pass tests[i - 1i64] + "";
+};
+
+// Whether the pool bytes from `at` spell `what`, which is in lower case.
+func:reads = bool(Session->:s, int64:at, int64:len, string:what) never fails {
+    if (len != what.len) { pass false; }
+    for (int64:i in 0i64...len) { if (s.text[at + i] != what.ptr[i]) { pass false; } }
+    pass true;
+};
+
+// A test's name behind its if or elif: twice its number, and 1 more when
+// an n stands in front of it. -1 when there is no such test.
+func:test_code = int64(Session->:s, int64:at, int64:len) never fails {
+    if (len == 0i64) { pass 0i64; }
+    for (int64:i in 1i64...TESTS + 1i64) { if (raw reads(s, at, len, raw test_text(i))) { pass i * 2i64; } }
+    if (s.text[at] != 110u8) { pass 0i64 - 1i64; }
+    int64:rest = raw test_code(s, at + 1i64, len - 1i64);
+    pass is (rest < 0i64 || rest % 2i64 != 0i64) : 0i64 - 1i64 : rest + 1i64;
+};
+
+// The number of the directive a name spells, letter case aside.
+pub func:word_of = int64(Session->:s, StrId:name) never fails {
+    int32:known = s.names[name.i].word;
+    if (known != NOT_LOOKED_UP) { pass known => int64; }
+    StrId:low = raw fold_of(s, name);
+    int64:at = s.names[low.i].at;
+    int64:len = s.names[low.i].len;
+    int64:code = PW_NONE;
+    for (int64:i in 1i64...WORDS + 1i64) { if (raw reads(s, at, len, raw word_text(i))) { code = i; break; } }
+    if (code == PW_NONE && len >= 2i64 && raw reads(s, at, 2i64, "if")) {
+        int64:t = raw test_code(s, at + 2i64, len - 2i64);
+        code = PW_IF + (is (t >= 0i64) : t : TEST_UNKNOWN * 2i64);
+    }
+    if (code == PW_NONE && len >= 4i64 && raw reads(s, at, 4i64, "elif")) {
+        int64:t = raw test_code(s, at + 4i64, len - 4i64);
+        code = PW_ELIF + (is (t >= 0i64) : t : TEST_UNKNOWN * 2i64);
+    }
+    s.names[name.i].word = code =>! int32;
+    pass code;
+};
+
+// Whether a directive is an %if or %elif with a test there isn't.
+pub func:unknown_test = bool(int64:word) pure never fails {
+    pass word == PW_IF + TEST_UNKNOWN * 2i64 || word == PW_ELIF + TEST_UNKNOWN * 2i64;
+};
+
+// The directive a token is, or PW_NONE.
+pub func:tok_word = int64(Session->:s, Tok:t) never fails {
+    if (t.kind != TokKind.PpName) { pass PW_NONE; }
+    pass raw word_of(s, is (t.num != 0u64) : StrId{ i: t.num =>! int64 } : raw intern_at(s, t.text_off, t.text_len));
+};

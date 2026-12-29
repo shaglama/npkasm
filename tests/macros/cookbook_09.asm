@@ -2,7 +2,8 @@
 ;
 ; Promises: emits exact zero-padded rows of `Item` (16 bytes each), with
 ; offsets Item.id=0, Item.flags=4, Item.value=8, Item_size=16. An `at`
-; initializer wider than its field is refused with NPKASM-STR-004.
+; whose place the value before it already runs into is refused with
+; NPKASM-STR-004.
 
 struc Item
     .id:    resd 1

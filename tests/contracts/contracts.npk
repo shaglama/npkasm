@@ -12,12 +12,15 @@ use "../../src/contracts/encoder_spec.npk".*;
 use "../../src/contracts/ast.npk".*;
 use "../../src/contracts/diag_catalog.npk".*;
 use "../../src/contracts/session.npk".*;
+use "../../src/encode/insn_table.npk".*;
+use "../../src/encode/forms.npk".*;
 
 error:E9;
 
 func:types_round_trip = bool() never fails {
     Tok:t = Tok{ kind: TokKind.Number, loc: raw loc_in_file(FileId{ i: 3i64 }, 40i64),
-                 text_off: 100i64, text_len: 2i64, num: 42u64, space_before: true };
+                 text_off: 100i64, text_len: 2i64, num: 42u64, space_before: true,
+                 painted: false, escaped: false };
     if (t.kind != TokKind.Number || t.num != 42u64 || !t.space_before) { pass false; }
     if ((raw loc_file(t.loc)).i != 3i64 || (raw loc_offset(t.loc)) != 40i64) { pass false; }
 
@@ -29,12 +32,18 @@ func:types_round_trip = bool() never fails {
                      sym: SymId{ i: 5i64 }, place: t.loc };
     if (v.class != ValueClass.Sec || v.bits != 8u64 || v.sec.i != 2i64) { pass false; }
 
-    EffAddr:ea = EffAddr{ base: raw make_reg(REG_GPR64, 5i64), index: NO_REG, scale: 1i64,
-                          disp: ExprId{ i: 1i64 }, rel: false, wrt: WrtKind.None,
-                          seg: 0i64 - 1i64, width: DispWidth.Free, addr_size: 8i64 };
-    Operand:o = Operand{ kind: OperandKind.MemOp, reg: NO_REG, ea: ea, imm: NO_EXPR,
-                         size: 8i64, strict: false, branch: BranchHint.Auto, loc: t.loc };
-    if (o.kind != OperandKind.MemOp || (raw reg_index(o.ea.base)) != 5i64) { pass false; }
+    EffAddr:ea = NO_EA;
+    ea.base = raw make_reg(REG_GPR64, 5i64);
+    ea.disp = ExprId{ i: 1i64 };
+    Operand:o = NO_OPERAND;
+    o.kind = OperandKind.MemOp;
+    o.ea = ea;
+    o.size = 8i64;
+    if (o.kind != OperandKind.MemOp || (raw reg_index(o.ea.base)) != 5i64 || o.ea.seg != (0i64 - 1i64)) { pass false; }
+
+    StoredInsn:insn = StoredInsn{ mnem: MNEM_MOV, op_first: 7i32, deco: 0i32, prefixes: PFX_LOCK | PFX_A64, op_count: 2i8,
+                                  cpu: CPU_ANY =>! int8, loc: t.loc };
+    if (insn.mnem.i != MNEM_MOV.i || (insn.prefixes & PFX_A64) == 0i32 || (insn.cpu => int64) != CPU_ANY) { pass false; }
 
     Stmt:st = Stmt{ kind: StmtKind.InsnStmt, sec: SecId{ i: 1i64 }, label: NO_SYM,
                     insn: InsnId{ i: 1i64 }, data_first: 0i64, data_count: 0i64,
@@ -50,26 +59,25 @@ func:types_round_trip = bool() never fails {
                      reg: raw make_reg(REG_GPR64, 3i64), value: 2i64 };
     if (c.op != CfiOpKind.OffsetReg || c.value != 2i64) { pass false; }
 
-    EncField:field = EncField{ at: 3i64, width: 4i64, kind: FieldKind.RelField,
-                               value: v, expr: ExprId{ i: 1i64 }, bytes_after: 0i64,
-                               wrt: WrtKind.None, imm_kind: ImmKind.Rel32, pc_rel: true };
-    if (field.kind != FieldKind.RelField || field.value.bits != 8u64) { pass false; }
+    EncField:field = NO_FIELD;
+    field.at = 3i64;
+    field.width = 4i64;
+    field.kind = FieldKind.RelField;
+    field.value = v;
+    if (field.kind != FieldKind.RelField || field.value.bits != 8u64 || field.pc_rel) { pass false; }
 
-    InsnDesc:row = InsnDesc{
-        mnemonic: MNEM_MOV, modes: 04hexu8, feature: CpuFeature.Base,
-        ops: [OperandPat.Reg64, OperandPat.Rm64, OperandPat.None, OperandPat.None],
-        route: [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None],
-        enc: EncKind.Legacy, prefix: 0u8, map: 0u8, opcode: 08Bhexu8,
-        modrm: ModRmKind.SlashR, imm: [ImmKind.None, ImmKind.None],
-        opsize: OpSize.O64, vex_w: VexW.Wig, vex_l: VexL.Lig,
-        vvvv: VvvvUse.Unused, allow: 0u8 };
-    if (row.mnemonic.i != MNEM_MOV.i || row.opcode != 08Bhexu8 || row.ops[1i64] != OperandPat.Rm64) { pass false; }
+    // The instruction table: mov's rows are there, whole, and nothing else's.
+    int64:row = 0i64;
+    int64:rows = raw rows_of(MNEM_MOV, @row);
+    if (row >= (raw rows_end(rows)) || ((raw rows_end(rows)) - row) % ROW_LEN != 0i64) { pass false; }
 
     // A section owns its bytes: make one, push, read back.
     List<uint8>:bytes = raw list_init::<uint8>(4i64);
     drop list_push(@bytes, 090hexu8);
-    Section:sec = Section{ name: StrId{ i: 1i64 }, named: true, has_attrs: false, order: 0i64, sec_type: 1i64, flags: 06hexu64,
-                           align: 16i64, entsize: 0i64, bytes: move(bytes), size: 1u64 };
+    Section:sec = Section{ name: StrId{ i: 1i64 }, base: NO_EXPR, named: true, has_attrs: false, order: 0i64, sec_type: 1i64,
+                           flags: 06hexu64, align: 16i64, entsize: 0i64, bytes: move(bytes), size: 1u64, start: NO_EXPR,
+                           vstart: NO_EXPR, follows: NO_STR, vfollows: NO_STR, valign: 0i64, has_align: false, asked_align: true,
+                           start_of: NO_SEC, loc: t.loc, place: 0u64, address: 0u64 };
     if (sec.bytes.count != 1i64 || sec.bytes[0i64] != 090hexu8 || sec.align != 16i64) { pass false; }
     pass true;
 };

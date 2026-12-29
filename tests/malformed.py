@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""AT-22 (WP-34, doc 04 section 2.3): Damaged input fuzzing & limit gate.
+"""AT-22 (WP-34, doc 04 section 2.3): damaged input, and the limits.
 
-Runs 100,000 malformed/mutated inputs from fixed seeds and tests/malformed_corpus/
-(every one reproducible from (seed, number)) plus directed adversarial cases:
-  - unclosed %macro
-  - macro calling itself (direct & mutual, single-line & multi-line)
-  - %rep 1000000 nested twice
-  - times of 2^40
-  - self-including %include
-  - files ending in an unclosed string or trailing backslash
-  - deeply nested directives, divide/mod by zero, NUL/binary garbage, etc.
+Runs 100,000 damaged inputs made from fixed seeds and tests/malformed_corpus/
+(each reproducible from its seed and number) plus directed adversarial cases:
+unclosed blocks, macros and files that go round in circles, enormous
+repetitions, deep nesting, division by zero, binary rubbish.
 
-Per-run limits: 10 seconds, 1 GiB RLIMIT_AS, 64 MiB RLIMIT_FSIZE.
-Rules:
-  - Exit 0: NASM must agree on bytes & relocations, or a documented class T/X reason applies.
-  - Exit 1: at least one diagnostic on stderr, and no output file left behind.
-  - Exit 2, exit 3 (Nitpick trap), signal, or runner limit -> FAIL.
+Every input goes through npkasm and through NASM, and the two must agree:
+both refuse it, or both take it and write the same file, byte for byte. Where
+npkasm differs on purpose the difference is one of KNOWN, each with its reason
+(docs/NASM.md has them all), and these stay under 1 in 100 inputs. What NASM
+crashes or hangs on is only checked for npkasm's own part:
+
+  - exit 0 with an output file, or exit 1 with a message and none;
+  - never another code (3 is a trap), a signal, more than 10 seconds, 1 GiB of
+    memory or 64 MiB of output.
 """
 
 import argparse
+import collections
 import concurrent.futures
 import os
 import random
@@ -29,54 +29,66 @@ import sys
 import tempfile
 from pathlib import Path
 
-from at25_thin import ROOT, ObjectFile, tool
-from diff_nasm import is_class_t_prefix_order
+from at25_thin import ROOT, tool
 
 NPKASM = ROOT / "build" / "npkasm"
 CORPUS_DIR = ROOT / "tests" / "malformed_corpus"
-FAIL_DIR = ROOT / "tests" / "malformed_failures"
+FAIL_DIR = ROOT / "build" / "malformed_failures"
 
 LIMIT_SECONDS = 10
 LIMIT_MEM = 1024 * 1024 * 1024      # 1 GiB
 LIMIT_OUT = 64 * 1024 * 1024        # 64 MiB
 
-# Documented Class T / Class X constructs where npkasm intentionally extends or
-# differs from NASM 3.01 (doc 01 s.1, doc 02, doc 03 s.2/s.4.1, README).
-CLASS_TX_PATTERNS = (
-    re.compile(rb"(?i)(^|[^A-Za-z0-9_.])%(proc|endproc|scope|endscope|let|for|endfor)\b"),
-    re.compile(rb"(?i)\bsmartalign\b"),
-    re.compile(rb"(?i)\.\.(tpoff|gottpoff)\b"),
-    re.compile(rb"(?i)%macro\s+\S+\s+\S+\s*\("),          # typed macro contract
-    re.compile(rb"(?i)\b(align|alignb)\b"),               # multi-byte smart NOP padding
-    re.compile(rb"(?i)\b(bits\s+(16|32)|use16|use32)\b"), # 16/32-bit in elf64
-    re.compile(rb"(?i)\b(__float16__|__float32__|__float64__|__float80[me]__|__float128[lh]__)\b"),
-    re.compile(rb"(?i)\b(istruc|iend|struc|endstruc)\b"), # native struc/istruc
-    re.compile(rb"(?i)\bdefault\s+rel\b"),
-    re.compile(rb"(?i)\b(weak|hidden|protected|internal)\b"),
-    re.compile(rb"(?i)\bglobal\b[^\n]*:"),                # ELF symbol type/size/vis syntax
-    re.compile(rb"(?i)\b(section|segment)\b[^\n]*\b(nobits|progbits|tls|alloc|write|exec|nowrite|noexec)\b"),
-    re.compile(rb"(?i)\b(times|incbin)\b"),
-    re.compile(rb"(?i)\b(res[bwdqtoyz]|d[bwdqtoyz])\b[^\n]*`"),
-    re.compile(rb"(?i)%(defstr|deftok|strlen|substr|strcat|rotate|xdefine|assign|push|pop|repl|if|elif|else|endif|rep|exitrep|define|undef|macro)\b"),
-    re.compile(rb"(?i)\b(movbe|vmov|vp|andn|pdep|tzcnt|lzcnt|crc32|nosplit)\b"),
-    re.compile(rb"(?i)\b(strict|short|near|byte|word|dword|qword|oword|yword)\b"),
-    re.compile(rb"(?i)\bequ\b"),
-    re.compile(rb"\\"),                                    # backslash escapes / line joins
-    re.compile(rb"\$"),                                    # $ / $$ expressions
-    re.compile(rb"(<|>|<=|>=|<=>)"),                       # doc 01 s.3.2 signed 64-bit comparison (NASM uses overflowing a-b<0)
-    re.compile(rb"(?i)\b(call|jmp|j[a-z]{1,4})\s+[+-]?(\d|0x)"),  # bare numeric branch target in elf64 (NASM drops opcode byte)
-    re.compile(rb";[^\n]*\x1a"),                           # DOS Ctrl-Z inside comment (NASM splits lines at 0x1a)
-)
+# Who takes the input ("npkasm", "NASM" or "both", which then write different
+# files), what the other one says of it, what's in the input, and why.
+KNOWN = [
+    ("NASM", rb"NPKASM-LEX-004", rb"\0", "a NUL byte outside a string is an error; NASM skips the rest of the line"),
+    ("npkasm", rb"", rb"\0", "a NUL byte inside a string or a %define is a byte like any other"),
+    ("NASM", rb"kind word|the contract", rb"(?i)%i?r?macro\s[^\n]*\(", "a macro's contract, npkasm's own"),
+    ("npkasm", rb"found `%'", rb"(?i)%(let|scope|endscope|for|endfor|proc|endproc)\b", "npkasm's own %directives"),
+    ("NASM", rb"NPKASM-(SYN-00[125]|LEX-00[1-3])",
+     rb"(?i)\b(istruc|section|segment|struc|default|sectalign|bits|cpu|absolute|common|global|extern|static)\b",
+     "a directive with rubbish for its name, or behind an instruction's name, which NASM takes for a label"),
+    ("npkasm", rb"section attribute|align without value", rb"(?i)\b(section|segment)\b([^\n]|\\\n)*[\"'`]", "quotes round words of a section line"),
+    ("npkasm", rb"inconsistent attributes", rb"(?i)\bglobal\b[^\n]*:", "a symbol's type with a string run into it"),
+    ("npkasm", rb"invalid size specified in common", rb"(?i)\bcommon\b", "common sizes are expressions"),
+    ("NASM", rb"NPKASM-(LEX-00[12]|SYN-00[12])", rb"(?i)\bd[bwdqtoyz]\b[^\n]*\)", "rubbish behind a ) too many"),
+    ("NASM", rb"directive: d[bwdqtoyz] \[NPKASM-SYN-003", rb"(?i)\b(rep|repn?[ez]|lock)\s+d[bwdqtoyz]\b", "a prefix in front of data"),
+    ("NASM", rb"NPKASM-EXP-009", rb"-", "no relocation takes a place away; NASM writes one that adds it"),
+    ("both", rb"", rb"-\s*(\$|[.\w]*[a-z_])", "a label taken away from a number, which NASM loses"),
+    ("NASM", rb"NPKASM-(MAC-010|MAC-003|SYN-001|EXP-0\d\d|LEX-003)", rb"(?i)%elif", "a malformed %elif is an error; NASM drops the whole %if"),
+    ("npkasm", rb"not in a macro call", rb"(?i)%if", "a %0 behind the name that decides an %ifdef"),
+    ("npkasm", rb"expression syntax error", rb"(?i)%substr", "a %substr's name with its string run into it"),
+    ("NASM", rb"NPKASM-MAC-004", rb"(?i)struc\b", "a struc inside another, or endstruc without one"),
+    ("NASM", rb"NPKASM-(LEX-001|MAC-009)", rb"%\$", "%$ where no context is open"),
+    ("NASM", rb"NPKASM-MAC-001", rb"(?i)%i?r?macro\b", "the wrong number of arguments, where the line can't be anything but a call"),
+    ("npkasm", rb"exists, but not taking", rb"(?i)\bsection\b", "a macro's name, which isn't called, in front of `section ,`"),
+    ("both", rb"exists, but not taking", rb"(?i)\bsection\b", "a macro's name, which isn't called, in front of `section ,`"),
+    ("NASM", rb"NPKASM-EA-002", rb"(?i)\b(rel|abs)\s*\+\s*[c-gs]s:", "[rel+gs:...]"),
+    ("NASM", rb"NPKASM-SYN-005", rb"(?m)^\s*\.\w", "a .local before any other label; NASM's second pass knows the last label of the first"),
+    ("npkasm", rb"inconsistently redefined", rb"(?m)^\s*\.", "a .local before any other label"),
+    ("both", rb"", rb"(?m)^\s*\.", "a .local before any other label"),
+    ("NASM", rb"NPKASM-SYN-001", rb"(?m)^\s*\.\.\w", "a label named like something behind wrt"),
+    ("npkasm", rb"expected, found|expression syntax error", rb"[\w.$@~?]+\s*:\s*[\w.$@~?]+\s*(:|equ)", "two labels on a line"),
+    ("NASM", rb"NPKASM-REL-001", rb"(?i)\bwrt\b", "wrt behind a plain number"),
+    ("NASM", rb"NPKASM-LAY-003|NPKASM-LIM-", rb"", "sections of 2 GiB and more, and npkasm's limits"),
+    ("NASM", rb"can't be negative", rb"(?i)\bres[bwdqtoyz]\b", "space reserved a negative number of times"),
+    ("both", rb"", rb"(?i)\.bss\b", "code in .bss, whose length NASM gets wrong when it has relocations"),
+    ("both", rb"", rb"(?i)\b(call|jmp|j\w+)\s*-?\d", "a branch to a number, for which npkasm writes the relocation it needs"),
+]
+KNOWN = [(takes, re.compile(says), re.compile(has), reason) for takes, says, has, reason in KNOWN]
 
 
-def is_class_tx(data: bytes) -> bool:
-    for pat in CLASS_TX_PATTERNS:
-        if pat.search(data):
-            return True
-    return False
+def excuse(takes: str, says: bytes, data: bytes):
+    for who, message, has, reason in KNOWN:
+        if who == takes and message.search(says) and has.search(data):
+            return reason
+    return None
 
 
 def _set_limits():
+    # Set in each worker, whose children inherit them: setting them per run
+    # wants a preexec_fn, which makes every start a full, slow fork.
     resource.setrlimit(resource.RLIMIT_AS, (LIMIT_MEM, LIMIT_MEM))
     resource.setrlimit(resource.RLIMIT_FSIZE, (LIMIT_OUT, LIMIT_OUT))
 
@@ -138,6 +150,13 @@ def directed_cases():
         ("huge_ident", b"section .text\n" + b"a" * 5000 + b":\n    ret\n"),
     ]
     return cases
+
+
+# The directed cases on which the two differ, and how.
+DIRECTED_KNOWN = {
+    # NASM keeps the first 4095 characters of a name; npkasm keeps them all.
+    "huge_ident": "they write different files",
+}
 
 
 TOKENS = [
@@ -304,136 +323,73 @@ def make_case(seed: int, number: int, corpus: list[bytes]) -> bytes:
     return b"section .text\n    " + mn + b" " + ops + b"\n"
 
 
+def assemble(tool_path, options, src: Path, out: Path):
+    out.unlink(missing_ok=True)
+    try:
+        r = subprocess.run([str(tool_path), "-felf64", *options, src.name, "-o", str(out)], cwd=src.parent, capture_output=True, timeout=LIMIT_SECONDS)
+    except subprocess.TimeoutExpired:
+        return None, b"", None
+    return r.returncode, r.stderr, out.read_bytes() if out.exists() else None
+
+
 def check_one(td: Path, name: str, data: bytes, nasm: str):
+    """("ok", what) or ("known", reason) or ("FAIL", why)."""
     src = td / f"{name}.asm"
-    out = td / f"{name}.o"
-    nasm_out = td / f"{name}_nasm.o"
     src.write_bytes(data)
-    if out.exists():
-        out.unlink()
-
-    def cleanup():
-        for p in (src, out, nasm_out):
-            try:
-                p.unlink()
-            except OSError:
-                pass
-
     try:
-        r = subprocess.run(
-            [str(NPKASM), str(src), "-o", str(out)],
-            capture_output=True,
-            timeout=LIMIT_SECONDS,
-            preexec_fn=_set_limits,
-        )
-    except subprocess.TimeoutExpired:
-        cleanup()
-        return ("TIMEOUT", name, data, f"exceeded {LIMIT_SECONDS}s")
-
-    rc = r.returncode
-    if rc < 0:
-        cleanup()
-        return ("SIGNAL", name, data, f"killed by signal {-rc}")
-    if rc == 3:
-        cleanup()
-        return ("TRAP_EXIT3", name, data, r.stderr.decode("utf-8", "replace")[:400])
-    if rc == 2:
-        cleanup()
-        return ("USAGE_EXIT2", name, data, r.stderr.decode("utf-8", "replace")[:400])
-    if rc not in (0, 1):
-        cleanup()
-        return ("BAD_EXIT", name, data, f"rc={rc} stderr={r.stderr[:200]!r}")
-
-    if rc == 1:
-        if out.exists():
-            cleanup()
-            return ("LEFTOVER_OUT", name, data, "exit 1 left output file behind")
-        if not r.stderr.strip():
-            cleanup()
-            return ("SILENT_EXIT1", name, data, "exit 1 without diagnostic on stderr")
-        cleanup()
-        return ("ERR_OK", name)
-
-    # rc == 0: verify output exists and NASM agrees (or documented class T/X).
-    if not out.exists():
-        cleanup()
-        return ("MISSING_OUT", name, data, "exit 0 produced no output file")
-    if out.stat().st_size > LIMIT_OUT:
-        cleanup()
-        return ("HUGE_OUT", name, data, f"size={out.stat().st_size}")
-
-    try:
-        rb = subprocess.run(
-            [nasm, "-f", "elf64", str(src), "-o", str(nasm_out)],
-            capture_output=True,
-            timeout=LIMIT_SECONDS,
-        )
-    except subprocess.TimeoutExpired:
-        cleanup()
-        return ("OK_TX", name)
-
-    if rb.returncode == 0 and nasm_out.exists():
-        fa = ObjectFile(out)
-        fb = ObjectFile(nasm_out)
-        ca = {k: v[3] for k, v in fa.content().items() if k != ".note.GNU-stack" and v[3]}
-        cb = {k: v[3] for k, v in fb.content().items() if k != ".note.GNU-stack" and v[3]}
-        if ca == cb and fa.relocs == fb.relocs:
-            cleanup()
-            return ("OK_NASM", name)
-        if ca.keys() == cb.keys() and fa.relocs == fb.relocs and all(
-            ca[k] == cb[k] or is_class_t_prefix_order(cb[k], ca[k]) for k in ca
-        ):
-            cleanup()
-            return ("OK_TX", name)
-        if is_class_tx(data):
-            cleanup()
-            return ("OK_TX", name)
-        cleanup()
-        return (
-            "EXIT0_DISAGREE", name, data,
-            f"nasm={ {k: v.hex() for k, v in cb.items()} } npk={ {k: v.hex() for k, v in ca.items()} } "
-            f"nasm_rel={fb.relocs} npk_rel={fa.relocs}",
-        )
-
-    if is_class_tx(data):
-        cleanup()
-        return ("OK_TX", name)
-    cleanup()
-    return ("EXIT0_NASM_REJECT", name, data, rb.stderr.decode("utf-8", "replace")[:300])
+        code, says, wrote = assemble(NPKASM, ["--no-gnu-stack"], src, td / "npkasm.o")
+        if code is None:
+            return "FAIL", f"npkasm took more than {LIMIT_SECONDS}s"
+        if code not in (0, 1):
+            return "FAIL", f"npkasm ended with {code}: {says[:400]!r}"
+        if code == 1 and wrote is not None:
+            return "FAIL", "npkasm failed and left an output file behind"
+        if code == 1 and not says.strip():
+            return "FAIL", "npkasm failed without a word"
+        if code == 0 and (wrote is None or len(wrote) > LIMIT_OUT):
+            return "FAIL", "npkasm wrote no file, or far too much"
+        ncode, nsays, nwrote = assemble(nasm, [], src, td / "nasm.o")
+        if ncode not in (0, 1) or b"panic:" in nsays:
+            return "ok", "NASM crashed or hung"
+        if code == ncode and (code == 1 or wrote == nwrote):
+            return "ok", "both refuse" if code == 1 else "the same file"
+        takes = "both" if code == ncode else "npkasm" if code == 0 else "NASM"
+        reason = excuse(takes, says if takes == "NASM" else nsays, data)
+        if reason:
+            return "known", reason
+        what = "they write different files" if takes == "both" else f"only {takes} takes it"
+        return "FAIL", f"{what}\n    NASM: {nsays[:200]!r}\n    npkasm: {says[:200]!r}"
+    finally:
+        src.unlink(missing_ok=True)
 
 
 def run_chunk(args):
-    seed, start, end, corpus, nasm = args
-    err_ok = 0
-    ok_nasm = 0
-    ok_tx = 0
-    fails = []
+    seed, numbers, corpus, nasm = args
+    counts, fails = collections.Counter(), []
     with tempfile.TemporaryDirectory() as tmp:
-        td = Path(tmp)
-        for num in range(start, end):
+        for num in numbers:
             data = make_case(seed, num, corpus)
-            res = check_one(td, f"m_{num}", data, nasm)
-            tag = res[0]
-            if tag == "ERR_OK":
-                err_ok += 1
-            elif tag == "OK_NASM":
-                ok_nasm += 1
-            elif tag == "OK_TX":
-                ok_tx += 1
-            else:
-                fails.append((num, res))
-                if len(fails) >= 5:
-                    break
-    return err_ok, ok_nasm, ok_tx, fails
+            res = check_one(Path(tmp), f"m_{num}", data, nasm)
+            counts[res] += res[0] != "FAIL"
+            if res[0] == "FAIL":
+                fails.append((f"seed {seed} number {num}", f"seed{seed}_{num}", data, res[1]))
+    return counts, fails
+
+
+def run_directed(args):
+    name, data, nasm = args
+    with tempfile.TemporaryDirectory() as tmp:
+        return name, data, check_one(Path(tmp), name, data, nasm)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=20261229)
     ap.add_argument("--count", type=int, default=100000)
-    ap.add_argument("--quick", action="store_true", help="5,000 mutated cases + directed cases")
-    ap.add_argument("--workers", type=int, default=min(16, os.cpu_count() or 4))
-    ap.add_argument("--only", type=int, default=None, help="reproduce one case number from --seed")
+    ap.add_argument("--quick", action="store_true", help="5,000 damaged inputs only")
+    ap.add_argument("--workers", "-j", type=int, default=min(16, os.cpu_count() or 4))
+    ap.add_argument("--only", type=int, default=None, help="run and print one input of --seed")
+    ap.add_argument("-v", action="store_true", help="say how often each known difference was met")
     args = ap.parse_args()
     if args.quick:
         args.count = 5000
@@ -441,70 +397,45 @@ def main():
     nasm = tool("nasm", ["-v"], "3.01")
     corpus = [p.read_bytes() for p in sorted(CORPUS_DIR.glob("*.asm"))]
     assert corpus, f"no corpus files in {CORPUS_DIR}"
-
     if args.only is not None:
+        _set_limits()
+        data = make_case(args.seed, args.only, corpus)
+        sys.stdout.buffer.write(data + b"\n----\n")
         with tempfile.TemporaryDirectory() as tmp:
-            data = make_case(args.seed, args.only, corpus)
-            res = check_one(Path(tmp), f"only_{args.only}", data, nasm)
-            print(f"seed={args.seed} case={args.only} -> {res[0]}" + (f": {res[3]}" if len(res) > 3 else ""))
-            sys.exit(0 if res[0] in ("ERR_OK", "OK_NASM", "OK_TX") else 1)
+            result = check_one(Path(tmp), "only", data, nasm)
+        print(*result, sep=": ")
+        sys.exit(result[0] == "FAIL")
 
-    # 1. Directed cases first.
-    dir_cases = directed_cases()
-    dir_fails = []
-    dir_err = 0
-    dir_ok = 0
-    with tempfile.TemporaryDirectory() as tmp:
-        td = Path(tmp)
-        for name, data in dir_cases:
-            res = check_one(td, name, data, nasm)
-            if res[0] == "ERR_OK":
-                dir_err += 1
-            elif res[0] in ("OK_NASM", "OK_TX"):
-                dir_ok += 1
-            else:
-                dir_fails.append(res)
-    if dir_fails:
+    counts, fails = collections.Counter(), []
+    directed = directed_cases()
+    step = max(1, args.count // (args.workers * 8))
+    chunks = [(args.seed, range(i, min(args.count, i + step)), corpus, nasm) for i in range(0, args.count, step)]
+    with concurrent.futures.ProcessPoolExecutor(max_workers=args.workers, initializer=_set_limits) as ex:
+        singles = ex.map(run_directed, [(name, data, nasm) for name, data in directed])
+        for found, wrong in ex.map(run_chunk, chunks):
+            counts += found
+            fails += wrong
+        for name, data, res in singles:
+            if res[0] == "FAIL" and not (name in DIRECTED_KNOWN and res[1].startswith(DIRECTED_KNOWN[name])):
+                fails.append((f"the case {name}", name, data, res[1]))
+
+    known = collections.Counter({what: n for (kind, what), n in counts.items() if kind == "known"})
+    if args.v:
+        for reason, n in known.most_common():
+            print(f"{n:6}  {reason}")
+    if known.total() * 100 > args.count:
+        fails.append(("the known differences", "", b"", f"{known.total()} of {args.count} inputs is more than 1 in 100"))
+    if fails:
         FAIL_DIR.mkdir(parents=True, exist_ok=True)
-        lines = [f"AT-22 FAIL: {len(dir_fails)} directed case failures:"]
-        for f in dir_fails[:10]:
-            p = FAIL_DIR / f"directed_{f[1]}.asm"
-            p.write_bytes(f[2])
-            lines.append(f"  [{f[0]}] {f[1]} (saved {p}): {f[3]}")
+        lines = [f"AT-22 FAIL: {len(fails)} failures"]
+        for title, name, data, why in fails[:20]:
+            (FAIL_DIR / f"{name}.asm").write_bytes(data)
+            lines.append(f"  {title} ({FAIL_DIR / name}.asm): {why}")
         sys.exit("\n".join(lines))
-
-    # 2. Seeded mutated/generated inputs across worker processes (fork-safe rlimits).
-    chunk = max(1, (args.count + args.workers * 4 - 1) // (args.workers * 4))
-    tasks = []
-    for start in range(0, args.count, chunk):
-        tasks.append((args.seed, start, min(args.count, start + chunk), corpus, nasm))
-
-    total_err = 0
-    total_nasm = 0
-    total_tx = 0
-    all_fails = []
-    with concurrent.futures.ProcessPoolExecutor(max_workers=args.workers) as ex:
-        for e, n, tx, fails in ex.map(run_chunk, tasks):
-            total_err += e
-            total_nasm += n
-            total_tx += tx
-            all_fails.extend(fails)
-
-    if all_fails:
-        FAIL_DIR.mkdir(parents=True, exist_ok=True)
-        lines = [f"AT-22 FAIL: {len(all_fails)} failures (seed={args.seed}):"]
-        for num, f in all_fails[:10]:
-            p = FAIL_DIR / f"fail_seed{args.seed}_case{num}.asm"
-            p.write_bytes(f[2])
-            lines.append(f"  [{f[0]}] seed={args.seed} number={num} (saved {p}): {f[3]}")
-        sys.exit("\n".join(lines))
-
-    print(
-        f"AT-22 pass: {len(dir_cases)} directed ({dir_err} rejected, {dir_ok} valid) + "
-        f"{args.count} mutated inputs ({total_err} rejected with diagnostic, "
-        f"{total_nasm} exit-0 NASM-matched, {total_tx} exit-0 class-T/X), "
-        f"0 crashes/traps/limits (seed={args.seed})"
-    )
+    fine = {what: n for (kind, what), n in counts.items() if kind == "ok"}
+    print(f"AT-22 pass: {len(directed)} directed cases and {args.count} damaged inputs (seed {args.seed}): "
+          f"{fine.get('both refuse', 0)} refused by both, {fine.get('the same file', 0)} the same file, "
+          f"{fine.get('NASM crashed or hung', 0)} that NASM crashes on, {known.total()} known differences; no crash, trap or limit met")
 
 
 if __name__ == "__main__":

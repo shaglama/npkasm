@@ -153,33 +153,16 @@ pub func:apply_debug_prefix_map = string(Session->:s, string:path) never fails {
 
 func:is_synthetic_file = bool(Session->:s, FileId:f) never fails {
     if (f.i <= 0i64 || f.i >= s.files.count) { pass true; }
-    StrId:nm = s.files[f.i].name;
-    pass raw name_reads(s, nm, "<command line>") ||
-         raw name_reads(s, nm, "<splice>") ||
-         raw name_reads(s, nm, "<deftok>");
-};
-
-func:origin_loc = Loc(Session->:s, Loc:loc) never fails {
-    Loc:l = loc;
-    int64:guard = 256i64;
-    while (raw is_expansion(l) && guard > 0i64) decreases guard {
-        guard -= 1i64;
-        ExpId:e = raw loc_exp(l);
-        int64:ti = raw loc_exp_token(l);
-        if (s.exps[e.i].count == 0i64 || ti >= s.exps[e.i].count) {
-            l = s.exps[e.i].loc;
-        } else {
-            l = s.exp_origins[s.exps[e.i].first + ti];
-        }
-    }
-    pass l;
+    StrId:nm = s.files[f.i].path;
+    // <command line> and the %use packages
+    pass s.names[nm.i].len > 0i64 && s.text[s.names[nm.i].at] == 60u8;
 };
 
 // Resolves an instruction's Loc to a real source Place according to
 // --debug-macros (call = outermost call site, body = macro body line).
 func:debug_place = Place(Session->:s, Loc:loc) never fails {
     if (s.opt.debug_macros == 1i64) {
-        Loc:ol = raw origin_loc(s, loc);
+        Loc:ol = raw written_loc(s, loc);
         if (ol.v > 0i64) {
             Place:bp = raw place_of(s, ol);
             if (!(raw is_synthetic_file(s, bp.file))) { pass bp; }

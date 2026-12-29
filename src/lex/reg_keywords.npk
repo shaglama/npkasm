@@ -1,4 +1,4 @@
-// Register names, and the size words (WP-09). Registers are read without
+// Register names (WP-09). Registers are read without
 // regard to case, as NASM reads them; a label spelled like a register
 // needs its $ in front ($eax), which the lexer has already taken off by
 // the time it doesn't call this.
@@ -39,81 +39,90 @@ pub func:name_reads_ci = bool(Session->:s, StrId:id, string:what) never fails {
     pass raw text_reads_ci(s, s.names[id.i].at, s.names[id.i].len, what);
 };
 
-// r8..r15 with a size letter possibly behind: what index a spelling of the
-// shape r<digits><rest> names, or -1. `rest` is what follows the digits.
-func:ext_reg = Reg(Session->:s, int64:at, int64:len) never fails {
-    if (len < 2i64 || len > 4i64) { pass NO_REG; }
-    uint8:r = s.text[at];
-    if (r != 114u8 && r != 82u8) { pass NO_REG; }           // r or R
-    int64:i = 1i64;
-    int64:n = 0i64;
-    int64:digits = 0i64;
-    while (i < len && s.text[at + i] >= 48u8 && s.text[at + i] <= 57u8) decreases len - i {
-        n = n * 10i64 + ((s.text[at + i] - 48u8) => int64);
-        digits += 1i64;
-        i += 1i64;
+// Which of the 8 names at `list`, each `width` letters long, the first
+// letters of `word` are, or -1.
+func:which_of = int64(uint8[8]:word, int64:width, string:list) never fails {
+    for (int64:i in 0i64...list.len / width) {
+        bool:same = true;
+        for (int64:k in 0i64...width) { if (word[k] != list.ptr[i * width + k]) { same = false; break; } }
+        if (same) { pass i; }
     }
-    if (digits == 0i64 || n < 8i64 || n > 15i64) { pass NO_REG; }
-    if (i == len) { pass raw make_reg(REG_GPR64, n); }
-    if (i + 1i64 != len) { pass NO_REG; }
-    uint8:c = s.text[at + i];
-    if (c == 100u8 || c == 68u8) { pass raw make_reg(REG_GPR32, n); }   // d
-    if (c == 119u8 || c == 87u8) { pass raw make_reg(REG_GPR16, n); }   // w
-    if (c == 98u8 || c == 66u8) { pass raw make_reg(REG_GPR8, n); }     // b
-    pass NO_REG;
+    pass 0i64 - 1i64;
 };
 
-// xmm0..xmm15 and ymm0..ymm15.
-func:simd_reg = Reg(Session->:s, int64:at, int64:len, uint8:first, int64:class) never fails {
-    if (len < 4i64 || len > 5i64) { pass NO_REG; }
-    uint8:c0 = s.text[at];
-    if (c0 != first && c0 != first - 32u8) { pass NO_REG; }
-    if (!(raw text_reads_ci(s, at + 1i64, 2i64, "mm"))) { pass NO_REG; }
-    int64:n = 0i64;
-    for (int64:i in 3i64...len) {
-        uint8:d = s.text[at + i];
-        if (d < 48u8 || d > 57u8) { pass NO_REG; }
-        n = n * 10i64 + ((d - 48u8) => int64);
-    }
-    if (n > 15i64) { pass NO_REG; }
-    pass raw make_reg(class, n);
-};
-
-// The register a spelling names, or NO_REG.
+// The register a spelling names, or NO_REG. `rip` isn't one: an address is
+// made RIP-relative with `rel`.
 pub func:reg_of = Reg(Session->:s, int64:at, int64:len) never fails {
-    Reg:ext = raw ext_reg(s, at, len);
-    if (ext.v != NO_REG.v) { pass ext; }
-    Reg:v = raw simd_reg(s, at, len, 120u8, REG_XMM);       // x
-    if (v.v != NO_REG.v) { pass v; }
-    v = raw simd_reg(s, at, len, 121u8, REG_YMM);           // y
-    if (v.v != NO_REG.v) { pass v; }
-    if (raw text_reads_ci(s, at, len, "rip")) { pass raw make_reg(REG_RIP, 0i64); }
-    string[16]:g64 = ["rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi",
-                      "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"];
-    string[16]:g32 = ["eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi",
-                      "r8d", "r9d", "r10d", "r11d", "r12d", "r13d", "r14d", "r15d"];
-    string[16]:g16 = ["ax", "cx", "dx", "bx", "sp", "bp", "si", "di",
-                      "r8w", "r9w", "r10w", "r11w", "r12w", "r13w", "r14w", "r15w"];
-    string[16]:g8  = ["al", "cl", "dl", "bl", "spl", "bpl", "sil", "dil",
-                      "r8b", "r9b", "r10b", "r11b", "r12b", "r13b", "r14b", "r15b"];
-    for (int64:i in 0i64...16i64) { if (raw text_reads_ci(s, at, len, g64[i])) { pass raw make_reg(REG_GPR64, i); } }
-    for (int64:i in 0i64...16i64) { if (raw text_reads_ci(s, at, len, g32[i])) { pass raw make_reg(REG_GPR32, i); } }
-    for (int64:i in 0i64...16i64) { if (raw text_reads_ci(s, at, len, g16[i])) { pass raw make_reg(REG_GPR16, i); } }
-    for (int64:i in 0i64...16i64) { if (raw text_reads_ci(s, at, len, g8[i])) { pass raw make_reg(REG_GPR8, i); } }
-    string[4]:hi = ["ah", "ch", "dh", "bh"];
-    for (int64:i in 0i64...4i64) { if (raw text_reads_ci(s, at, len, hi[i])) { pass raw make_reg(REG_GPR8HI, i + 4i64); } }
-    string[6]:seg = ["es", "cs", "ss", "ds", "fs", "gs"];
-    for (int64:i in 0i64...6i64) { if (raw text_reads_ci(s, at, len, seg[i])) { pass raw make_reg(REG_SEG, i); } }
+    if (len < 2i64 || len > 5i64) { pass NO_REG; }
+    uint8[8]:w = [];
+    int64:letters = 0i64;
+    int64:digits = 0i64;
+    int64:n = 0i64;
+    for (int64:i in 0i64...len) {
+        uint8:c = s.text[at + i];
+        if (c >= 65u8 && c <= 90u8) { c = c + 32u8; }
+        w[i] = c;
+        if (c >= 48u8 && c <= 57u8) {
+            if (i - letters != digits || (digits == 1i64 && n == 0i64)) { pass NO_REG; }     // x1y2, or r08
+            n = n * 10i64 + ((c - 48u8) => int64);
+            digits += 1i64;
+        } else if (digits == 0i64) { letters += 1i64; }
+    }
+    if (digits == 0i64) {
+        if (len == 2i64) {
+            int64:i = raw which_of(w, 2i64, "axcxdxbxspbpsidi");
+            if (i >= 0i64) { pass raw make_reg(REG_GPR16, i); }
+            i = raw which_of(w, 2i64, "alcldlbl");
+            if (i >= 0i64) { pass raw make_reg(REG_GPR8, i); }
+            i = raw which_of(w, 2i64, "ahchdhbh");
+            if (i >= 0i64) { pass raw make_reg(REG_GPR8HI, i + 4i64); }
+            i = raw which_of(w, 2i64, "escsssdsfsgs");
+            if (i >= 0i64) { pass raw make_reg(REG_SEG, i); }
+            pass NO_REG;
+        }
+        if (len != 3i64) { pass NO_REG; }
+        if (w[0i64] == 101u8 || w[0i64] == 114u8) {                 // e.., r..
+            uint8[8]:rest = [w[1i64], w[2i64], 0u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+            int64:i = raw which_of(rest, 2i64, "axcxdxbxspbpsidi");
+            if (i >= 0i64) { pass raw make_reg(is (w[0i64] == 101u8) : REG_GPR32 : REG_GPR64, i); }
+        }
+        int64:i = raw which_of(w, 3i64, "splbplsildil");
+        if (i >= 0i64) { pass raw make_reg(REG_GPR8, i + 4i64); }
+        pass NO_REG;
+    }
+    int64:tail = len - letters - digits;
+    if (letters == 1i64) {
+        if (w[0i64] == 107u8 && tail == 0i64 && n <= 7i64) { pass raw make_reg(REG_MASK, n); }      // k
+        if (w[0i64] != 114u8 || n < 8i64 || n > 31i64 || tail > 1i64) { pass NO_REG; }
+        if (tail == 0i64) { pass raw make_reg(REG_GPR64, n); }
+        uint8:c = w[len - 1i64];
+        if (c == 100u8) { pass raw make_reg(REG_GPR32, n); }        // d
+        if (c == 119u8) { pass raw make_reg(REG_GPR16, n); }        // w
+        if (c == 98u8) { pass raw make_reg(REG_GPR8, n); }          // b
+        pass NO_REG;
+    }
+    if (tail != 0i64) { pass NO_REG; }
+    if (letters == 2i64) {
+        int64:i = raw which_of(w, 2i64, "mmstcrdrtr");
+        if (i < 0i64) { pass NO_REG; }
+        if (n > (is (i == 2i64 || i == 3i64) : 15i64 : 7i64)) { pass NO_REG; }
+        pass raw make_reg(REG_MM + i, n);
+    }
+    if (letters == 3i64) {
+        int64:i = raw which_of(w, 3i64, "xmmymmzmmbndtmm");
+        if (i < 0i64) { pass NO_REG; }
+        if (n > (is (i == 3i64) : 3i64 : (is (i == 4i64) : 7i64 : 31i64))) { pass NO_REG; }
+        int64[5]:classes = [REG_XMM, REG_YMM, REG_ZMM, REG_BND, REG_TMM];
+        pass raw make_reg(classes[i], n);
+    }
     pass NO_REG;
 };
 
-// The size a size word names, in bytes, or 0 when it names none.
-pub func:size_of_word = int64(Session->:s, int64:at, int64:len) never fails {
-    if (raw text_reads_ci(s, at, len, "byte")) { pass 1i64; }
-    if (raw text_reads_ci(s, at, len, "word")) { pass 2i64; }
-    if (raw text_reads_ci(s, at, len, "dword")) { pass 4i64; }
-    if (raw text_reads_ci(s, at, len, "qword")) { pass 8i64; }
-    if (raw text_reads_ci(s, at, len, "oword")) { pass 16i64; }
-    if (raw text_reads_ci(s, at, len, "yword")) { pass 32i64; }
-    pass 0i64;
+// The register a name spells, or NO_REG, looked up once per spelling.
+pub func:reg_word = Reg(Session->:s, StrId:id) never fails {
+    int32:known = s.names[id.i].reg;
+    if (known != NOT_LOOKED_UP) { pass Reg{ v: known => int64 }; }
+    Reg:r = raw reg_of(s, s.names[id.i].at, s.names[id.i].len);
+    s.names[id.i].reg = r.v =>! int32;
+    pass r;
 };

@@ -105,7 +105,7 @@ def measure_once(src: Path, out: Path):
         out.unlink()
     t0 = time.monotonic()
     r = subprocess.run(
-        [str(TIME_BIN), "-v", str(NPKASM), str(src), "-o", str(out)],
+        [str(TIME_BIN), "-v", str(NPKASM), "-felf64", str(src), "-o", str(out)],
         capture_output=True,
         text=True,
         check=True,

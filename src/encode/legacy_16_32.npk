@@ -1,34 +1,25 @@
-// 16-bit and 32-bit encoding rules for -f bin (WP-25, doc 03 section 2
-// and section 5). Centralizes operand/address size overrides (66/67),
-// 16-bit ModR/M register pairs, 16-bit range tests, and refusals of
-// 64-bit-only features (REX, extended registers, VEX with 64-bit
-// registers, RIP-relative addresses) in bits 16 and bits 32.
+// The rules only 16- and 32-bit code needs (WP-25, doc 03 sections 2 and
+// 5): the 16-bit address forms, and the ranges of 16-bit fields.
 
 mod:legacy_16_32;
 
 use "../contracts/encoder_spec.npk".*;
 use "../contracts/ast.npk".*;
 
-// Whether a non-VEX row needs a 66 operand-size prefix in `bits` mode.
-pub func:needs_66 = bool(int64:bits, OpSize:opsize, uint8:mandatory_prefix) pure never fails {
-    if (mandatory_prefix == 066hexu8) { pass true; }
-    if (opsize == OpSize.O16) { pass bits != 16i64; }
-    if (opsize == OpSize.O32) { pass bits == 16i64; }
-    pass false;
-};
-
-// Whether a memory operand with `addr_size` bytes needs a 67 prefix.
-pub func:needs_67 = bool(int64:bits, int64:addr_size) pure never fails {
-    if (bits == 64i64) { pass addr_size == 4i64; }
-    if (bits == 32i64) { pass addr_size == 2i64; }
-    if (bits == 16i64) { pass addr_size == 4i64; }
-    pass false;
-};
-
 // Whether `addr_size` is legal in `bits` mode.
 pub func:addr_size_ok = bool(int64:bits, int64:addr_size) pure never fails {
     if (bits == 64i64) { pass addr_size == 8i64 || addr_size == 4i64; }
     pass addr_size == 4i64 || addr_size == 2i64;
+};
+
+pub func:is_vector = bool(Reg:r) pure never fails {
+    int64:c = raw reg_class(r);
+    pass c == REG_XMM || c == REG_YMM || c == REG_ZMM;
+};
+
+// Whether no general register in it says how wide an address is.
+pub func:size_is_free = bool(EffAddr:ea) pure never fails {
+    pass ea.base.v == NO_REG.v && (ea.index.v == NO_REG.v || raw is_vector(ea.index));
 };
 
 // 16-bit ModR/M r/m encoding (doc 03 section 2 rule 4):
@@ -75,46 +66,4 @@ pub func:fits_i16 = bool(uint64:v) pure never fails {
 // A 16-bit displacement accepts signed or unsigned 16-bit patterns (-32768..65535).
 pub func:fits_disp16 = bool(uint64:v) pure never fails {
     pass v <= 0FFFFhexu64 || v >= (~0u64 - 32767u64);
-};
-
-// Whether a register cannot appear in 16- or 32-bit mode: 64-bit GPRs,
-// extended registers (r8..r15 / xmm8..xmm15 / ymm8..ymm15), spl..dil
-// (which need a REX prefix), and rip.
-pub func:reg_forbidden_legacy = bool(int64:bits, Reg:r) pure never fails {
-    if (bits == 64i64 || r.v == NO_REG.v) { pass false; }
-    int64:c = raw reg_class(r);
-    if (c == REG_GPR64 || c == REG_RIP) { pass true; }
-    if ((raw reg_index(r)) >= 8i64) { pass true; }
-    if (raw reg_needs_rex(r)) { pass true; }
-    pass false;
-};
-
-// Checks every operand of an instruction for 64-bit-only features in
-// bits 16 / bits 32.
-pub func:insn_forbidden_legacy = bool(Insn->:insn, int64:bits) never fails {
-    if (bits == 64i64) { pass false; }
-    for (int64:i in 0i64...(<-insn).op_count) {
-        Operand:o = (<-insn).ops[i];
-        if (o.kind == OperandKind.RegOp) {
-            if (raw reg_forbidden_legacy(bits, o.reg)) { pass true; }
-        } else if (o.kind == OperandKind.MemOp) {
-            if (o.ea.rel) { pass true; }
-            if (!(raw addr_size_ok(bits, o.ea.addr_size))) { pass true; }
-            if (raw reg_forbidden_legacy(bits, o.ea.base)) { pass true; }
-            if (raw reg_forbidden_legacy(bits, o.ea.index)) { pass true; }
-        }
-    }
-    pass false;
-};
-
-// Determines whether a table row's operand patterns or operand size
-// restrict it to 64-bit mode.
-pub func:row_needs_64 = bool(InsnDesc->:r) pure never fails {
-    if ((<-r).opsize == OpSize.O64) { pass true; }
-    if ((<-r).imm[0i64] == ImmKind.Iq) { pass true; }
-    for (int64:i in 0i64...4i64) {
-        OperandPat:p = (<-r).ops[i];
-        if (p == OperandPat.Reg64 || p == OperandPat.Rm64) { pass true; }
-    }
-    pass false;
 };

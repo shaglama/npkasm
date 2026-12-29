@@ -1,19 +1,19 @@
 // The encoder's vocabulary: registers, instruction rows, relocations, and
 // the bit packers (plan doc 03 sections 1-2, WP-03).
 //
-// One row of InsnDesc is one form of one instruction, and says everything
-// the encoder needs, so no instruction needs code of its own. The packers
-// are `pure never fails` with bounded masks; tests/proofs.py (WP-32) holds
-// them to formulas written separately from Intel's manual.
+// One row of the instruction table is one form of one instruction, and says
+// everything the encoder needs, so no instruction needs code of its own. The
+// packers are `pure never fails` with bounded masks; tests/proofs.py (WP-32)
+// holds them to formulas written separately from Intel's manual.
 
 mod:encoder_spec;
 
 // --- registers ---------------------------------------------------------------
 //
-// A Reg is (class * 32 + index). The index is the register's number 0..15
-// as the encoding sees it before REX extension bits are split off: r8 is
-// index 8. The high byte registers ah, ch, dh, bh are their own class with
-// indices 4..7, so the encoder can refuse them next to a REX byte.
+// A Reg is (class * 32 + index). The index is the register's number 0..31
+// as the encoding sees it before the REX, VEX or EVEX bits are split off:
+// r8 is index 8. The high byte registers ah, ch, dh, bh are their own class
+// with indices 4..7, so the encoder can refuse them next to a REX byte.
 
 #[derive(Copy)]
 pub struct:Reg = { int64:v; };
@@ -29,12 +29,21 @@ pub fixed int64:REG_XMM    = 5i64;
 pub fixed int64:REG_YMM    = 6i64;
 pub fixed int64:REG_RIP    = 7i64;
 pub fixed int64:REG_SEG    = 8i64;
+pub fixed int64:REG_ZMM    = 9i64;
+pub fixed int64:REG_MASK   = 10i64;     // k0..k7
+pub fixed int64:REG_MM     = 11i64;
+pub fixed int64:REG_ST     = 12i64;     // st0..st7
+pub fixed int64:REG_CR     = 13i64;
+pub fixed int64:REG_DR     = 14i64;
+pub fixed int64:REG_TR     = 15i64;
+pub fixed int64:REG_BND    = 16i64;
+pub fixed int64:REG_TMM    = 17i64;
 
 pub func:make_reg = Reg(int64:class, int64:index) pure never fails
     requires class >= 0i64
-    requires class <= 8i64
+    requires class <= 17i64
     requires index >= 0i64
-    requires index <= 15i64 {
+    requires index <= 31i64 {
     pass Reg{ v: class * 32i64 + index };
 };
 
@@ -48,6 +57,8 @@ pub func:reg_size = int64(Reg:r) pure never fails {
     if (c == REG_GPR32) { pass 4i64; }
     if (c == REG_XMM) { pass 16i64; }
     if (c == REG_YMM) { pass 32i64; }
+    if (c == REG_ZMM) { pass 64i64; }
+    if (c == REG_ST) { pass 10i64; }
     pass 8i64;
 };
 
@@ -109,6 +120,14 @@ pub func:pack_sib = uint8(uint8:scale_log2, uint8:index_bits, uint8:base_bits) p
     pass ((scale_log2 & 03hexu8) << 6u8) | ((index_bits & 07hexu8) << 3u8) | (base_bits & 07hexu8);
 };
 
+// The byte after D5, REX2's own: a register number's fourth bit where REX has
+// it and the fifth above that. `map0f` stands for a 0F in front of the opcode.
+pub func:pack_rex2 = uint8(bool:map0f, bool:w, uint8:r, uint8:x, uint8:b) pure never fails {
+    uint8:low = ((r >> 1u8) & 04hexu8) | ((x >> 2u8) & 02hexu8) | ((b >> 3u8) & 01hexu8);
+    uint8:high = ((r << 2u8) & 040hexu8) | ((x << 1u8) & 020hexu8) | (b & 010hexu8);
+    pass (is (map0f) : 080hexu8 : 0u8) | (is (w) : 08hexu8 : 0u8) | low | high;
+};
+
 // The two VEX bytes, C5 in the high byte. Bits written "not" in Intel's
 // diagrams hold the inverse of the value, inside their own width.
 pub func:pack_vex2 = uint16(bool:r, uint8:vvvv, bool:l, uint8:pp) pure never fails {
@@ -124,739 +143,230 @@ pub func:pack_vex3 = uint32(bool:r, bool:x, bool:b, uint8:map,
     pass (0C4hexu32 << 16u32) | ((b1 => uint32) << 8u32) | (b2 => uint32);
 };
 
+// The three bytes after 62 of an EVEX prefix, the first one highest. `r`,
+// `b` and `v` are whole register numbers, and so is `x`, of which bit 3
+// counts: the index register, or for a vector register in ModR/M's r/m
+// field its number halved. `x4` and `b4` are APX's fifth bits. `last` is
+// the third byte's plain part, with V' still to add.
+pub func:pack_evex = uint32(uint8:r, uint8:x, uint8:b, bool:x4, bool:b4, uint8:map, bool:w,
+                            uint8:v, uint8:pp, uint8:last) pure never fails {
+    uint8:p0 = (((~r) << 4u8) & 080hexu8) | (((~x) << 3u8) & 040hexu8) | (((~b) << 2u8) & 020hexu8) |
+               ((~r) & 010hexu8) | (is (b4) : 08hexu8 : 0u8) | (map & 07hexu8);
+    uint8:p1 = (is (w) : 080hexu8 : 0u8) | (((~v) & 0Fhexu8) << 3u8) | (is (x4) : 0u8 : 04hexu8) | (pp & 03hexu8);
+    uint8:p2 = last ^ (((~v) >> 1u8) & 08hexu8);
+    pass ((p0 => uint32) << 16u32) | ((p1 => uint32) << 8u32) | (p2 => uint32);
+};
+
 // --- instruction rows --------------------------------------------------------
+//
+// encode/insn_table.npk holds them, one string per instruction. MnemId 0 is
+// no instruction, and any other is one more than its place in that table.
 
 #[derive(Copy)]
 pub struct:MnemId = { int64:i; };
 
 pub fixed MnemId:NO_MNEM = MnemId{ i: 0i64 };
 
-// Mnemonic numbers are written here and never change meaning between runs;
-// new mnemonics are appended. The thin path's ten come first.
-pub fixed MnemId:MNEM_MOV  = MnemId{ i: 1i64 };
-pub fixed MnemId:MNEM_LEA  = MnemId{ i: 2i64 };
-pub fixed MnemId:MNEM_CALL = MnemId{ i: 3i64 };
-pub fixed MnemId:MNEM_RET  = MnemId{ i: 4i64 };
-pub fixed MnemId:MNEM_PUSH = MnemId{ i: 5i64 };
-pub fixed MnemId:MNEM_POP  = MnemId{ i: 6i64 };
-pub fixed MnemId:MNEM_XOR  = MnemId{ i: 7i64 };
-pub fixed MnemId:MNEM_ADD  = MnemId{ i: 8i64 };
-pub fixed MnemId:MNEM_SUB  = MnemId{ i: 9i64 };
-pub fixed MnemId:MNEM_JMP  = MnemId{ i: 10i64 };
-pub fixed MnemId:MNEM_NOP  = MnemId{ i: 11i64 };
+// A row is ROW_LEN characters. A character's code less ROW_BASE is a value,
+// and these say which character of the row holds what.
+pub fixed int64:ROW_BASE = 35i64;
+pub fixed int64:ROW_MODES  = 0i64;   // bit 0 16-bit code, bit 1 32-bit, bit 2 64-bit
+pub fixed int64:ROW_CPU    = 1i64;   // the first `cpu` level to have it
+pub fixed int64:ROW_NOPS   = 2i64;   // how many operands
+pub fixed int64:ROW_OPS    = 3i64;   // five OP_ patterns
+pub fixed int64:ROW_ROUTES = 8i64;   // where each operand goes: five AT_ places
+pub fixed int64:ROW_ENC    = 13i64;  // an ENC_ kind of prefix
+pub fixed int64:ROW_PP     = 14i64;  // bits 0-1: 66, F3 or F2 in front as 1, 2, 3; bit 2: 9B in front
+pub fixed int64:ROW_MAP    = 15i64;  // 0 one byte, 1 0F, 2 0F38, 3 0F3A, and up as the prefix numbers them
+pub fixed int64:ROW_OPCODE = 16i64;  // the opcode's two hex digits
+pub fixed int64:ROW_MODRM  = 18i64;  // 0 none, 1 /r, 2..9 /0../7, 10 the byte in SPARE
+pub fixed int64:ROW_SPARE  = 19i64;  // two hex digits: a fixed second or last byte
+pub fixed int64:ROW_TAIL   = 21i64;  // bit 0 when SPARE follows everything else (3DNow!); 2 when later processors don't have it, 4 when they do nothing for it;
+                                     // above, what o16, o32 and o64 are held against: 0 ROW_OPSIZE, 1 word, 2 dword, 3 qword, 4 the mode's, 5 all but dword
+pub fixed int64:ROW_IMMS   = 22i64;  // two IK_ kinds, in the order they are written
+pub fixed int64:ROW_OPSIZE = 24i64;  // 0 the mode's, 1 word, 2 dword, 3 W
+pub fixed int64:ROW_ASIZE  = 25i64;  // 1 needs 16-bit addresses, 2 32-bit ones, 3 64-bit ones; and 4 when o64 adds nothing, 8 when -O0 and -O1 don't take it,
+                                     // 16 when they add the prefix of a register's size to it
+pub fixed int64:ROW_WL     = 26i64;  // bit 0 VEX.W or EVEX.W, the vector length above
+pub fixed int64:ROW_SHIFT  = 27i64;  // log2 of what an EVEX disp8 counts in
+pub fixed int64:ROW_STAR   = 28i64;  // 1 + the operand that may be left out, and repeats the one before
+pub fixed int64:ROW_MARKS  = 29i64;  // which {decorations} it takes: MARK_ bits
+pub fixed int64:ROW_BCST   = 30i64;  // log2 of an element's size that {1toN} repeats, or 0
+pub fixed int64:ROW_FLAGS  = 31i64;  // FORM_ bits
+pub fixed int64:ROW_LAST   = 32i64;  // APX: the plain part of the EVEX prefix's last byte
+pub fixed int64:ROW_MORE   = 33i64;  // FORM2_ bits
+pub fixed int64:ROW_LEN    = 34i64;
 
-pub fixed MnemId:MNEM_OR = MnemId{ i: 12i64 };
-pub fixed MnemId:MNEM_ADC = MnemId{ i: 13i64 };
-pub fixed MnemId:MNEM_SBB = MnemId{ i: 14i64 };
-pub fixed MnemId:MNEM_AND = MnemId{ i: 15i64 };
-pub fixed MnemId:MNEM_CMP = MnemId{ i: 16i64 };
-pub fixed MnemId:MNEM_TEST = MnemId{ i: 17i64 };
-pub fixed MnemId:MNEM_XCHG = MnemId{ i: 18i64 };
-pub fixed MnemId:MNEM_INC = MnemId{ i: 19i64 };
-pub fixed MnemId:MNEM_DEC = MnemId{ i: 20i64 };
-pub fixed MnemId:MNEM_NEG = MnemId{ i: 21i64 };
-pub fixed MnemId:MNEM_NOT = MnemId{ i: 22i64 };
-pub fixed MnemId:MNEM_MUL = MnemId{ i: 23i64 };
-pub fixed MnemId:MNEM_IMUL = MnemId{ i: 24i64 };
-pub fixed MnemId:MNEM_DIV = MnemId{ i: 25i64 };
-pub fixed MnemId:MNEM_IDIV = MnemId{ i: 26i64 };
-pub fixed MnemId:MNEM_ROL = MnemId{ i: 27i64 };
-pub fixed MnemId:MNEM_ROR = MnemId{ i: 28i64 };
-pub fixed MnemId:MNEM_RCL = MnemId{ i: 29i64 };
-pub fixed MnemId:MNEM_RCR = MnemId{ i: 30i64 };
-pub fixed MnemId:MNEM_SHL = MnemId{ i: 31i64 };
-pub fixed MnemId:MNEM_SHR = MnemId{ i: 32i64 };
-pub fixed MnemId:MNEM_SAR = MnemId{ i: 33i64 };
-pub fixed MnemId:MNEM_SHLD = MnemId{ i: 34i64 };
-pub fixed MnemId:MNEM_SHRD = MnemId{ i: 35i64 };
-pub fixed MnemId:MNEM_BT = MnemId{ i: 36i64 };
-pub fixed MnemId:MNEM_BTS = MnemId{ i: 37i64 };
-pub fixed MnemId:MNEM_BTR = MnemId{ i: 38i64 };
-pub fixed MnemId:MNEM_BTC = MnemId{ i: 39i64 };
-pub fixed MnemId:MNEM_BSF = MnemId{ i: 40i64 };
-pub fixed MnemId:MNEM_BSR = MnemId{ i: 41i64 };
-pub fixed MnemId:MNEM_TZCNT = MnemId{ i: 42i64 };
-pub fixed MnemId:MNEM_LZCNT = MnemId{ i: 43i64 };
-pub fixed MnemId:MNEM_POPCNT = MnemId{ i: 44i64 };
-pub fixed MnemId:MNEM_MOVZX = MnemId{ i: 45i64 };
-pub fixed MnemId:MNEM_MOVSX = MnemId{ i: 46i64 };
-pub fixed MnemId:MNEM_MOVSXD = MnemId{ i: 47i64 };
-pub fixed MnemId:MNEM_BSWAP = MnemId{ i: 48i64 };
-pub fixed MnemId:MNEM_CMPXCHG = MnemId{ i: 49i64 };
-pub fixed MnemId:MNEM_XADD = MnemId{ i: 50i64 };
-pub fixed MnemId:MNEM_MOVBE = MnemId{ i: 51i64 };
-pub fixed MnemId:MNEM_CRC32 = MnemId{ i: 52i64 };
-pub fixed MnemId:MNEM_LOOP = MnemId{ i: 53i64 };
-pub fixed MnemId:MNEM_LOOPE = MnemId{ i: 54i64 };
-pub fixed MnemId:MNEM_LOOPNE = MnemId{ i: 55i64 };
-pub fixed MnemId:MNEM_JRCXZ = MnemId{ i: 56i64 };
-pub fixed MnemId:MNEM_PUSHF = MnemId{ i: 57i64 };
-pub fixed MnemId:MNEM_POPF = MnemId{ i: 58i64 };
-pub fixed MnemId:MNEM_LAHF = MnemId{ i: 59i64 };
-pub fixed MnemId:MNEM_SAHF = MnemId{ i: 60i64 };
-pub fixed MnemId:MNEM_CLC = MnemId{ i: 61i64 };
-pub fixed MnemId:MNEM_STC = MnemId{ i: 62i64 };
-pub fixed MnemId:MNEM_CMC = MnemId{ i: 63i64 };
-pub fixed MnemId:MNEM_CLD = MnemId{ i: 64i64 };
-pub fixed MnemId:MNEM_STD = MnemId{ i: 65i64 };
-pub fixed MnemId:MNEM_CLI = MnemId{ i: 66i64 };
-pub fixed MnemId:MNEM_STI = MnemId{ i: 67i64 };
-pub fixed MnemId:MNEM_SYSCALL = MnemId{ i: 68i64 };
-pub fixed MnemId:MNEM_SYSRET = MnemId{ i: 69i64 };
-pub fixed MnemId:MNEM_CPUID = MnemId{ i: 70i64 };
-pub fixed MnemId:MNEM_RDTSC = MnemId{ i: 71i64 };
-pub fixed MnemId:MNEM_LFENCE = MnemId{ i: 72i64 };
-pub fixed MnemId:MNEM_MFENCE = MnemId{ i: 73i64 };
-pub fixed MnemId:MNEM_SFENCE = MnemId{ i: 74i64 };
-pub fixed MnemId:MNEM_PAUSE = MnemId{ i: 75i64 };
-pub fixed MnemId:MNEM_INT3 = MnemId{ i: 76i64 };
-pub fixed MnemId:MNEM_INT = MnemId{ i: 77i64 };
-pub fixed MnemId:MNEM_UD2 = MnemId{ i: 78i64 };
-pub fixed MnemId:MNEM_HLT = MnemId{ i: 79i64 };
-pub fixed MnemId:MNEM_LEAVE = MnemId{ i: 80i64 };
-pub fixed MnemId:MNEM_ENTER = MnemId{ i: 81i64 };
-pub fixed MnemId:MNEM_RETF = MnemId{ i: 82i64 };
-pub fixed MnemId:MNEM_CBW = MnemId{ i: 83i64 };
-pub fixed MnemId:MNEM_CWDE = MnemId{ i: 84i64 };
-pub fixed MnemId:MNEM_CDQE = MnemId{ i: 85i64 };
-pub fixed MnemId:MNEM_CWD = MnemId{ i: 86i64 };
-pub fixed MnemId:MNEM_CDQ = MnemId{ i: 87i64 };
-pub fixed MnemId:MNEM_CQO = MnemId{ i: 88i64 };
-pub fixed MnemId:MNEM_XLAT = MnemId{ i: 89i64 };
-pub fixed MnemId:MNEM_MOVSB = MnemId{ i: 90i64 };
-pub fixed MnemId:MNEM_MOVSW = MnemId{ i: 91i64 };
-pub fixed MnemId:MNEM_MOVSD = MnemId{ i: 92i64 };
-pub fixed MnemId:MNEM_MOVSQ = MnemId{ i: 93i64 };
-pub fixed MnemId:MNEM_STOSB = MnemId{ i: 94i64 };
-pub fixed MnemId:MNEM_STOSW = MnemId{ i: 95i64 };
-pub fixed MnemId:MNEM_STOSD = MnemId{ i: 96i64 };
-pub fixed MnemId:MNEM_STOSQ = MnemId{ i: 97i64 };
-pub fixed MnemId:MNEM_LODSB = MnemId{ i: 98i64 };
-pub fixed MnemId:MNEM_LODSW = MnemId{ i: 99i64 };
-pub fixed MnemId:MNEM_LODSD = MnemId{ i: 100i64 };
-pub fixed MnemId:MNEM_LODSQ = MnemId{ i: 101i64 };
-pub fixed MnemId:MNEM_SCASB = MnemId{ i: 102i64 };
-pub fixed MnemId:MNEM_SCASW = MnemId{ i: 103i64 };
-pub fixed MnemId:MNEM_SCASD = MnemId{ i: 104i64 };
-pub fixed MnemId:MNEM_SCASQ = MnemId{ i: 105i64 };
-pub fixed MnemId:MNEM_CMPSB = MnemId{ i: 106i64 };
-pub fixed MnemId:MNEM_CMPSW = MnemId{ i: 107i64 };
-pub fixed MnemId:MNEM_CMPSD = MnemId{ i: 108i64 };
-pub fixed MnemId:MNEM_CMPSQ = MnemId{ i: 109i64 };
-pub fixed MnemId:MNEM_CLFLUSH = MnemId{ i: 110i64 };
-pub fixed MnemId:MNEM_PREFETCHNTA = MnemId{ i: 111i64 };
-pub fixed MnemId:MNEM_PREFETCHT0 = MnemId{ i: 112i64 };
-pub fixed MnemId:MNEM_PREFETCHT1 = MnemId{ i: 113i64 };
-pub fixed MnemId:MNEM_PREFETCHT2 = MnemId{ i: 114i64 };
-pub fixed MnemId:MNEM_JO = MnemId{ i: 115i64 };
-pub fixed MnemId:MNEM_JNO = MnemId{ i: 116i64 };
-pub fixed MnemId:MNEM_JB = MnemId{ i: 117i64 };
-pub fixed MnemId:MNEM_JAE = MnemId{ i: 118i64 };
-pub fixed MnemId:MNEM_JE = MnemId{ i: 119i64 };
-pub fixed MnemId:MNEM_JNE = MnemId{ i: 120i64 };
-pub fixed MnemId:MNEM_JBE = MnemId{ i: 121i64 };
-pub fixed MnemId:MNEM_JA = MnemId{ i: 122i64 };
-pub fixed MnemId:MNEM_JS = MnemId{ i: 123i64 };
-pub fixed MnemId:MNEM_JNS = MnemId{ i: 124i64 };
-pub fixed MnemId:MNEM_JP = MnemId{ i: 125i64 };
-pub fixed MnemId:MNEM_JNP = MnemId{ i: 126i64 };
-pub fixed MnemId:MNEM_JL = MnemId{ i: 127i64 };
-pub fixed MnemId:MNEM_JGE = MnemId{ i: 128i64 };
-pub fixed MnemId:MNEM_JLE = MnemId{ i: 129i64 };
-pub fixed MnemId:MNEM_JG = MnemId{ i: 130i64 };
-pub fixed MnemId:MNEM_SETO = MnemId{ i: 131i64 };
-pub fixed MnemId:MNEM_SETNO = MnemId{ i: 132i64 };
-pub fixed MnemId:MNEM_SETB = MnemId{ i: 133i64 };
-pub fixed MnemId:MNEM_SETAE = MnemId{ i: 134i64 };
-pub fixed MnemId:MNEM_SETE = MnemId{ i: 135i64 };
-pub fixed MnemId:MNEM_SETNE = MnemId{ i: 136i64 };
-pub fixed MnemId:MNEM_SETBE = MnemId{ i: 137i64 };
-pub fixed MnemId:MNEM_SETA = MnemId{ i: 138i64 };
-pub fixed MnemId:MNEM_SETS = MnemId{ i: 139i64 };
-pub fixed MnemId:MNEM_SETNS = MnemId{ i: 140i64 };
-pub fixed MnemId:MNEM_SETP = MnemId{ i: 141i64 };
-pub fixed MnemId:MNEM_SETNP = MnemId{ i: 142i64 };
-pub fixed MnemId:MNEM_SETL = MnemId{ i: 143i64 };
-pub fixed MnemId:MNEM_SETGE = MnemId{ i: 144i64 };
-pub fixed MnemId:MNEM_SETLE = MnemId{ i: 145i64 };
-pub fixed MnemId:MNEM_SETG = MnemId{ i: 146i64 };
-pub fixed MnemId:MNEM_CMOVO = MnemId{ i: 147i64 };
-pub fixed MnemId:MNEM_CMOVNO = MnemId{ i: 148i64 };
-pub fixed MnemId:MNEM_CMOVB = MnemId{ i: 149i64 };
-pub fixed MnemId:MNEM_CMOVAE = MnemId{ i: 150i64 };
-pub fixed MnemId:MNEM_CMOVE = MnemId{ i: 151i64 };
-pub fixed MnemId:MNEM_CMOVNE = MnemId{ i: 152i64 };
-pub fixed MnemId:MNEM_CMOVBE = MnemId{ i: 153i64 };
-pub fixed MnemId:MNEM_CMOVA = MnemId{ i: 154i64 };
-pub fixed MnemId:MNEM_CMOVS = MnemId{ i: 155i64 };
-pub fixed MnemId:MNEM_CMOVNS = MnemId{ i: 156i64 };
-pub fixed MnemId:MNEM_CMOVP = MnemId{ i: 157i64 };
-pub fixed MnemId:MNEM_CMOVNP = MnemId{ i: 158i64 };
-pub fixed MnemId:MNEM_CMOVL = MnemId{ i: 159i64 };
-pub fixed MnemId:MNEM_CMOVGE = MnemId{ i: 160i64 };
-pub fixed MnemId:MNEM_CMOVLE = MnemId{ i: 161i64 };
-pub fixed MnemId:MNEM_CMOVG = MnemId{ i: 162i64 };
+// The `cpu` levels ROW_CPU counts, from 0: 8086, 186, 286, 386, 486, 586,
+// 686, katmai, willamette, prescott, ia64, x64, nehalem, westmere, sandybridge.
+// Forms of later or special processors want the last.
+pub fixed int64:CPU_386 = 3i64;
+pub fixed int64:CPU_IA64 = 10i64;
+pub fixed int64:CPU_X64 = 11i64;
+pub fixed int64:CPU_ANY = 15i64;
 
-pub fixed MnemId:MNEM_ADDPS = MnemId{ i: 163i64 };
-pub fixed MnemId:MNEM_VADDPS = MnemId{ i: 164i64 };
-pub fixed MnemId:MNEM_ADDPD = MnemId{ i: 165i64 };
-pub fixed MnemId:MNEM_VADDPD = MnemId{ i: 166i64 };
-pub fixed MnemId:MNEM_ADDSS = MnemId{ i: 167i64 };
-pub fixed MnemId:MNEM_VADDSS = MnemId{ i: 168i64 };
-pub fixed MnemId:MNEM_ADDSD = MnemId{ i: 169i64 };
-pub fixed MnemId:MNEM_VADDSD = MnemId{ i: 170i64 };
-pub fixed MnemId:MNEM_SUBPS = MnemId{ i: 171i64 };
-pub fixed MnemId:MNEM_VSUBPS = MnemId{ i: 172i64 };
-pub fixed MnemId:MNEM_SUBPD = MnemId{ i: 173i64 };
-pub fixed MnemId:MNEM_VSUBPD = MnemId{ i: 174i64 };
-pub fixed MnemId:MNEM_SUBSS = MnemId{ i: 175i64 };
-pub fixed MnemId:MNEM_VSUBSS = MnemId{ i: 176i64 };
-pub fixed MnemId:MNEM_SUBSD = MnemId{ i: 177i64 };
-pub fixed MnemId:MNEM_VSUBSD = MnemId{ i: 178i64 };
-pub fixed MnemId:MNEM_MULPS = MnemId{ i: 179i64 };
-pub fixed MnemId:MNEM_VMULPS = MnemId{ i: 180i64 };
-pub fixed MnemId:MNEM_MULPD = MnemId{ i: 181i64 };
-pub fixed MnemId:MNEM_VMULPD = MnemId{ i: 182i64 };
-pub fixed MnemId:MNEM_MULSS = MnemId{ i: 183i64 };
-pub fixed MnemId:MNEM_VMULSS = MnemId{ i: 184i64 };
-pub fixed MnemId:MNEM_MULSD = MnemId{ i: 185i64 };
-pub fixed MnemId:MNEM_VMULSD = MnemId{ i: 186i64 };
-pub fixed MnemId:MNEM_DIVPS = MnemId{ i: 187i64 };
-pub fixed MnemId:MNEM_VDIVPS = MnemId{ i: 188i64 };
-pub fixed MnemId:MNEM_DIVPD = MnemId{ i: 189i64 };
-pub fixed MnemId:MNEM_VDIVPD = MnemId{ i: 190i64 };
-pub fixed MnemId:MNEM_DIVSS = MnemId{ i: 191i64 };
-pub fixed MnemId:MNEM_VDIVSS = MnemId{ i: 192i64 };
-pub fixed MnemId:MNEM_DIVSD = MnemId{ i: 193i64 };
-pub fixed MnemId:MNEM_VDIVSD = MnemId{ i: 194i64 };
-pub fixed MnemId:MNEM_MINPS = MnemId{ i: 195i64 };
-pub fixed MnemId:MNEM_VMINPS = MnemId{ i: 196i64 };
-pub fixed MnemId:MNEM_MINPD = MnemId{ i: 197i64 };
-pub fixed MnemId:MNEM_VMINPD = MnemId{ i: 198i64 };
-pub fixed MnemId:MNEM_MINSS = MnemId{ i: 199i64 };
-pub fixed MnemId:MNEM_VMINSS = MnemId{ i: 200i64 };
-pub fixed MnemId:MNEM_MINSD = MnemId{ i: 201i64 };
-pub fixed MnemId:MNEM_VMINSD = MnemId{ i: 202i64 };
-pub fixed MnemId:MNEM_MAXPS = MnemId{ i: 203i64 };
-pub fixed MnemId:MNEM_VMAXPS = MnemId{ i: 204i64 };
-pub fixed MnemId:MNEM_MAXPD = MnemId{ i: 205i64 };
-pub fixed MnemId:MNEM_VMAXPD = MnemId{ i: 206i64 };
-pub fixed MnemId:MNEM_MAXSS = MnemId{ i: 207i64 };
-pub fixed MnemId:MNEM_VMAXSS = MnemId{ i: 208i64 };
-pub fixed MnemId:MNEM_MAXSD = MnemId{ i: 209i64 };
-pub fixed MnemId:MNEM_VMAXSD = MnemId{ i: 210i64 };
-pub fixed MnemId:MNEM_ANDPS = MnemId{ i: 211i64 };
-pub fixed MnemId:MNEM_VANDPS = MnemId{ i: 212i64 };
-pub fixed MnemId:MNEM_ANDPD = MnemId{ i: 213i64 };
-pub fixed MnemId:MNEM_VANDPD = MnemId{ i: 214i64 };
-pub fixed MnemId:MNEM_ANDNPS = MnemId{ i: 215i64 };
-pub fixed MnemId:MNEM_VANDNPS = MnemId{ i: 216i64 };
-pub fixed MnemId:MNEM_ANDNPD = MnemId{ i: 217i64 };
-pub fixed MnemId:MNEM_VANDNPD = MnemId{ i: 218i64 };
-pub fixed MnemId:MNEM_ORPS = MnemId{ i: 219i64 };
-pub fixed MnemId:MNEM_VORPS = MnemId{ i: 220i64 };
-pub fixed MnemId:MNEM_ORPD = MnemId{ i: 221i64 };
-pub fixed MnemId:MNEM_VORPD = MnemId{ i: 222i64 };
-pub fixed MnemId:MNEM_XORPS = MnemId{ i: 223i64 };
-pub fixed MnemId:MNEM_VXORPS = MnemId{ i: 224i64 };
-pub fixed MnemId:MNEM_XORPD = MnemId{ i: 225i64 };
-pub fixed MnemId:MNEM_VXORPD = MnemId{ i: 226i64 };
-pub fixed MnemId:MNEM_UNPCKLPS = MnemId{ i: 227i64 };
-pub fixed MnemId:MNEM_VUNPCKLPS = MnemId{ i: 228i64 };
-pub fixed MnemId:MNEM_UNPCKHPS = MnemId{ i: 229i64 };
-pub fixed MnemId:MNEM_VUNPCKHPS = MnemId{ i: 230i64 };
-pub fixed MnemId:MNEM_UNPCKLPD = MnemId{ i: 231i64 };
-pub fixed MnemId:MNEM_VUNPCKLPD = MnemId{ i: 232i64 };
-pub fixed MnemId:MNEM_UNPCKHPD = MnemId{ i: 233i64 };
-pub fixed MnemId:MNEM_VUNPCKHPD = MnemId{ i: 234i64 };
-pub fixed MnemId:MNEM_HADDPS = MnemId{ i: 235i64 };
-pub fixed MnemId:MNEM_VHADDPS = MnemId{ i: 236i64 };
-pub fixed MnemId:MNEM_HADDPD = MnemId{ i: 237i64 };
-pub fixed MnemId:MNEM_VHADDPD = MnemId{ i: 238i64 };
-pub fixed MnemId:MNEM_HSUBPS = MnemId{ i: 239i64 };
-pub fixed MnemId:MNEM_VHSUBPS = MnemId{ i: 240i64 };
-pub fixed MnemId:MNEM_HSUBPD = MnemId{ i: 241i64 };
-pub fixed MnemId:MNEM_VHSUBPD = MnemId{ i: 242i64 };
-pub fixed MnemId:MNEM_ADDSUBPS = MnemId{ i: 243i64 };
-pub fixed MnemId:MNEM_VADDSUBPS = MnemId{ i: 244i64 };
-pub fixed MnemId:MNEM_ADDSUBPD = MnemId{ i: 245i64 };
-pub fixed MnemId:MNEM_VADDSUBPD = MnemId{ i: 246i64 };
-pub fixed MnemId:MNEM_SQRTPS = MnemId{ i: 247i64 };
-pub fixed MnemId:MNEM_VSQRTPS = MnemId{ i: 248i64 };
-pub fixed MnemId:MNEM_SQRTPD = MnemId{ i: 249i64 };
-pub fixed MnemId:MNEM_VSQRTPD = MnemId{ i: 250i64 };
-pub fixed MnemId:MNEM_RCPPS = MnemId{ i: 251i64 };
-pub fixed MnemId:MNEM_VRCPPS = MnemId{ i: 252i64 };
-pub fixed MnemId:MNEM_RSQRTPS = MnemId{ i: 253i64 };
-pub fixed MnemId:MNEM_VRSQRTPS = MnemId{ i: 254i64 };
-pub fixed MnemId:MNEM_CVTPS2PD = MnemId{ i: 255i64 };
-pub fixed MnemId:MNEM_VCVTPS2PD = MnemId{ i: 256i64 };
-pub fixed MnemId:MNEM_CVTPD2PS = MnemId{ i: 257i64 };
-pub fixed MnemId:MNEM_VCVTPD2PS = MnemId{ i: 258i64 };
-pub fixed MnemId:MNEM_CVTTPS2DQ = MnemId{ i: 259i64 };
-pub fixed MnemId:MNEM_VCVTTPS2DQ = MnemId{ i: 260i64 };
-pub fixed MnemId:MNEM_CVTPS2DQ = MnemId{ i: 261i64 };
-pub fixed MnemId:MNEM_VCVTPS2DQ = MnemId{ i: 262i64 };
-pub fixed MnemId:MNEM_CVTDQ2PS = MnemId{ i: 263i64 };
-pub fixed MnemId:MNEM_VCVTDQ2PS = MnemId{ i: 264i64 };
-pub fixed MnemId:MNEM_CVTDQ2PD = MnemId{ i: 265i64 };
-pub fixed MnemId:MNEM_VCVTDQ2PD = MnemId{ i: 266i64 };
-pub fixed MnemId:MNEM_CVTPD2DQ = MnemId{ i: 267i64 };
-pub fixed MnemId:MNEM_VCVTPD2DQ = MnemId{ i: 268i64 };
-pub fixed MnemId:MNEM_CVTTPD2DQ = MnemId{ i: 269i64 };
-pub fixed MnemId:MNEM_VCVTTPD2DQ = MnemId{ i: 270i64 };
-pub fixed MnemId:MNEM_MOVSLDUP = MnemId{ i: 271i64 };
-pub fixed MnemId:MNEM_VMOVSLDUP = MnemId{ i: 272i64 };
-pub fixed MnemId:MNEM_MOVSHDUP = MnemId{ i: 273i64 };
-pub fixed MnemId:MNEM_VMOVSHDUP = MnemId{ i: 274i64 };
-pub fixed MnemId:MNEM_MOVDDUP = MnemId{ i: 275i64 };
-pub fixed MnemId:MNEM_VMOVDDUP = MnemId{ i: 276i64 };
-pub fixed MnemId:MNEM_CMPPS = MnemId{ i: 277i64 };
-pub fixed MnemId:MNEM_VCMPPS = MnemId{ i: 278i64 };
-pub fixed MnemId:MNEM_CMPPD = MnemId{ i: 279i64 };
-pub fixed MnemId:MNEM_VCMPPD = MnemId{ i: 280i64 };
-pub fixed MnemId:MNEM_CMPSS = MnemId{ i: 281i64 };
-pub fixed MnemId:MNEM_VCMPSS = MnemId{ i: 282i64 };
-pub fixed MnemId:MNEM_VCMPSD = MnemId{ i: 284i64 };
-pub fixed MnemId:MNEM_MOVAPS = MnemId{ i: 285i64 };
-pub fixed MnemId:MNEM_VMOVAPS = MnemId{ i: 286i64 };
-pub fixed MnemId:MNEM_MOVAPD = MnemId{ i: 287i64 };
-pub fixed MnemId:MNEM_VMOVAPD = MnemId{ i: 288i64 };
-pub fixed MnemId:MNEM_MOVUPS = MnemId{ i: 289i64 };
-pub fixed MnemId:MNEM_VMOVUPS = MnemId{ i: 290i64 };
-pub fixed MnemId:MNEM_MOVUPD = MnemId{ i: 291i64 };
-pub fixed MnemId:MNEM_VMOVUPD = MnemId{ i: 292i64 };
-pub fixed MnemId:MNEM_MOVDQA = MnemId{ i: 293i64 };
-pub fixed MnemId:MNEM_VMOVDQA = MnemId{ i: 294i64 };
-pub fixed MnemId:MNEM_MOVDQU = MnemId{ i: 295i64 };
-pub fixed MnemId:MNEM_VMOVDQU = MnemId{ i: 296i64 };
-pub fixed MnemId:MNEM_SQRTSS = MnemId{ i: 297i64 };
-pub fixed MnemId:MNEM_VSQRTSS = MnemId{ i: 298i64 };
-pub fixed MnemId:MNEM_SQRTSD = MnemId{ i: 299i64 };
-pub fixed MnemId:MNEM_VSQRTSD = MnemId{ i: 300i64 };
-pub fixed MnemId:MNEM_RCPSS = MnemId{ i: 301i64 };
-pub fixed MnemId:MNEM_VRCPSS = MnemId{ i: 302i64 };
-pub fixed MnemId:MNEM_RSQRTSS = MnemId{ i: 303i64 };
-pub fixed MnemId:MNEM_VRSQRTSS = MnemId{ i: 304i64 };
-pub fixed MnemId:MNEM_CVTSS2SD = MnemId{ i: 305i64 };
-pub fixed MnemId:MNEM_VCVTSS2SD = MnemId{ i: 306i64 };
-pub fixed MnemId:MNEM_CVTSD2SS = MnemId{ i: 307i64 };
-pub fixed MnemId:MNEM_VCVTSD2SS = MnemId{ i: 308i64 };
-pub fixed MnemId:MNEM_COMISS = MnemId{ i: 309i64 };
-pub fixed MnemId:MNEM_VCOMISS = MnemId{ i: 310i64 };
-pub fixed MnemId:MNEM_COMISD = MnemId{ i: 311i64 };
-pub fixed MnemId:MNEM_VCOMISD = MnemId{ i: 312i64 };
-pub fixed MnemId:MNEM_UCOMISS = MnemId{ i: 313i64 };
-pub fixed MnemId:MNEM_VUCOMISS = MnemId{ i: 314i64 };
-pub fixed MnemId:MNEM_UCOMISD = MnemId{ i: 315i64 };
-pub fixed MnemId:MNEM_VUCOMISD = MnemId{ i: 316i64 };
-pub fixed MnemId:MNEM_PADDB = MnemId{ i: 317i64 };
-pub fixed MnemId:MNEM_VPADDB = MnemId{ i: 318i64 };
-pub fixed MnemId:MNEM_PADDW = MnemId{ i: 319i64 };
-pub fixed MnemId:MNEM_VPADDW = MnemId{ i: 320i64 };
-pub fixed MnemId:MNEM_PADDD = MnemId{ i: 321i64 };
-pub fixed MnemId:MNEM_VPADDD = MnemId{ i: 322i64 };
-pub fixed MnemId:MNEM_PADDQ = MnemId{ i: 323i64 };
-pub fixed MnemId:MNEM_VPADDQ = MnemId{ i: 324i64 };
-pub fixed MnemId:MNEM_PSUBB = MnemId{ i: 325i64 };
-pub fixed MnemId:MNEM_VPSUBB = MnemId{ i: 326i64 };
-pub fixed MnemId:MNEM_PSUBW = MnemId{ i: 327i64 };
-pub fixed MnemId:MNEM_VPSUBW = MnemId{ i: 328i64 };
-pub fixed MnemId:MNEM_PSUBD = MnemId{ i: 329i64 };
-pub fixed MnemId:MNEM_VPSUBD = MnemId{ i: 330i64 };
-pub fixed MnemId:MNEM_PSUBQ = MnemId{ i: 331i64 };
-pub fixed MnemId:MNEM_VPSUBQ = MnemId{ i: 332i64 };
-pub fixed MnemId:MNEM_PADDSB = MnemId{ i: 333i64 };
-pub fixed MnemId:MNEM_VPADDSB = MnemId{ i: 334i64 };
-pub fixed MnemId:MNEM_PADDSW = MnemId{ i: 335i64 };
-pub fixed MnemId:MNEM_VPADDSW = MnemId{ i: 336i64 };
-pub fixed MnemId:MNEM_PSUBSB = MnemId{ i: 337i64 };
-pub fixed MnemId:MNEM_VPSUBSB = MnemId{ i: 338i64 };
-pub fixed MnemId:MNEM_PSUBSW = MnemId{ i: 339i64 };
-pub fixed MnemId:MNEM_VPSUBSW = MnemId{ i: 340i64 };
-pub fixed MnemId:MNEM_PADDUSB = MnemId{ i: 341i64 };
-pub fixed MnemId:MNEM_VPADDUSB = MnemId{ i: 342i64 };
-pub fixed MnemId:MNEM_PADDUSW = MnemId{ i: 343i64 };
-pub fixed MnemId:MNEM_VPADDUSW = MnemId{ i: 344i64 };
-pub fixed MnemId:MNEM_PSUBUSB = MnemId{ i: 345i64 };
-pub fixed MnemId:MNEM_VPSUBUSB = MnemId{ i: 346i64 };
-pub fixed MnemId:MNEM_PSUBUSW = MnemId{ i: 347i64 };
-pub fixed MnemId:MNEM_VPSUBUSW = MnemId{ i: 348i64 };
-pub fixed MnemId:MNEM_PMULLW = MnemId{ i: 349i64 };
-pub fixed MnemId:MNEM_VPMULLW = MnemId{ i: 350i64 };
-pub fixed MnemId:MNEM_PMULHW = MnemId{ i: 351i64 };
-pub fixed MnemId:MNEM_VPMULHW = MnemId{ i: 352i64 };
-pub fixed MnemId:MNEM_PMULHUW = MnemId{ i: 353i64 };
-pub fixed MnemId:MNEM_VPMULHUW = MnemId{ i: 354i64 };
-pub fixed MnemId:MNEM_PMULUDQ = MnemId{ i: 355i64 };
-pub fixed MnemId:MNEM_VPMULUDQ = MnemId{ i: 356i64 };
-pub fixed MnemId:MNEM_PMADDWD = MnemId{ i: 357i64 };
-pub fixed MnemId:MNEM_VPMADDWD = MnemId{ i: 358i64 };
-pub fixed MnemId:MNEM_PAVGB = MnemId{ i: 359i64 };
-pub fixed MnemId:MNEM_VPAVGB = MnemId{ i: 360i64 };
-pub fixed MnemId:MNEM_PAVGW = MnemId{ i: 361i64 };
-pub fixed MnemId:MNEM_VPAVGW = MnemId{ i: 362i64 };
-pub fixed MnemId:MNEM_PCMPEQB = MnemId{ i: 363i64 };
-pub fixed MnemId:MNEM_VPCMPEQB = MnemId{ i: 364i64 };
-pub fixed MnemId:MNEM_PCMPEQW = MnemId{ i: 365i64 };
-pub fixed MnemId:MNEM_VPCMPEQW = MnemId{ i: 366i64 };
-pub fixed MnemId:MNEM_PCMPEQD = MnemId{ i: 367i64 };
-pub fixed MnemId:MNEM_VPCMPEQD = MnemId{ i: 368i64 };
-pub fixed MnemId:MNEM_PCMPGTB = MnemId{ i: 369i64 };
-pub fixed MnemId:MNEM_VPCMPGTB = MnemId{ i: 370i64 };
-pub fixed MnemId:MNEM_PCMPGTW = MnemId{ i: 371i64 };
-pub fixed MnemId:MNEM_VPCMPGTW = MnemId{ i: 372i64 };
-pub fixed MnemId:MNEM_PCMPGTD = MnemId{ i: 373i64 };
-pub fixed MnemId:MNEM_VPCMPGTD = MnemId{ i: 374i64 };
-pub fixed MnemId:MNEM_PACKSSWB = MnemId{ i: 375i64 };
-pub fixed MnemId:MNEM_VPACKSSWB = MnemId{ i: 376i64 };
-pub fixed MnemId:MNEM_PACKSSDW = MnemId{ i: 377i64 };
-pub fixed MnemId:MNEM_VPACKSSDW = MnemId{ i: 378i64 };
-pub fixed MnemId:MNEM_PACKUSWB = MnemId{ i: 379i64 };
-pub fixed MnemId:MNEM_VPACKUSWB = MnemId{ i: 380i64 };
-pub fixed MnemId:MNEM_PUNPCKLBW = MnemId{ i: 381i64 };
-pub fixed MnemId:MNEM_VPUNPCKLBW = MnemId{ i: 382i64 };
-pub fixed MnemId:MNEM_PUNPCKLWD = MnemId{ i: 383i64 };
-pub fixed MnemId:MNEM_VPUNPCKLWD = MnemId{ i: 384i64 };
-pub fixed MnemId:MNEM_PUNPCKLDQ = MnemId{ i: 385i64 };
-pub fixed MnemId:MNEM_VPUNPCKLDQ = MnemId{ i: 386i64 };
-pub fixed MnemId:MNEM_PUNPCKLQDQ = MnemId{ i: 387i64 };
-pub fixed MnemId:MNEM_VPUNPCKLQDQ = MnemId{ i: 388i64 };
-pub fixed MnemId:MNEM_PUNPCKHBW = MnemId{ i: 389i64 };
-pub fixed MnemId:MNEM_VPUNPCKHBW = MnemId{ i: 390i64 };
-pub fixed MnemId:MNEM_PUNPCKHWD = MnemId{ i: 391i64 };
-pub fixed MnemId:MNEM_VPUNPCKHWD = MnemId{ i: 392i64 };
-pub fixed MnemId:MNEM_PUNPCKHDQ = MnemId{ i: 393i64 };
-pub fixed MnemId:MNEM_VPUNPCKHDQ = MnemId{ i: 394i64 };
-pub fixed MnemId:MNEM_PUNPCKHQDQ = MnemId{ i: 395i64 };
-pub fixed MnemId:MNEM_VPUNPCKHQDQ = MnemId{ i: 396i64 };
-pub fixed MnemId:MNEM_PXOR = MnemId{ i: 397i64 };
-pub fixed MnemId:MNEM_VPXOR = MnemId{ i: 398i64 };
-pub fixed MnemId:MNEM_POR = MnemId{ i: 399i64 };
-pub fixed MnemId:MNEM_VPOR = MnemId{ i: 400i64 };
-pub fixed MnemId:MNEM_PAND = MnemId{ i: 401i64 };
-pub fixed MnemId:MNEM_VPAND = MnemId{ i: 402i64 };
-pub fixed MnemId:MNEM_PANDN = MnemId{ i: 403i64 };
-pub fixed MnemId:MNEM_VPANDN = MnemId{ i: 404i64 };
-pub fixed MnemId:MNEM_PSADBW = MnemId{ i: 405i64 };
-pub fixed MnemId:MNEM_VPSADBW = MnemId{ i: 406i64 };
-pub fixed MnemId:MNEM_PMAXUB = MnemId{ i: 407i64 };
-pub fixed MnemId:MNEM_VPMAXUB = MnemId{ i: 408i64 };
-pub fixed MnemId:MNEM_PMAXSW = MnemId{ i: 409i64 };
-pub fixed MnemId:MNEM_VPMAXSW = MnemId{ i: 410i64 };
-pub fixed MnemId:MNEM_PMINUB = MnemId{ i: 411i64 };
-pub fixed MnemId:MNEM_VPMINUB = MnemId{ i: 412i64 };
-pub fixed MnemId:MNEM_PMINSW = MnemId{ i: 413i64 };
-pub fixed MnemId:MNEM_VPMINSW = MnemId{ i: 414i64 };
-pub fixed MnemId:MNEM_PSHUFB = MnemId{ i: 415i64 };
-pub fixed MnemId:MNEM_VPSHUFB = MnemId{ i: 416i64 };
-pub fixed MnemId:MNEM_PHADDW = MnemId{ i: 417i64 };
-pub fixed MnemId:MNEM_VPHADDW = MnemId{ i: 418i64 };
-pub fixed MnemId:MNEM_PHADDD = MnemId{ i: 419i64 };
-pub fixed MnemId:MNEM_VPHADDD = MnemId{ i: 420i64 };
-pub fixed MnemId:MNEM_PHADDSW = MnemId{ i: 421i64 };
-pub fixed MnemId:MNEM_VPHADDSW = MnemId{ i: 422i64 };
-pub fixed MnemId:MNEM_PMADDUBSW = MnemId{ i: 423i64 };
-pub fixed MnemId:MNEM_VPMADDUBSW = MnemId{ i: 424i64 };
-pub fixed MnemId:MNEM_PHSUBW = MnemId{ i: 425i64 };
-pub fixed MnemId:MNEM_VPHSUBW = MnemId{ i: 426i64 };
-pub fixed MnemId:MNEM_PHSUBD = MnemId{ i: 427i64 };
-pub fixed MnemId:MNEM_VPHSUBD = MnemId{ i: 428i64 };
-pub fixed MnemId:MNEM_PHSUBSW = MnemId{ i: 429i64 };
-pub fixed MnemId:MNEM_VPHSUBSW = MnemId{ i: 430i64 };
-pub fixed MnemId:MNEM_PMULHRSW = MnemId{ i: 431i64 };
-pub fixed MnemId:MNEM_VPMULHRSW = MnemId{ i: 432i64 };
-pub fixed MnemId:MNEM_PACKUSDW = MnemId{ i: 433i64 };
-pub fixed MnemId:MNEM_VPACKUSDW = MnemId{ i: 434i64 };
-pub fixed MnemId:MNEM_PCMPEQQ = MnemId{ i: 435i64 };
-pub fixed MnemId:MNEM_VPCMPEQQ = MnemId{ i: 436i64 };
-pub fixed MnemId:MNEM_PMULDQ = MnemId{ i: 437i64 };
-pub fixed MnemId:MNEM_VPMULDQ = MnemId{ i: 438i64 };
-pub fixed MnemId:MNEM_PMULLD = MnemId{ i: 439i64 };
-pub fixed MnemId:MNEM_VPMULLD = MnemId{ i: 440i64 };
-pub fixed MnemId:MNEM_PMINSB = MnemId{ i: 441i64 };
-pub fixed MnemId:MNEM_VPMINSB = MnemId{ i: 442i64 };
-pub fixed MnemId:MNEM_PMAXSB = MnemId{ i: 443i64 };
-pub fixed MnemId:MNEM_VPMAXSB = MnemId{ i: 444i64 };
-pub fixed MnemId:MNEM_PMINSD = MnemId{ i: 445i64 };
-pub fixed MnemId:MNEM_VPMINSD = MnemId{ i: 446i64 };
-pub fixed MnemId:MNEM_PMAXSD = MnemId{ i: 447i64 };
-pub fixed MnemId:MNEM_VPMAXSD = MnemId{ i: 448i64 };
-pub fixed MnemId:MNEM_PMINUW = MnemId{ i: 449i64 };
-pub fixed MnemId:MNEM_VPMINUW = MnemId{ i: 450i64 };
-pub fixed MnemId:MNEM_PMAXUW = MnemId{ i: 451i64 };
-pub fixed MnemId:MNEM_VPMAXUW = MnemId{ i: 452i64 };
-pub fixed MnemId:MNEM_PMINUD = MnemId{ i: 453i64 };
-pub fixed MnemId:MNEM_VPMINUD = MnemId{ i: 454i64 };
-pub fixed MnemId:MNEM_PMAXUD = MnemId{ i: 455i64 };
-pub fixed MnemId:MNEM_VPMAXUD = MnemId{ i: 456i64 };
-pub fixed MnemId:MNEM_PCMPGTQ = MnemId{ i: 457i64 };
-pub fixed MnemId:MNEM_VPCMPGTQ = MnemId{ i: 458i64 };
-pub fixed MnemId:MNEM_BLENDPS = MnemId{ i: 459i64 };
-pub fixed MnemId:MNEM_VBLENDPS = MnemId{ i: 460i64 };
-pub fixed MnemId:MNEM_BLENDPD = MnemId{ i: 461i64 };
-pub fixed MnemId:MNEM_VBLENDPD = MnemId{ i: 462i64 };
-pub fixed MnemId:MNEM_PBLENDW = MnemId{ i: 463i64 };
-pub fixed MnemId:MNEM_VPBLENDW = MnemId{ i: 464i64 };
-pub fixed MnemId:MNEM_DPPS = MnemId{ i: 465i64 };
-pub fixed MnemId:MNEM_VDPPS = MnemId{ i: 466i64 };
-pub fixed MnemId:MNEM_DPPD = MnemId{ i: 467i64 };
-pub fixed MnemId:MNEM_VDPPD = MnemId{ i: 468i64 };
-pub fixed MnemId:MNEM_MPSADBW = MnemId{ i: 469i64 };
-pub fixed MnemId:MNEM_VMPSADBW = MnemId{ i: 470i64 };
-pub fixed MnemId:MNEM_MOVSS = MnemId{ i: 471i64 };
-pub fixed MnemId:MNEM_VMOVSS = MnemId{ i: 472i64 };
-pub fixed MnemId:MNEM_VMOVSD = MnemId{ i: 473i64 };
-pub fixed MnemId:MNEM_MOVHLPS = MnemId{ i: 474i64 };
-pub fixed MnemId:MNEM_VMOVHLPS = MnemId{ i: 475i64 };
-pub fixed MnemId:MNEM_MOVLHPS = MnemId{ i: 476i64 };
-pub fixed MnemId:MNEM_VMOVLHPS = MnemId{ i: 477i64 };
-pub fixed MnemId:MNEM_MOVLPS = MnemId{ i: 478i64 };
-pub fixed MnemId:MNEM_VMOVLPS = MnemId{ i: 479i64 };
-pub fixed MnemId:MNEM_MOVHPS = MnemId{ i: 480i64 };
-pub fixed MnemId:MNEM_VMOVHPS = MnemId{ i: 481i64 };
-pub fixed MnemId:MNEM_MOVLPD = MnemId{ i: 482i64 };
-pub fixed MnemId:MNEM_VMOVLPD = MnemId{ i: 483i64 };
-pub fixed MnemId:MNEM_MOVHPD = MnemId{ i: 484i64 };
-pub fixed MnemId:MNEM_VMOVHPD = MnemId{ i: 485i64 };
-pub fixed MnemId:MNEM_MOVMSKPS = MnemId{ i: 486i64 };
-pub fixed MnemId:MNEM_VMOVMSKPS = MnemId{ i: 487i64 };
-pub fixed MnemId:MNEM_MOVMSKPD = MnemId{ i: 488i64 };
-pub fixed MnemId:MNEM_VMOVMSKPD = MnemId{ i: 489i64 };
-pub fixed MnemId:MNEM_MOVNTPS = MnemId{ i: 490i64 };
-pub fixed MnemId:MNEM_VMOVNTPS = MnemId{ i: 491i64 };
-pub fixed MnemId:MNEM_MOVNTPD = MnemId{ i: 492i64 };
-pub fixed MnemId:MNEM_VMOVNTPD = MnemId{ i: 493i64 };
-pub fixed MnemId:MNEM_MOVNTDQ = MnemId{ i: 494i64 };
-pub fixed MnemId:MNEM_VMOVNTDQ = MnemId{ i: 495i64 };
-pub fixed MnemId:MNEM_MOVNTDQA = MnemId{ i: 496i64 };
-pub fixed MnemId:MNEM_VMOVNTDQA = MnemId{ i: 497i64 };
-pub fixed MnemId:MNEM_MOVQ = MnemId{ i: 498i64 };
-pub fixed MnemId:MNEM_VMOVQ = MnemId{ i: 499i64 };
-pub fixed MnemId:MNEM_MOVD = MnemId{ i: 500i64 };
-pub fixed MnemId:MNEM_VMOVD = MnemId{ i: 501i64 };
-pub fixed MnemId:MNEM_SHUFPS = MnemId{ i: 502i64 };
-pub fixed MnemId:MNEM_VSHUFPS = MnemId{ i: 503i64 };
-pub fixed MnemId:MNEM_SHUFPD = MnemId{ i: 504i64 };
-pub fixed MnemId:MNEM_VSHUFPD = MnemId{ i: 505i64 };
-pub fixed MnemId:MNEM_PSLLW = MnemId{ i: 506i64 };
-pub fixed MnemId:MNEM_VPSLLW = MnemId{ i: 507i64 };
-pub fixed MnemId:MNEM_PSLLD = MnemId{ i: 508i64 };
-pub fixed MnemId:MNEM_VPSLLD = MnemId{ i: 509i64 };
-pub fixed MnemId:MNEM_PSLLQ = MnemId{ i: 510i64 };
-pub fixed MnemId:MNEM_VPSLLQ = MnemId{ i: 511i64 };
-pub fixed MnemId:MNEM_PSRLW = MnemId{ i: 512i64 };
-pub fixed MnemId:MNEM_VPSRLW = MnemId{ i: 513i64 };
-pub fixed MnemId:MNEM_PSRLD = MnemId{ i: 514i64 };
-pub fixed MnemId:MNEM_VPSRLD = MnemId{ i: 515i64 };
-pub fixed MnemId:MNEM_PSRLQ = MnemId{ i: 516i64 };
-pub fixed MnemId:MNEM_VPSRLQ = MnemId{ i: 517i64 };
-pub fixed MnemId:MNEM_PSRAW = MnemId{ i: 518i64 };
-pub fixed MnemId:MNEM_VPSRAW = MnemId{ i: 519i64 };
-pub fixed MnemId:MNEM_PSRAD = MnemId{ i: 520i64 };
-pub fixed MnemId:MNEM_VPSRAD = MnemId{ i: 521i64 };
-pub fixed MnemId:MNEM_PSLLDQ = MnemId{ i: 522i64 };
-pub fixed MnemId:MNEM_VPSLLDQ = MnemId{ i: 523i64 };
-pub fixed MnemId:MNEM_PSRLDQ = MnemId{ i: 524i64 };
-pub fixed MnemId:MNEM_VPSRLDQ = MnemId{ i: 525i64 };
-pub fixed MnemId:MNEM_PMOVMSKB = MnemId{ i: 526i64 };
-pub fixed MnemId:MNEM_VPMOVMSKB = MnemId{ i: 527i64 };
-pub fixed MnemId:MNEM_PEXTRW = MnemId{ i: 528i64 };
-pub fixed MnemId:MNEM_VPEXTRW = MnemId{ i: 529i64 };
-pub fixed MnemId:MNEM_PINSRW = MnemId{ i: 530i64 };
-pub fixed MnemId:MNEM_VPINSRW = MnemId{ i: 531i64 };
-pub fixed MnemId:MNEM_CVTSI2SS = MnemId{ i: 532i64 };
-pub fixed MnemId:MNEM_VCVTSI2SS = MnemId{ i: 533i64 };
-pub fixed MnemId:MNEM_CVTSI2SD = MnemId{ i: 534i64 };
-pub fixed MnemId:MNEM_VCVTSI2SD = MnemId{ i: 535i64 };
-pub fixed MnemId:MNEM_CVTSS2SI = MnemId{ i: 536i64 };
-pub fixed MnemId:MNEM_VCVTSS2SI = MnemId{ i: 537i64 };
-pub fixed MnemId:MNEM_CVTSD2SI = MnemId{ i: 538i64 };
-pub fixed MnemId:MNEM_VCVTSD2SI = MnemId{ i: 539i64 };
-pub fixed MnemId:MNEM_CVTTSS2SI = MnemId{ i: 540i64 };
-pub fixed MnemId:MNEM_VCVTTSS2SI = MnemId{ i: 541i64 };
-pub fixed MnemId:MNEM_CVTTSD2SI = MnemId{ i: 542i64 };
-pub fixed MnemId:MNEM_VCVTTSD2SI = MnemId{ i: 543i64 };
-pub fixed MnemId:MNEM_LDMXCSR = MnemId{ i: 544i64 };
-pub fixed MnemId:MNEM_VLDMXCSR = MnemId{ i: 545i64 };
-pub fixed MnemId:MNEM_STMXCSR = MnemId{ i: 546i64 };
-pub fixed MnemId:MNEM_VSTMXCSR = MnemId{ i: 547i64 };
-pub fixed MnemId:MNEM_LDDQU = MnemId{ i: 548i64 };
-pub fixed MnemId:MNEM_VLDDQU = MnemId{ i: 549i64 };
-pub fixed MnemId:MNEM_PABSB = MnemId{ i: 550i64 };
-pub fixed MnemId:MNEM_VPABSB = MnemId{ i: 551i64 };
-pub fixed MnemId:MNEM_PABSW = MnemId{ i: 552i64 };
-pub fixed MnemId:MNEM_VPABSW = MnemId{ i: 553i64 };
-pub fixed MnemId:MNEM_PABSD = MnemId{ i: 554i64 };
-pub fixed MnemId:MNEM_VPABSD = MnemId{ i: 555i64 };
-pub fixed MnemId:MNEM_PALIGNR = MnemId{ i: 556i64 };
-pub fixed MnemId:MNEM_VPALIGNR = MnemId{ i: 557i64 };
-pub fixed MnemId:MNEM_PMOVSXBW = MnemId{ i: 558i64 };
-pub fixed MnemId:MNEM_VPMOVSXBW = MnemId{ i: 559i64 };
-pub fixed MnemId:MNEM_PMOVSXBD = MnemId{ i: 560i64 };
-pub fixed MnemId:MNEM_VPMOVSXBD = MnemId{ i: 561i64 };
-pub fixed MnemId:MNEM_PMOVSXBQ = MnemId{ i: 562i64 };
-pub fixed MnemId:MNEM_VPMOVSXBQ = MnemId{ i: 563i64 };
-pub fixed MnemId:MNEM_PMOVSXWD = MnemId{ i: 564i64 };
-pub fixed MnemId:MNEM_VPMOVSXWD = MnemId{ i: 565i64 };
-pub fixed MnemId:MNEM_PMOVSXWQ = MnemId{ i: 566i64 };
-pub fixed MnemId:MNEM_VPMOVSXWQ = MnemId{ i: 567i64 };
-pub fixed MnemId:MNEM_PMOVSXDQ = MnemId{ i: 568i64 };
-pub fixed MnemId:MNEM_VPMOVSXDQ = MnemId{ i: 569i64 };
-pub fixed MnemId:MNEM_PMOVZXBW = MnemId{ i: 570i64 };
-pub fixed MnemId:MNEM_VPMOVZXBW = MnemId{ i: 571i64 };
-pub fixed MnemId:MNEM_PMOVZXBD = MnemId{ i: 572i64 };
-pub fixed MnemId:MNEM_VPMOVZXBD = MnemId{ i: 573i64 };
-pub fixed MnemId:MNEM_PMOVZXBQ = MnemId{ i: 574i64 };
-pub fixed MnemId:MNEM_VPMOVZXBQ = MnemId{ i: 575i64 };
-pub fixed MnemId:MNEM_PMOVZXWD = MnemId{ i: 576i64 };
-pub fixed MnemId:MNEM_VPMOVZXWD = MnemId{ i: 577i64 };
-pub fixed MnemId:MNEM_PMOVZXWQ = MnemId{ i: 578i64 };
-pub fixed MnemId:MNEM_VPMOVZXWQ = MnemId{ i: 579i64 };
-pub fixed MnemId:MNEM_PMOVZXDQ = MnemId{ i: 580i64 };
-pub fixed MnemId:MNEM_VPMOVZXDQ = MnemId{ i: 581i64 };
-pub fixed MnemId:MNEM_ROUNDPS = MnemId{ i: 582i64 };
-pub fixed MnemId:MNEM_VROUNDPS = MnemId{ i: 583i64 };
-pub fixed MnemId:MNEM_ROUNDPD = MnemId{ i: 584i64 };
-pub fixed MnemId:MNEM_VROUNDPD = MnemId{ i: 585i64 };
-pub fixed MnemId:MNEM_ROUNDSS = MnemId{ i: 586i64 };
-pub fixed MnemId:MNEM_VROUNDSS = MnemId{ i: 587i64 };
-pub fixed MnemId:MNEM_ROUNDSD = MnemId{ i: 588i64 };
-pub fixed MnemId:MNEM_VROUNDSD = MnemId{ i: 589i64 };
-pub fixed MnemId:MNEM_EXTRACTPS = MnemId{ i: 590i64 };
-pub fixed MnemId:MNEM_VEXTRACTPS = MnemId{ i: 591i64 };
-pub fixed MnemId:MNEM_INSERTPS = MnemId{ i: 592i64 };
-pub fixed MnemId:MNEM_VINSERTPS = MnemId{ i: 593i64 };
-pub fixed MnemId:MNEM_PEXTRB = MnemId{ i: 594i64 };
-pub fixed MnemId:MNEM_VPEXTRB = MnemId{ i: 595i64 };
-pub fixed MnemId:MNEM_PEXTRD = MnemId{ i: 596i64 };
-pub fixed MnemId:MNEM_VPEXTRD = MnemId{ i: 597i64 };
-pub fixed MnemId:MNEM_PEXTRQ = MnemId{ i: 598i64 };
-pub fixed MnemId:MNEM_VPEXTRQ = MnemId{ i: 599i64 };
-pub fixed MnemId:MNEM_PINSRB = MnemId{ i: 600i64 };
-pub fixed MnemId:MNEM_VPINSRB = MnemId{ i: 601i64 };
-pub fixed MnemId:MNEM_PINSRD = MnemId{ i: 602i64 };
-pub fixed MnemId:MNEM_VPINSRD = MnemId{ i: 603i64 };
-pub fixed MnemId:MNEM_PINSRQ = MnemId{ i: 604i64 };
-pub fixed MnemId:MNEM_VPINSRQ = MnemId{ i: 605i64 };
-pub fixed MnemId:MNEM_VBROADCASTSS = MnemId{ i: 606i64 };
-pub fixed MnemId:MNEM_VBROADCASTSD = MnemId{ i: 607i64 };
-pub fixed MnemId:MNEM_VBROADCASTF128 = MnemId{ i: 608i64 };
-pub fixed MnemId:MNEM_VEXTRACTF128 = MnemId{ i: 609i64 };
-pub fixed MnemId:MNEM_VINSERTF128 = MnemId{ i: 610i64 };
-pub fixed MnemId:MNEM_VPERM2F128 = MnemId{ i: 611i64 };
-pub fixed MnemId:MNEM_VZEROUPPER = MnemId{ i: 612i64 };
-pub fixed MnemId:MNEM_VZEROALL = MnemId{ i: 613i64 };
-pub fixed MnemId:MNEM_VPERMILPS = MnemId{ i: 614i64 };
-pub fixed MnemId:MNEM_VPERMILPD = MnemId{ i: 615i64 };
-pub fixed MnemId:MNEM_ANDN = MnemId{ i: 616i64 };
-pub fixed MnemId:MNEM_BEXTR = MnemId{ i: 617i64 };
-pub fixed MnemId:MNEM_BZHI = MnemId{ i: 618i64 };
-pub fixed MnemId:MNEM_SARX = MnemId{ i: 619i64 };
-pub fixed MnemId:MNEM_SHLX = MnemId{ i: 620i64 };
-pub fixed MnemId:MNEM_SHRX = MnemId{ i: 621i64 };
-pub fixed MnemId:MNEM_RORX = MnemId{ i: 622i64 };
-pub fixed MnemId:MNEM_PDEP = MnemId{ i: 623i64 };
-pub fixed MnemId:MNEM_PEXT = MnemId{ i: 624i64 };
-pub fixed MnemId:MNEM_MULX = MnemId{ i: 625i64 };
-pub fixed MnemId:MNEM_BLSI = MnemId{ i: 626i64 };
-pub fixed MnemId:MNEM_BLSMSK = MnemId{ i: 627i64 };
-pub fixed MnemId:MNEM_BLSR = MnemId{ i: 628i64 };
-pub fixed MnemId:MNEM_JCXZ = MnemId{ i: 629i64 };
-pub fixed MnemId:MNEM_JECXZ = MnemId{ i: 630i64 };
-pub fixed MnemId:MNEM_IN = MnemId{ i: 631i64 };
-pub fixed MnemId:MNEM_OUT = MnemId{ i: 632i64 };
+// What an operand may be. RM is a general register or memory; an R/M of any
+// other kind of register says which. Sizes are in bits.
+pub fixed int64:OP_NONE     = 0i64;
+pub fixed int64:OP_REG8     = 1i64;
+pub fixed int64:OP_REG16    = 2i64;
+pub fixed int64:OP_REG32    = 3i64;
+pub fixed int64:OP_REG64    = 4i64;
+pub fixed int64:OP_REG32NA  = 5i64;    // any but eax
+pub fixed int64:OP_RM8      = 6i64;
+pub fixed int64:OP_RM16     = 7i64;
+pub fixed int64:OP_RM32     = 8i64;
+pub fixed int64:OP_RM64     = 9i64;
+pub fixed int64:OP_RMSEL    = 10i64;   // a segment selector: any register, or a word
+pub fixed int64:OP_MEM      = 11i64;
+pub fixed int64:OP_MEM8     = 12i64;
+pub fixed int64:OP_MEM16    = 13i64;
+pub fixed int64:OP_MEM32    = 14i64;
+pub fixed int64:OP_MEM64    = 15i64;
+pub fixed int64:OP_MEM80    = 16i64;
+pub fixed int64:OP_MEM128   = 17i64;
+pub fixed int64:OP_MEM256   = 18i64;
+pub fixed int64:OP_MEM512   = 19i64;
+pub fixed int64:OP_MOFFS    = 20i64;   // a bare address, without ModR/M
+pub fixed int64:OP_FARMEM16 = 21i64;   // a far pointer in memory, by its offset's size
+pub fixed int64:OP_FARMEM32 = 22i64;
+pub fixed int64:OP_FARMEM64 = 23i64;
+pub fixed int64:OP_MM       = 24i64;
+pub fixed int64:OP_MMRM     = 25i64;
+pub fixed int64:OP_XMM      = 26i64;
+pub fixed int64:OP_YMM      = 27i64;
+pub fixed int64:OP_ZMM      = 28i64;
+pub fixed int64:OP_XMMRM    = 29i64;
+pub fixed int64:OP_XMMRM8   = 30i64;
+pub fixed int64:OP_XMMRM16  = 31i64;
+pub fixed int64:OP_XMMRM32  = 32i64;
+pub fixed int64:OP_XMMRM64  = 33i64;
+pub fixed int64:OP_XMMRM128 = 34i64;
+pub fixed int64:OP_YMMRM    = 35i64;
+pub fixed int64:OP_ZMMRM    = 36i64;
+pub fixed int64:OP_K        = 37i64;
+pub fixed int64:OP_KRM8     = 38i64;
+pub fixed int64:OP_KRM16    = 39i64;
+pub fixed int64:OP_KRM32    = 40i64;
+pub fixed int64:OP_KRM64    = 41i64;
+pub fixed int64:OP_ST       = 42i64;
+pub fixed int64:OP_STTO     = 43i64;   // st1 written `to st1`
+pub fixed int64:OP_BND      = 44i64;
+pub fixed int64:OP_TMM      = 45i64;
+pub fixed int64:OP_SREG     = 46i64;
+pub fixed int64:OP_CREG     = 47i64;
+pub fixed int64:OP_DREG     = 48i64;
+pub fixed int64:OP_TREG     = 49i64;
+pub fixed int64:OP_XMEM     = 50i64;   // an address with an xmm index
+pub fixed int64:OP_YMEM     = 51i64;
+pub fixed int64:OP_ZMEM     = 52i64;
+pub fixed int64:OP_FIX_AL   = 53i64;   // one register and no other
+pub fixed int64:OP_FIX_AX   = 54i64;
+pub fixed int64:OP_FIX_EAX  = 55i64;
+pub fixed int64:OP_FIX_RAX  = 56i64;
+pub fixed int64:OP_FIX_CL   = 57i64;
+pub fixed int64:OP_FIX_CX   = 58i64;
+pub fixed int64:OP_FIX_ECX  = 59i64;
+pub fixed int64:OP_FIX_RCX  = 60i64;
+pub fixed int64:OP_FIX_DX   = 61i64;
+pub fixed int64:OP_FIX_EDX  = 62i64;
+pub fixed int64:OP_FIX_BX   = 63i64;
+pub fixed int64:OP_FIX_XMM0 = 64i64;
+pub fixed int64:OP_FIX_ST0  = 65i64;
+pub fixed int64:OP_FIX_ES   = 66i64;
+pub fixed int64:OP_FIX_CS   = 67i64;
+pub fixed int64:OP_FIX_SS   = 68i64;
+pub fixed int64:OP_FIX_DS   = 69i64;
+pub fixed int64:OP_FIX_FS   = 70i64;
+pub fixed int64:OP_FIX_GS   = 71i64;
+pub fixed int64:OP_UNITY    = 72i64;   // the number 1
+pub fixed int64:OP_IMM      = 73i64;   // a byte, whatever size the source says
+pub fixed int64:OP_IMM8     = 74i64;
+pub fixed int64:OP_IMM16    = 75i64;
+pub fixed int64:OP_IMM32    = 76i64;
+pub fixed int64:OP_IMM64    = 77i64;
+pub fixed int64:OP_SBYTE16  = 78i64;   // a byte that sign-extends to the size
+pub fixed int64:OP_SBYTE32  = 79i64;
+pub fixed int64:OP_SBYTE64  = 80i64;
+pub fixed int64:OP_SDWORD64 = 81i64;   // a dword that sign-extends
+pub fixed int64:OP_UDWORD64 = 82i64;   // a dword that zero-extends
+pub fixed int64:OP_SHORT    = 83i64;   // a branch's target, by the width of its field
+pub fixed int64:OP_NEAR16   = 84i64;
+pub fixed int64:OP_NEAR32   = 85i64;
+pub fixed int64:OP_NEAR64   = 86i64;
+pub fixed int64:OP_FAR16    = 87i64;   // segment:offset, by the offset's size
+pub fixed int64:OP_FAR32    = 88i64;
+pub fixed int64:OP_DFV      = 89i64;   // APX's {dfv=...}
+pub fixed int64:OP_MMRM64   = 91i64;   // like MMRM, and sure of its size
+pub fixed int64:OP_LOOP     = 90i64;   // a target only a byte can reach: loop, jcxz
 
-#[derive(Copy)]
-pub enum:CpuFeature = {
-    Base; Sse; Sse2; Sse3; Ssse3; Sse41; Sse42; Avx; Avx2; Bmi1; Bmi2; Lzcnt; Popcnt;
-};
+// Where an operand goes.
+pub fixed int64:AT_FIXED = 0i64;    // nowhere: the opcode implies it
+pub fixed int64:AT_REG   = 1i64;
+pub fixed int64:AT_RM    = 2i64;
+pub fixed int64:AT_VVVV  = 3i64;
+pub fixed int64:AT_LOW3  = 4i64;    // the opcode's low three bits
+pub fixed int64:AT_IS4   = 5i64;    // the top half of the last byte
+pub fixed int64:AT_MOFFS = 6i64;
+pub fixed int64:AT_DFV   = 7i64;
+pub fixed int64:AT_IMM0  = 8i64;
+pub fixed int64:AT_IMM1  = 9i64;
+pub fixed int64:AT_CODE  = 10i64;   // it is the opcode's last byte
 
-#[derive(Copy)]
-pub enum:OperandPat = {
-    None;
-    Reg8; Reg16; Reg32; Reg64; RegXmm; RegYmm;
-    Rm8; Rm16; Rm32; Rm64; RmXmm; RmYmm;
-    Mem8; Mem16; Mem32; Mem64; MemXmm; MemYmm; Mem; MemMoffs;
-    Imm; FixedReg; RegCl; FixedDx; RegSeg;
-    FixedSegEs; FixedSegCs; FixedSegSs; FixedSegDs; FixedSegFs; FixedSegGs;
-};
+// The kind of prefix.
+pub fixed int64:ENC_LEGACY = 0i64;
+pub fixed int64:ENC_VEX    = 1i64;
+pub fixed int64:ENC_EVEX   = 2i64;
+pub fixed int64:ENC_XOP    = 3i64;
+pub fixed int64:ENC_REX2   = 4i64;
 
-#[derive(Copy)]
-pub enum:OperandRoute = {
-    None; ModRmReg; ModRmRm; VexVvvv; OpcodeLow3; Imm0; Imm1; VexIs4; Fixed;
-};
+// What an immediate field holds.
+pub fixed int64:IK_NONE  = 0i64;
+pub fixed int64:IK_IB    = 1i64;
+pub fixed int64:IK_IBS   = 2i64;    // sign-extended to the operand's size
+pub fixed int64:IK_IW    = 3i64;
+pub fixed int64:IK_ID    = 4i64;
+pub fixed int64:IK_IDS   = 5i64;    // likewise
+pub fixed int64:IK_IQ    = 6i64;
+pub fixed int64:IK_REL8  = 7i64;    // a distance from the instruction's end
+pub fixed int64:IK_REL16 = 8i64;
+pub fixed int64:IK_REL32 = 9i64;
+pub fixed int64:IK_IBU   = 11i64;   // a byte from 0 to 255; IK_IB can also be one down to -255
+pub fixed int64:IK_IBN   = 12i64;   // and one from -128 to 127
+pub fixed int64:IK_ROL   = 10i64;   // a count to the left, for an instruction that goes right
 
-#[derive(Copy)]
-pub enum:EncKind = { Legacy; Vex; };
+pub fixed int64:MARK_MASK  = 1i64;    // {k1}
+pub fixed int64:MARK_ZERO  = 2i64;    // {z}
+pub fixed int64:MARK_ROUND = 4i64;    // {rn-sae} and kin
+pub fixed int64:MARK_SAE   = 8i64;    // {sae}
+pub fixed int64:MARK_RS4   = 16i64;   // the first of four registers in a row
+pub fixed int64:MARK_RS2   = 32i64;   // the first of two
+pub fixed int64:MARK_NOREP = 64i64;   // rep and repne, but for its own, make it something else
 
-#[derive(Copy)]
-pub enum:ModRmKind = {
-    None; SlashR; Slash0; Slash1; Slash2; Slash3; Slash4; Slash5; Slash6; Slash7;
-};
+pub fixed int64:FORM_LOCK  = 1i64;    // may be locked
+pub fixed int64:FORM_OSIZE = 2i64;    // an operand without a size has the mode's
+pub fixed int64:FORM_NOAPX = 4i64;    // no r16..r31
+pub fixed int64:FORM_LATE  = 8i64;    // only when {vex} is said
+pub fixed int64:FORM_NF    = 16i64;   // only when {nf} is said
+pub fixed int64:FORM_BND   = 32i64;   // may have bnd in front
+pub fixed int64:FORM_NP    = 64i64;   // o16 and o32 put no 66 in front
 
-#[derive(Copy)]
-pub enum:ImmKind = {
-    None; Ib; IbSigned; Iw; Id; IdSigned; Iq; Rel8; Rel16; Rel32; IbOne;
-};
-
-#[derive(Copy)]
-pub enum:OpSize = { O16; O32; O64; Default64; Fixed; };
-
-#[derive(Copy)]
-pub enum:VexW = { W0; W1; Wig; };
-
-#[derive(Copy)]
-pub enum:VexL = { L0; L1; Lig; };
-
-#[derive(Copy)]
-pub enum:VvvvUse = { Used; Unused; };
-
-// `allow`: bit 0 lock, bit 1 rep, bit 2 repne. `modes`: bit 0 16-bit,
-// bit 1 32-bit, bit 2 64-bit. `map`: 0 one byte, 1 0F, 2 0F38, 3 0F3A.
-// No Copy: its fields are arrays of enums, and a row is only ever read
-// where it stands in its table.
-pub struct:InsnDesc = {
-    MnemId:mnemonic;
-    uint8:modes;
-    CpuFeature:feature;
-    OperandPat[4]:ops;
-    OperandRoute[4]:route;
-    EncKind:enc;
-    uint8:prefix;
-    uint8:map;
-    uint8:opcode;
-    ModRmKind:modrm;
-    ImmKind[2]:imm;
-    OpSize:opsize;
-    VexW:vex_w;
-    VexL:vex_l;
-    VvvvUse:vvvv;
-    uint8:allow;
-};
-
-// The /digit of a ModRmKind, or -1 when it has none.
-pub func:slash_digit = int64(ModRmKind:k) pure never fails {
-    pick (k) {
-        (ModRmKind.Slash0) { pass 0i64; },
-        (ModRmKind.Slash1) { pass 1i64; },
-        (ModRmKind.Slash2) { pass 2i64; },
-        (ModRmKind.Slash3) { pass 3i64; },
-        (ModRmKind.Slash4) { pass 4i64; },
-        (ModRmKind.Slash5) { pass 5i64; },
-        (ModRmKind.Slash6) { pass 6i64; },
-        (ModRmKind.Slash7) { pass 7i64; },
-        (*) { pass 0i64 - 1i64; }
-    }
-};
+pub fixed int64:FORM2_CAN_NF = 1i64;    // takes {nf}
+pub fixed int64:FORM2_HINT   = 2i64;    // takes {pt} and {pn}
+pub fixed int64:FORM2_NOREX  = 4i64;
+pub fixed int64:FORM2_APX    = 8i64;
+pub fixed int64:FORM2_SIZED  = 16i64;   // memory must say its size
+pub fixed int64:FORM2_SIB    = 32i64;   // the address always has a SIB byte
+pub fixed int64:FORM2_FLAGS  = 64i64;   // changes the flags, so {nf} asks for something
 
 // --- relocations -------------------------------------------------------------
 //
-// The nine of doc 03 section 4.1, and RelNone, which never reaches a file.
+// Those of doc 03 section 4.1, and RelNone, which never reaches a file.
 
 #[derive(Copy)]
 pub enum:AsmRelocKind = {
     RelNone; Abs64; Pc32; Plt32; GotPcRel; Abs32; Abs32S; GotTpOff; TpOff32; Pc64;
+    Got32; Abs16; Pc16; Abs8; Pc8; GotOff64; GotPc32; Got64;
 };
 
 // The ELF type number of a relocation kind.
@@ -871,6 +381,14 @@ pub func:reloc_elf_type = int64(AsmRelocKind:k) pure never fails {
         (AsmRelocKind.GotTpOff) { pass 22i64; },
         (AsmRelocKind.TpOff32)  { pass 23i64; },
         (AsmRelocKind.Pc64)     { pass 24i64; },
+        (AsmRelocKind.Got32)    { pass 3i64; },
+        (AsmRelocKind.Abs16)    { pass 12i64; },
+        (AsmRelocKind.Pc16)     { pass 13i64; },
+        (AsmRelocKind.Abs8)     { pass 14i64; },
+        (AsmRelocKind.Pc8)      { pass 15i64; },
+        (AsmRelocKind.GotOff64) { pass 25i64; },
+        (AsmRelocKind.GotPc32)  { pass 26i64; },
+        (AsmRelocKind.Got64)    { pass 27i64; },
         (*)                     { pass 0i64; }
     }
 };

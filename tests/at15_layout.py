@@ -1,20 +1,30 @@
 #!/usr/bin/env python3
-"""AT-15. Compare branch widths, bytes and label offsets with an independent
-layout of the cascade in doc 03, then exercise the individual field limits.
+"""AT-15. Which lengths layout gives branches, displacements and immediates:
+known bytes, each checked against NASM's file as well, then the limits of
+every field.
 """
 
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from at25_thin import ObjectFile, ROOT
+sys.path.insert(0, str(ROOT / "tests/nasm"))
+from compare import difference
+
+
+def as_nasm(source, fmt="elf64"):
+    """The whole file is what NASM writes."""
+    found, _ = difference(source + "\n", fmt)
+    assert not found, (source[:200], found)
 
 
 def assemble(tmp, source, *options, error=None, warning=False):
     src, out = tmp / "case.asm", tmp / "case.o"
     src.write_text(source + "\n")
     out.unlink(missing_ok=True)
-    result = subprocess.run([ROOT / "build/npkasm", *options, src, "-o", out],
+    result = subprocess.run([ROOT / "build/npkasm", "-felf64", *options, src, "-o", out],
                             capture_output=True, text=True, timeout=60)
     log = result.stdout + result.stderr
     if error:
@@ -22,7 +32,9 @@ def assemble(tmp, source, *options, error=None, warning=False):
         assert f"NPKASM-{error}" in log, (source[:200], log)
         return
     assert result.returncode == 0, (source[:200], result.returncode, log)
-    if warning:
+    if warning == "any":
+        pass
+    elif warning:
         assert log.count("NPKASM-LAY-005") == 1, log
     else:
         assert not log, log
@@ -44,57 +56,33 @@ def chain(n):
     return "\n".join(lines)
 
 
-def reference(n, limit):
-    widths = [2] * n
-    forced = False
-    for passes in range(1, n + 2):
-        starts, ends, pos = [], [], 0
-        for w in widths:
-            starts.append(pos)
-            ends.append(pos + w)
-            pos += w + 98
-        targets = [end + 27 for end in ends[1:]] + [ends[-1] + 128]
-        delta = [t - end for t, end in zip(targets, ends)]
-        grow = [i for i, d in enumerate(delta) if widths[i] == 2 and not -128 <= d <= 127]
-        if not grow:
-            break
-        if passes == limit:
-            widths = [5] * n
-            forced = True
-        else:
-            for i in grow:
-                widths[i] = 5
-    code = bytearray(targets[-1])
-    labels = {}
-    for i, (start, w, d) in enumerate(zip(starts, widths, delta)):
-        code[start] = 0xeb if w == 2 else 0xe9
-        code[start+1:start+w] = d.to_bytes(w-1, "little", signed=True)
-        labels[f"j{i}"], labels[f"t{i}"] = start, targets[i]
-    code.extend(bytes.fromhex("e9 fb ff ff ff" if forced else "eb fe"))
-    code.extend(bytes.fromhex("eb fe e2 fe 83 c0 01"))
-    return passes, forced, labels, code
-
-
 def cascades(tmp):
-    for n, limit in [(34, 0), (34, None), (34, 35), (34, 34), (34, 4), (5000, None)]:
-        passes, forced, labels, code = reference(n, 64 if limit is None else limit)
-        if n == 34 and not forced:
-            assert passes == 35
-        options = [] if limit is None else [f"--relax-max-passes={limit}"]
-        obj = assemble(tmp, chain(n), "-w+relax-limit", *options, warning=forced)
-        assert obj.content()[".text"][3] == code, (n, limit, passes)
-        got = {s["name"]: s["value"] for s in obj.symbols}
-        assert labels.items() <= got.items() and not obj.relocs, (n, limit)
-    assemble(tmp, chain(34), "--relax-max-passes=4")
+    """Jumps that only grow because the one behind them did: each pass moves one."""
+    as_nasm(chain(34))
+    as_nasm(chain(400))
+    n = 5000            # which takes NASM too long
+    code = assemble(tmp, chain(n)).content()[".text"][3]
+    assert code[0] == 0xe9 and len(code) == n * 103 + 30 + 9, len(code)
+    # Told to stop after four passes it makes every branch long that may be,
+    # and says so. The jumps still land where they should.
+    for options, warned in (("-w+relax-limit",), True), ((), False):
+        obj = assemble(tmp, chain(34), "--relax-max-passes=4", *options, warning=warned)
+        code, labels = obj.content()[".text"][3], {s["name"]: s["value"] for s in obj.symbols}
+        for i in range(34):
+            at, to = labels[f"j{i}"], labels[f"t{i}"]
+            assert code[at] == 0xe9 and at + 5 + int.from_bytes(code[at+1:at+5], "little", signed=True) == to, i
+        assert code.endswith(bytes.fromhex("e9 fb ff ff ff eb fe e2 fe 83 c0 01"))
     assemble(tmp, chain(34), "--relax-max-passes=4", "-w+relax-limit", "-Werror", error="LAY-005")
 
 
 def cases(tmp):
-    def check(source, expected, *options):
+    def check(source, expected, *options, same=True):
         obj = assemble(tmp, source, *options)
         got = obj.content()[".text"][3]
         want = bytes.fromhex(expected)
         assert got == want and not obj.relocs, (source, got.hex(), want.hex(), obj.relocs)
+        if same:
+            as_nasm(source)
 
     for gap, first in [(127, "eb 7f"), (128, "e9 80 00 00 00")]:
         check(f"jmp end\ntimes {gap} db 0\nend: ret", first + "00"*gap + "c3")
@@ -102,8 +90,9 @@ def cases(tmp):
         check(f"start: times {gap} db 0\njmp start", "00"*gap + last)
     conditions = "o no b ae e ne be a s ns p np l ge le g".split()
     for cc, name in enumerate(conditions):
-        check(f"j{name} $\nj{name} near $", f"{0x70+cc:02x} fe 0f {0x80+cc:02x} fa ff ff ff")
-    check("jmp short $+129\njnz short $-126\njmp near $", "eb 7f 75 80 e9 fb ff ff ff")
+        check(f"j{name} $\nj{name} strict near $", f"{0x70+cc:02x} fe 0f {0x80+cc:02x} fa ff ff ff")
+    check("jmp short $+129\njnz short $-126\njmp strict near $", "eb 7f 75 80 e9 fb ff ff ff")
+    check("jmp near $", "eb fe")
     check("jmp near rax\njmp near [rax]\ncall near $", "ff e0 ff 20 e8 fb ff ff ff")
     check("loope $\nloopne $\nloop $\njrcxz $", "e1 fe e0 fe e2 fe e3 fe")
     check("times 3 jmp end\nend: ret", "eb 04 eb 02 eb 00 c3")
@@ -115,7 +104,8 @@ def cases(tmp):
     check("times 70 jmp $$", backward)
     check("jmp $+130\ntimes $-$$ jmp end\nend: ret", "e9 7d 00 00 00 eb 08 eb 06 eb 04 eb 02 eb 00 c3")
     check("times 0 jmp end\nend: ret", "c3")
-    check("times 3 add dword [rbx+$-$$], $-$$", "83 03 00 83 43 03 03 83 43 07 07")
+    check("times 3 add dword [rbx+$-$$], $-$$", "83 03 00 83 03 00 83 03 00")
+    check("%rep 3\nadd dword [rbx+$-$$], $-$$\n%endrep", "83 03 00 83 43 03 03 83 43 07 07")
     check("jmp end\nalign 16\ntimes 113 db 0\nend: ret", "eb 7f" + "90"*14 + "00"*113 + "c3")
     check("jmp end\nalign 16\ntimes 114 db 0\nend: ret", "e9 7d 00 00 00" + "90"*11 + "00"*114 + "c3")
     check("jmp end\ntimes 130-($-$$) db 0\nend: ret", "e9 7d 00 00 00" + "00"*125 + "c3")
@@ -139,7 +129,9 @@ def cases(tmp):
     check("a: add eax, b-a\ntimes 125 db 0\nb:", "05 82 00 00 00" + "00"*125)
     check("a: add eax, a-b\ntimes 126 db 0\nb:", "05 7d ff ff ff" + "00"*126)
     check("a: mov eax, [rbx+b-a]\ntimes 125 db 0\nb:", "8b 83 83 00 00 00" + "00"*125)
-    check("a: mov eax, [rbx+b-a]\ntimes 124 db 0\nb:", "8b 43 7f" + "00"*124)
+    # A byte would do here, but a label not seen yet starts out as far in an address.
+    check("a: mov eax, [rbx+b-a]\ntimes 124 db 0\nb:", "8b 83 82 00 00 00" + "00"*124)
+    check("a: mov eax, [rbx+b-a]\ntimes 121 db 0\nb:", "8b 43 7c" + "00"*121)
     check("a: mov eax, [rbx+b-b]\nb: ret", "8b 03 c3")
     check("a: mov rax, a-b\nb: ret", "48 c7 c0 f9 ff ff ff c3")
     check("a: shl eax, b-a\nb: ret", "c1 e0 03 c3")
@@ -164,22 +156,28 @@ datum: db 1""")
     assemble(tmp, "jmp short end\njmp $+130\ntimes 125 db 0\nend:", error="LAY-004")
     assemble(tmp, "jmp short end\njmp $\njmp $+130\ntimes 123 db 0\nend:",
              "--relax-max-passes=1", error="LAY-004")
-    for source in ("call short $", "loop near $", "add eax, short 1", "jmp short [rax]"):
+    for source in ("loop near $", "add eax, short 1", "extern ext\njmp short ext", "extern ext\nloop ext"):
+        as_nasm(source)
+    for source in ("call short $", "jmp short [rax]"):
         assemble(tmp, source, error="ENC-001")
-    for source in ("times 16-(end-$$) db 0\nend:", "n equ m\nm equ end-$$\ntimes n nop\nend:",
-                   "times n db 0\nn equ 3", "align n\nn equ 4", "resb n\nn equ 1",
+    for source in ("times 16-(end-$$) db 0\nend:", "times n db 0\nn equ 3", "align n\nn equ 4",
                    'incbin "x", 0, n\nn equ 1'):
         assemble(tmp, source, error="EXP-011")
+    # An equ above it will do, whatever that goes by, and so will a size.
+    for source in ("n equ m\nm equ end-$$\ntimes n&3 nop\nend:", "n equ m\nm equ 4\ntimes n db 1", "resb n\nn equ 1",
+                   "times end-start db 7\nstart: db 1, 2, 3\nend:"):
+        as_nasm(source)
     for source in ("jmp $+0x80000005", "call $-0x7ffffffc"):
         assemble(tmp, source, error="LAY-001")
-    for addr in ("byte rax+128", "rbx+0x80000000", "rel $+0x80000007"):
-        assemble(tmp, f"mov eax, [{addr}]", error="LAY-002")
-    for source in ("jmp short ext", "loop ext", "mov eax,[byte rax+ext]"):
-        assemble(tmp, "extern ext\n" + source, error="REL-001")
+    assemble(tmp, "mov eax, [rel $+0x80000007]", error="LAY-002")
+    for addr in ("byte rax+128", "rbx+0x80000000"):
+        as_nasm(f"mov eax, [{addr}]")
+        assemble(tmp, f"mov eax, [{addr}]", "-Werror=number-overflow", error="EA-005")
     for source in ("times 1<<40 dq 0", "section .bss\nresq 1<<62", "times 1<<40 jmp $",
-                   "section .text align=2147483648\nret", "times 2147483647 db 0",
+                   "times 2147483647 db 0",
                    "times 1<<30 db 0\nsection .data\ntimes 1<<30 db 1"):
         assemble(tmp, source, error="LAY-003")
+    as_nasm("section .text align=2147483648\nret")
     obj = assemble(tmp, "section .bss\nresb 2147483647")
     assert obj.content()[".bss"][2:] == (2147483647, b"")
     assemble(tmp, "jmp $+130", "--limit-output-bytes=4", error="LIM-007")
@@ -190,7 +188,7 @@ def main():
         tmp = Path(directory)
         cases(tmp)
         cascades(tmp)
-    print("AT-15 pass: field limits, 35-pass cascade, forced long forms and 5,000 chained jumps")
+    print("AT-15 pass: lengths as NASM's, field limits, forced long forms and 5,000 chained jumps")
 
 
 if __name__ == "__main__":

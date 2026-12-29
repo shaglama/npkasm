@@ -63,7 +63,7 @@ def assemble(tool, source, out, args=()):
     with open(out + ".asm", "w") as f:
         f.write(source)
     r = subprocess.run([tool, *args, out + ".asm", "-o", out] if tool == "nasm"
-                       else [tool, out + ".asm", "-o", out],
+                       else [tool, "-felf64", out + ".asm", "-o", out],
                        capture_output=True, text=True)
     return r
 

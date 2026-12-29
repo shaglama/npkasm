@@ -67,7 +67,7 @@ def check_shapes(tmp, dwarfdump):
     zero = tmp / "zero.asm"
     zero_o = tmp / "zero.o"
     zero.write_text("section .data\nval: dq 7\n")
-    run(NPKASM, "-g", zero, "-o", zero_o)
+    run(NPKASM, "-felf64", "-g", zero, "-o", zero_o)
     verify_dwarf(dwarfdump, zero_o)
     oz = ObjectFile(zero_o)
     names_z = [s["name"] for s in oz.sections]
@@ -77,7 +77,7 @@ def check_shapes(tmp, dwarfdump):
     one = tmp / "one.asm"
     one_o = tmp / "one.o"
     one.write_text("section .text\nglobal f\nf:\n mov eax, 1\n ret\n")
-    run(NPKASM, "-g", one, "-o", one_o)
+    run(NPKASM, "-felf64", "-g", one, "-o", one_o)
     verify_dwarf(dwarfdump, one_o)
     o1 = ObjectFile(one_o)
     names_1 = [s["name"] for s in o1.sections]
@@ -88,15 +88,17 @@ def check_shapes(tmp, dwarfdump):
 
     # 2 code sections + %proc: .eh_frame, .debug_rnglists, exact ELF section order (doc 03 s.4.2).
     two_o = tmp / "two.o"
-    run(NPKASM, "-g", FIXTURES / "step_main.asm", "-o", two_o)
+    run(NPKASM, "-felf64", "-g", FIXTURES / "step_main.asm", "-o", two_o)
     verify_dwarf(dwarfdump, two_o)
     o2 = ObjectFile(two_o)
     names_2 = [s["name"] for s in o2.sections]
     assert ".eh_frame" in names_2 and ".debug_rnglists" in names_2
     assert names_2.index(".text") < names_2.index(".text.cold") < names_2.index(".eh_frame")
     assert names_2.index(".eh_frame") < names_2.index(".debug_abbrev") < names_2.index(".note.GNU-stack")
-    assert names_2.index(".note.GNU-stack") < names_2.index(".rela.eh_frame") < names_2.index(".symtab")
-    assert names_2[-3:] == [".symtab", ".strtab", ".shstrtab"]
+    # What the file itself needs comes in NASM's order.
+    at = names_2.index(".note.GNU-stack") + 1
+    assert names_2[at:at + 3] == [".shstrtab", ".symtab", ".strtab"], names_2
+    assert names_2[at + 3:] == [".rela" + n for n in names_2[:at] if ".rela" + n in names_2], names_2
 
     by_name = {s["name"]: s for s in o2.sections}
     assert by_name[".debug_str"]["flags"] == 0x30 and by_name[".debug_str"]["entsize"] == 1
@@ -111,7 +113,7 @@ def check_gdb_stops(tmp, clang, lld, gdb, dwarfdump, mode, expected):
     asm_o = tmp / f"step_{mode}.o"
     exe = tmp / f"step_{mode}"
     extra = () if mode == "call" else ("--debug-macros=body",)
-    run(NPKASM, "-g", *extra, FIXTURES / "step_main.asm", "-o", asm_o)
+    run(NPKASM, "-felf64", "-g", *extra, FIXTURES / "step_main.asm", "-o", asm_o)
     verify_dwarf(dwarfdump, asm_o)
 
     run(clang, f"--ld-path={shutil.which(lld)}", "-O0", "-g", "-no-pie",
@@ -169,9 +171,9 @@ def check_prefix_map(tmp, dwarfdump):
     # 1. Relative input assembled from two different working directories.
     oa_rel = tmp / "a_rel.o"
     ob_rel = tmp / "b_rel.o"
-    run(NPKASM, "-g", "-I", "inc", f"--debug-prefix-map={dir_a}=/repro",
+    run(NPKASM, "-felf64", "-g", "-I", "inc", f"--debug-prefix-map={dir_a}=/repro",
         "step_main.asm", "-o", oa_rel, cwd=dir_a)
-    run(NPKASM, "-g", "-I", "inc", f"--debug-prefix-map={dir_b}=/repro",
+    run(NPKASM, "-felf64", "-g", "-I", "inc", f"--debug-prefix-map={dir_b}=/repro",
         "step_main.asm", "-o", ob_rel, cwd=dir_b)
     assert oa_rel.read_bytes() == ob_rel.read_bytes(), "relative --debug-prefix-map objects differ"
     verify_dwarf(dwarfdump, oa_rel)
@@ -181,9 +183,9 @@ def check_prefix_map(tmp, dwarfdump):
     # 2. Absolute input and absolute -I path from two different directories.
     oa_abs = tmp / "a_abs.o"
     ob_abs = tmp / "b_abs.o"
-    run(NPKASM, "-g", "-I", str(dir_a / "inc"), f"--debug-prefix-map={dir_a}=/repro",
+    run(NPKASM, "-felf64", "-g", "-I", str(dir_a / "inc"), f"--debug-prefix-map={dir_a}=/repro",
         str(dir_a / "step_main.asm"), "-o", oa_abs, cwd=dir_a)
-    run(NPKASM, "-g", "-I", str(dir_b / "inc"), f"--debug-prefix-map={dir_b}=/repro",
+    run(NPKASM, "-felf64", "-g", "-I", str(dir_b / "inc"), f"--debug-prefix-map={dir_b}=/repro",
         str(dir_b / "step_main.asm"), "-o", ob_abs, cwd=dir_b)
     assert oa_abs.read_bytes() == ob_abs.read_bytes(), "absolute --debug-prefix-map objects differ"
     verify_dwarf(dwarfdump, oa_abs)

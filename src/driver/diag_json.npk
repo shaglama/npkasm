@@ -12,6 +12,7 @@ use "../contracts/loc.npk".*;
 use "../contracts/session.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../source/intern.npk".*;
+use "../source/diag.npk".*;
 use "../source/pool.npk".*;
 
 func:app = NIL(List<uint8>->:buf, string:s) never fails {
@@ -42,20 +43,7 @@ func:app_json_string = NIL(List<uint8>->:buf, string:s) never fails {
     pass NIL;
 };
 
-// The place a token was written, unwinding origins token by token: the
-// body place for a token that came out of macros.
-func:written_place = Place(Session->:s, Loc:loc) never fails {
-    Loc:l = loc;
-    int64:guard = 0i64;
-    while (raw is_expansion(l) && guard < 64i64) decreases 64i64 - guard {
-        guard += 1i64;
-        ExpId:e = raw loc_exp(l);
-        int64:at = s.exps[e.i].first + (raw loc_exp_token(l));
-        if (at < 0i64 || at >= s.exp_origins.count) { break; }
-        l = s.exp_origins[at];
-    }
-    pass raw place_of(s, l);
-};
+func:written_place = Place(Session->:s, Loc:loc) never fails { pass raw place_of(s, raw written_loc(s, loc)); };
 
 func:app_place = NIL(Session->:s, List<uint8>->:buf, Place:p) never fails {
     drop app(buf, "{\"file\": ");
@@ -139,7 +127,6 @@ pub func:write_report = NIL(Session->:s, int64:exit_code) never fails {
     // Out through the pool, which is scratch that only grows.
     int64:at = s.text.count;
     for (int64:i in 0i64...buf.count) { drop list_push(@s.text, buf[i]); }
-    Result<NIL>:w = nio_put(@s.err, raw text_of(s, at, buf.count));
-    if (w.is_error) { s.broken_output = true; }
+    drop put_messages(s, raw text_of(s, at, buf.count));
     pass NIL;
 };

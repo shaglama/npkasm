@@ -1,0 +1,547 @@
+=== label no colon data
+msg db "hi",0
+len equ $-msg
+ dd msg
+=== label no colon insn
+start mov eax, 1
+ jmp start
+=== label alone no colon
+foo
+ dd foo
+=== bracket directives
+[bits 64]
+[section .data]
+[global x]
+x: db 1
+[default rel]
+ mov eax,[x]
+=== uninit in bss
+section .bss
+x: resb 1
+y resd 2
+=== db question
+section .bss
+ db ?
+ dw ?
+=== db question in text
+ db ?, 1
+=== dup
+ db 3 dup (1,2)
+ dw 2 dup (?)
+=== dup paren list
+ db (1,2,3)
+ db 2 dup (3 dup (0), 1)
+=== dz
+ dz "x"
+=== resz
+section .bss
+ resz 2
+=== res plural
+section .bss
+ resb 4
+ reso 1
+ resy 1
+ rest 1
+=== absolute
+absolute 100
+a: resb 4
+b: resw 1
+section .text
+ mov eax, b
+=== cpu
+cpu x64
+ nop
+=== use32 bin
+use32
+ mov eax,1
+=== use32 bin bin
+use32
+ mov eax,1
+ mov ax,1
+=== use16 bin
+use16
+ mov eax,1
+=== static
+static foo
+foo: db 1
+=== required
+required foo
+=== extern unused
+extern foo
+ nop
+=== extern then defined
+extern foo
+foo: nop
+=== global undefined
+global foo
+ nop
+=== global extern
+global foo
+extern foo
+ dd foo
+=== global after
+foo: nop
+global foo
+=== global size
+global foo:function (foo.end-foo)
+foo: nop
+ ret
+.end:
+=== global data size
+global foo:data 4
+section .data
+foo: dd 1
+=== global hidden
+global foo:function hidden
+foo: ret
+=== common
+common c 16:8
+ mov rax, c
+=== section attrs
+section .foo progbits alloc exec nowrite align=32
+ nop
+=== section align
+section .text align=64
+ nop
+=== sections custom
+section .mydata write
+ db 1
+section .rodata.str
+ db 1
+section .data.rel
+ dd 1
+section .bss.x
+ resb 1
+section .text.hot
+ nop
+section .ldata
+ db 1
+section .lbss
+ resb 1
+section .lrodata
+ db 2
+section .comment
+ db 3
+=== sectalign
+section .data
+sectalign 32
+ db 1
+=== sectalign off
+section .data
+sectalign off
+ align 64
+ db 1
+=== align db 0
+section .data
+ db 1
+ align 8, db 0
+ db 2
+=== align db ff
+section .data
+ db 1
+ align 8, db 0xff
+ db 2
+=== align resb
+section .bss
+ resb 1
+ align 16, resb 1
+ resb 1
+=== alignb
+section .bss
+ resb 1
+alignb 8
+ resb 1
+=== align nop
+ db 1
+ align 8, nop
+ db 2
+=== smartalign
+%use smartalign
+ db 1
+ align 16
+ db 2
+=== smartalign modes
+%use smartalign
+alignmode p6, 32
+ db 1
+ align 16
+ db 2
+=== smartalign generic
+%use smartalign
+alignmode generic, 32
+ db 1
+ align 16
+ db 2
+=== smartalign k7
+%use smartalign
+alignmode k7
+ db 1
+ align 32
+ db 2
+=== smartalign k8
+%use smartalign
+alignmode k8, 32
+ db 1
+ align 32
+ db 2
+=== smartalign nop
+%use smartalign
+alignmode nop
+ db 1
+ align 32
+ db 2
+=== times instr
+ times 3 nop
+ times 4-($-$$) db 0
+=== times label
+lab: times 3 db 1
+ dd lab
+=== times 0
+ times 0 db 1
+ nop
+=== times dollar
+ times 3 dd $
+=== strings numeric
+ mov eax, 'abcd'
+ mov ax, 'ab'
+ dw 'abc'
+ dd 'a','bcdef'
+ dq 'ab'
+=== backtick
+ db `\n\t\0\x41\u263a\101`
+=== nums
+ db 0b101, 101b, 0o17, 17q, 0x1f, 1fh, 0d10, 10d, 1010y, $1f, 0q7,0h1f, 1_000 & 0xff
+=== float data
+ dw 1.5
+ dd 1.5, -2.25, 1e10
+ dq 3.14159, 1e-300
+ dt 1.0
+ do 1.0
+=== float special
+ dd __?Infinity?__, -__?Infinity?__, __?NaN?__, __?SNaN?__
+ dq __Infinity__, __QNaN__
+=== float funcs
+ dd __?float32?__(1.5)
+ mov eax, __float32__(1.5)
+ mov rax, __float64__(3.0)
+ dw __float16__(1.0)
+ db __float8__(1.0)
+=== float point end
+ dd 1.
+ dd 5.e3
+=== unicode
+ db __utf16__(`ab\u263a`), __utf32__(`ab`)
+ dw __?utf16le?__("hi")
+=== expr ops
+ dd 7/2, -7//2, 7%3, -7%%3, 1<<4, 256>>4, ~5&0xff, !5, !0, 5^3, 5|2, 5&4
+ dd 1==1, 1!=2, 1<2, 1>2, 1<=1, 2>=3, 1&&0, 1||0, 1^^1, 1<=>2
+ dd 1?2:3, 0?2:3
+ dd -1>>>1, -8>>>1
+=== expr div neg
+ dq -7/2
+ dq 1<<63
+=== seg expr
+ dd ($-$$)
+ dd $$
+ dq $
+=== ea forms
+default rel
+ mov eax,[rax]
+ mov eax,[rax+rbx*4+8]
+ mov eax,[rax*2]
+ mov eax,[rax*3]
+ mov eax,[rax*5+4]
+ mov eax,[nosplit rax*2]
+ mov eax,[rax+rax]
+ mov eax,[rsp]
+ mov eax,[rsp+rax]
+ mov eax,[rax+rsp]
+ mov eax,[rbp]
+ mov eax,[r13]
+ mov eax,[r12]
+ mov eax,[4*rax+rbx]
+ mov eax,[rbx+2*4*rax]
+ mov eax,[(rax+4)*2]
+=== ea regs mult
+ mov eax,[rax+rbx+rax]
+ mov eax,[rax*4+rax*1]
+ mov eax,[rax-rax+rbx]
+=== ea comma mib
+ mov eax,[rax,rbx*2]
+=== ea seg
+ mov eax,[fs:0]
+ mov eax,[fs:rax]
+ mov eax, fs:[rax]
+ mov rax,[gs:0x28]
+ mov eax,[es:rax]
+ fs mov eax,[rax]
+=== ea abs
+ mov eax,[0x1000]
+ mov eax,[abs 0x1000]
+ mov rax,[qword 0x1122334455667788]
+ mov al,[qword 0x1122334455667788]
+ mov eax,[dword 0x1000]
+=== ea rel num
+ mov eax,[rel 0x1000]
+=== a32
+ a32 mov eax,[rax]
+=== a32b
+ mov eax,[eax]
+ a32 lodsb
+ o16 push 5
+ o64 push rax
+=== prefix words
+;differs: notrack
+ rep movsb
+ repne scasb
+ lock add [rax],eax
+ rep ret
+ bnd ret
+ xacquire lock add [rax],eax
+ xrelease lock add [rax],eax
+ notrack jmp rax
+ repz cmpsb
+=== prefix alone
+ lock
+ rep
+=== wait
+ wait
+ fwait
+=== branches
+a:
+ jmp a
+ jmp short a
+ jmp near a
+ je a
+ je near a
+ call a
+ jmp b
+ je b
+ jmp near b
+ jmp strict near b
+ jmp strict near a
+ times 200 nop
+b:
+=== jmp numeric
+;differs: branch-number
+ jmp 0x100
+ call 0x100
+=== loop
+a: loop a
+ loop a, ecx
+ loop a, rcx
+ loope a
+ jrcxz a
+ jecxz a
+=== jmp far
+ jmp far [rax]
+ call far [rax]
+ jmp far dword [rax]
+ jmp far qword [rax]
+=== strict
+ add eax, strict dword 1
+ push strict dword 1
+ push strict byte 1
+ mov rax, strict dword 1
+ mov rax, strict qword 1
+ mov rax, qword 1
+ push dword 1
+ push qword 1
+ push word 1
+=== imm sizes
+ mov rax, 0x80000000
+ mov rax, 0xffffffff
+ mov rax, -1
+ mov rax, 0xffffffffffffffff
+ mov rax, 0x100000000
+ mov eax, -1
+ add rax, 0xffffffffffffffff
+ add rax, 0x80000000
+=== imm overflow warn
+ mov al, 0x1ff
+ add eax, 0x1ffffffff
+ db 256, -129
+ dw 65536
+=== imm add rax big
+ and rax, 0xfffffffffffffff0
+ cmp rax, 0xffffffff
+=== orphan
+.l: nop
+ jmp .l
+=== local labels
+a: 
+.x: nop
+b:
+.x: jmp a.x
+ jmp .x
+..@foo: nop
+ jmp .x
+=== special dotdot
+..start:
+ nop
+=== equ redef
+a equ 5
+a equ 5
+=== equ label
+x: equ 5
+ db x
+=== equ local
+foo:
+.x equ 5
+ db .x, foo.x
+=== equ reloc
+a: nop
+b equ a+4
+ dd b
+global b
+=== label reg name
+$eax: nop
+ jmp $eax
+=== redefine same
+a: 
+a: nop
+=== case
+ MOV EAX, EBX
+ Mov Eax, [RAX+Rbx*2]
+=== incbin
+ incbin "f.bin"
+ incbin "f.bin",1
+ incbin "f.bin",1,2
+;file f.bin: abcdef
+=== incbin past
+;warnings differ
+ incbin "f.bin",10
+;file f.bin: abcdef
+=== struc
+struc foo
+.a: resb 1
+.b: resw 2
+.c resd 1
+endstruc
+ dd foo.b, foo_size
+x: istruc foo
+at foo.a, db 1
+at .b, dw 2,3
+iend
+=== struc offset
+struc foo, 8
+.a: resb 4
+.b: resd 1
+endstruc
+ dd foo.a, foo.b, foo_size
+=== struc in fields
+struc foo
+ .a resq 1
+ alignb 16
+ .b resb 1
+ nonlocal: resb 2
+endstruc
+ dd foo.b, foo_size
+=== default forms
+default rel
+default abs
+default bnd
+default nobnd
+=== comment forms
+ nop ; hi
+; just comment
+=== quote in comment
+ nop ; don't
+=== cr lf
+ nop
+=== lea forms
+ lea rax,[rax+rbx]
+ lea eax,[rax]
+ lea rax,[rel foo]
+ lea rax,[foo]
+foo:
+=== seg operator
+ mov ax, seg foo
+foo:
+=== wrt
+extern foo
+ call foo wrt ..plt
+ mov rax,[rel foo wrt ..got]
+ mov rax,[rel foo wrt ..gotpcrel]
+ dq foo wrt ..sym
+ dd foo wrt ..gotoff
+=== wrt tls
+extern foo
+ mov rax,[rel foo wrt ..tlsie]
+=== osabi
+osabi 3
+ nop
+=== long line
+ db 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20
+=== bin sections bin
+org 0x7c00
+section .data
+d: db 1
+section .text
+ mov si, d
+section .bss
+b: resb 4
+ section .text
+ mov si, b
+=== bin align bin
+section .text align=16
+ db 1
+section .data align=16
+ db 2
+=== bin follows bin
+section .text
+ db 1
+section .foo follows=.text vstart=0x100
+x: db 2
+ dw x
+=== bin start bin
+section .text
+ db 1
+section .foo start=0x20
+x: db 2
+ dw x
+=== bin syms bin
+section .text
+ db 1
+section .data
+ dw section..data.start
+ dw section..data.vstart
+=== org twice bin
+org 5
+org 6
+=== bin default bits bin
+ mov ax,1
+=== bin times bin
+ jmp $
+ times 510-($-$$) db 0
+ dw 0xaa55
+=== o16 bin
+bits 32
+ mov ax,[bx+si]
+ a16 lodsb
+ o16 ret
+ retw
+ retd
+=== 16bit far bin
+ jmp 0x10:0x100
+ jmp dword 8:0x100
+ call 1:2
+ mov ax,[es:di]
+ les di,[bx]
+ lgdt [bx]
+ retf
+ iret
+ int 0x10
+=== mov seg
+ mov ds, ax
+ mov ds, eax
+ mov ax, ds
+ mov eax, ds
+ mov rax, ds
+ mov [rax], ds
+ mov word [rax], ds
+=== mov cr
+ mov cr0, rax
+ mov rax, cr3
+ mov rax, dr7
+ mov cr8, rax

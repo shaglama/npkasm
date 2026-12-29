@@ -91,25 +91,17 @@ def main():
             f.write(SOURCE)
         o1 = os.path.join(tmp, "npk.o")
         o2 = os.path.join(tmp, "nasm.o")
-        r1 = subprocess.run([os.path.join(ROOT, "build", "npkasm"), src, "-o", o1],
+        r1 = subprocess.run([os.path.join(ROOT, "build", "npkasm"), "-felf64", src, "-o", o1],
                             capture_output=True, text=True)
         assert r1.returncode == 0, r1.stdout + r1.stderr
         subprocess.run(["nasm", "-f", "elf64", src, "-o", o2], check=True, capture_output=True)
         a, b = ObjectFile(o2), ObjectFile(o1)
         ac = {k: v for k, v in a.content().items()}
         bc = {k: v for k, v in b.content().items() if k != ".note.GNU-stack"}
-        # Two sections differ exactly as doc 01 section 6 says npkasm's
-        # defaults should (class T): .init_array carries W, .note.* is a
-        # real NOTE. Verify npkasm's shape against the document's table
-        # and compare the rest against the reference.
-        assert bc[".init_array"][:2] == (14, 3), bc[".init_array"]
-        assert bc[".note.build"][:2] == (7, 2), bc[".note.build"]
-        assert ac[".init_array"][3] == bc[".init_array"][3] and ac[".note.build"][3] == bc[".note.build"][3]
-        for k in (".init_array", ".note.build", ".text"):
-            del ac[k], bc[k]
+        del ac[".text"], bc[".text"]
         assert ac == bc, "section contents differ:\n" + "\n".join(
             f" {k}: nasm={ac.get(k)} npkasm={bc.get(k)}" for k in sorted(set(ac) | set(bc)) if ac.get(k) != bc.get(k))
-        # And the class-X choice in .text: a call to a weak symbol
+        # The class-X choice in .text: a call to a weak symbol
         # defined here keeps its R_X86_64_PC32 so a strong definition
         # elsewhere can still replace it; the reference folds it away.
         assert (6, 2, "weak_fn", -4) in b.relocs[".text"], b.relocs

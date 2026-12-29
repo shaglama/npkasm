@@ -1,11 +1,25 @@
 // The expression rules of doc 01 section 3, shared by the preprocessor
-// and the parser (WP-10): one evaluator for both times. At preprocessor
-// time (`pp` true) a label or $ is refused, because no address exists yet.
+// and the parser (WP-10): one evaluator for both times.
 //
-// Every value is a 64-bit pattern with one class. + and - with an Abs keep
-// the class. Fixed places within one section cancel. An external, weak
-// or other-section symbol minus a fixed place here yields Diff. Every
-// other operator wants Abs on both sides.
+// A value is a number plus whole multiples of places: sections' starts, and
+// symbols only the linker knows. Adding, subtracting and multiplying by a
+// number work on all of it, and places can cancel on the way: `b - a` is a
+// number when both are in one section. Everything else wants plain numbers.
+// What's left at the end has to be something a field can hold: a number,
+// one place, or one place less a place in the section it's used in.
+//
+// Nearly every expression is a number or `symbol + number`, so `quick` is
+// tried first. It gives up without a word where it doesn't know the answer,
+// and `sum_of` then works it out in full and says what's wrong.
+//
+// At preprocessor time (AT_PP) labels stand where layout has them so far:
+// see layout/early.npk.
+//
+// While layout is at work (Session.placing), an equ is what it came to where
+// it stands, which can be a pass behind the labels it names. A name that has
+// no place at all yet is UNKNOWN, and so is any sum with it in it, whatever
+// else there is. That's how NASM goes about it: with `f` and `g` still to
+// come, f + 5 - g is 0, but f - g + 5 is 5.
 
 mod:expr_eval;
 
@@ -16,191 +30,436 @@ use "../contracts/ast.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
+use "../layout/early.npk".*;
 
 func:abs_of = Value(uint64:bits) never fails {
     pass Value{ class: ValueClass.Abs, bits: bits, sec: NO_SEC, sym: NO_SYM, place: NO_LOC };
 };
 
+// `off` bytes into an absolute section that starts at `base`.
+func:absolute_place = Value(Value:base, uint64:off) never fails {
+    Value:v = base;
+    v.bits = v.bits +% off;
+    pass v;
+};
+
 func:as_signed = int64(uint64:bits) pure never fails { pass bits =>! int64; };
 
-func:eval_at = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, bool:pp, int64:depth) never fails {
-    ExprNode:n = s.exprs[e.i];
-    if (depth > 128i64) {
-        drop err(s, n.loc, EXP_CLASSES, "this expression refers to itself");
-        pass raw abs_of(0u64);
-    }
-    pick (n.op) {
-        (ExprOp.Const) { pass raw abs_of(n.value); },
-        (ExprOp.Dollar) {
-            if (pp) { drop err(s, n.loc, EXP_PP_LABEL, ""); pass raw abs_of(0u64); }
-            pass Value{ class: ValueClass.Sec, bits: at, sec: sec, sym: NO_SYM, place: n.loc };
+// x op y on numbers. What's returned is 0, or the code of what's wrong:
+// then `out` is what the operation comes to all the same.
+pub func:arith = int64(ExprOp:op, uint64:x, uint64:y, uint64->:out) never fails {
+    int64:sx = raw as_signed(x);
+    int64:sy = raw as_signed(y);
+    int64:apart = raw as_signed(x -% y);
+    bool:wraps = (sx < sy) != (apart < 0i64);
+    uint64:v = 0u64;
+    int64:trouble = 0i64;
+    pick (op) {
+        (ExprOp.Add) { v = x +% y; },
+        (ExprOp.Sub) { v = x -% y; },
+        (ExprOp.Mul) { v = x *% y; },
+        (ExprOp.DivU) { if (y == 0u64) { trouble = EXP_DIV_ZERO; } else { v = x / y; } },
+        (ExprOp.ModU) { if (y == 0u64) { trouble = EXP_DIV_ZERO; } else { v = x % y; } },
+        (ExprOp.DivS) {
+            if (y == 0u64) { trouble = EXP_DIV_ZERO; }
+            else if (sx == 0i64 - 9223372036854775807i64 - 1i64 && y == ~0u64) { trouble = EXP_DIV_OVER; }
+            else { v = (sx / sy) =>! uint64; }
         },
-        (ExprOp.DollarDollar) {
-            if (pp) { drop err(s, n.loc, EXP_PP_LABEL, ""); pass raw abs_of(0u64); }
-            pass Value{ class: ValueClass.Sec, bits: 0u64, sec: sec, sym: NO_SYM, place: n.loc };
+        (ExprOp.ModS) {
+            if (y == 0u64) { trouble = EXP_DIV_ZERO; }
+            else if (sx == 0i64 - 9223372036854775807i64 - 1i64 && y == ~0u64) { trouble = EXP_DIV_OVER; }
+            else { v = (sx % sy) =>! uint64; }
         },
-        (ExprOp.Sym) {
-            if (pp) { drop err(s, n.loc, EXP_PP_LABEL, raw name_of(s, s.syms[n.sym.i].name)); pass raw abs_of(0u64); }
-            AsmSym:sym = s.syms[n.sym.i];
-            pick (sym.kind) {
-                (SymKind.LabelSym) {
-                    pass Value{ class: ValueClass.Sec, bits: sym.value, sec: sym.sec, sym: n.sym, place: n.loc };
-                },
-                (SymKind.EquSym) {
-                    Value:v = raw eval_at(s, sym.equ, sym.sec, sym.value, pp, depth + 1i64);
-                    if (v.class == ValueClass.Diff && sym.sec.i != sec.i) {
-                        drop err(s, n.loc, EXP_CLASSES, "the subtracted place is in a different section");
-                        pass raw abs_of(0u64);
-                    }
-                    pass v;
-                },
-                (*) {
-                    // External, common, and not-yet-defined alike: the name
-                    // plus nothing. Layout says at the end which of them
-                    // were never defined.
-                    pass Value{ class: ValueClass.Ext, bits: 0u64, sec: NO_SEC, sym: n.sym, place: n.loc };
-                }
+        // The processor's own shifts count in 6 bits, and so do these.
+        (ExprOp.Shl) { v = x << (y & 63u64); if (y > 63u64) { trouble = EXP_SHIFT; } },
+        (ExprOp.ShrL) { v = x >> (y & 63u64); if (y > 63u64) { trouble = EXP_SHIFT; } },
+        (ExprOp.ShrA) { v = (sx >> ((y & 63u64) =>! int64)) =>! uint64; if (y > 63u64) { trouble = EXP_SHIFT; } },
+        (ExprOp.RotL) {
+            uint64:by = y & 63u64;
+            v = is (by == 0u64) : x : (x << by) | (x >> (64u64 - by));
+        },
+        (ExprOp.BitAnd) { v = x & y; },
+        (ExprOp.BitOr) { v = x | y; },
+        (ExprOp.BitXor) { v = x ^ y; },
+        (ExprOp.Eq) { v = is (x == y) : 1u64 : 0u64; },
+        (ExprOp.Ne) { v = is (x != y) : 1u64 : 0u64; },
+        // Like NASM's, these ask for the sign of the difference in 64 bits.
+        // It's the wrong one when the two are 2^63 or more apart.
+        (ExprOp.Lt) { v = is (apart < 0i64) : 1u64 : 0u64; if (wraps) { trouble = EXP_FAR; } },
+        (ExprOp.Le) { v = is (apart <= 0i64) : 1u64 : 0u64; if (wraps) { trouble = EXP_FAR; } },
+        (ExprOp.Gt) { v = is (apart > 0i64) : 1u64 : 0u64; if (wraps) { trouble = EXP_FAR; } },
+        (ExprOp.Ge) { v = is (apart >= 0i64) : 1u64 : 0u64; if (wraps) { trouble = EXP_FAR; } },
+        (ExprOp.Cmp3) { v = is (apart < 0i64) : ~0u64 : (is (apart > 0i64) : 1u64 : 0u64); if (wraps) { trouble = EXP_FAR; } },
+        (ExprOp.LogAnd) { v = is (x != 0u64 && y != 0u64) : 1u64 : 0u64; },
+        (ExprOp.LogOr) { v = is (x != 0u64 || y != 0u64) : 1u64 : 0u64; },
+        (ExprOp.LogXor) { v = is ((x != 0u64) != (y != 0u64)) : 1u64 : 0u64; },
+        (ExprOp.Log2) {
+            uint64:left = x;
+            while (left > 1u64) decreases left { left = left >> 1u64; v += 1u64; }
+            if (x == 0u64 || (x & (x -% 1u64)) != 0u64) {
+                if (y == LOG2_EXACT) { trouble = EXP_NO_LOG2; }
+                if (y == LOG2_WARN) { trouble = EXP_LOG2_DOWN; }
+                if (y == LOG2_CEIL && x != 0u64) { v += 1u64; }
             }
         },
         (*) { }
     }
-    // One operand first, for the operators that have only one.
-    if (n.op == ExprOp.Neg || n.op == ExprOp.LogNot || n.op == ExprOp.BitNot) {
-        Value:a = raw eval_at(s, n.lhs, sec, at, pp, depth + 1i64);
-        if (a.class != ValueClass.Abs) {
-            drop err(s, n.loc, EXP_CLASSES, "");
-            pass raw abs_of(0u64);
-        }
+    <-out = v;
+    pass trouble;
+};
+
+// When an expression is worked out.
+fixed int64:AT_LAYOUT = 0i64;
+fixed int64:AT_PP     = 1i64;     // by the preprocessor
+
+// All that's known of a name before a layout pass has come to it. It looks
+// like an external symbol, but for having no name.
+fixed Value:UNKNOWN = Value{ class: ValueClass.Ext, bits: 0u64, sec: NO_SEC, sym: NO_SYM, place: NO_LOC };
+
+pub func:is_unknown = bool(Value:v) never fails { pass v.class == ValueClass.Ext && v.sec.i == 0i64 && v.sym.i == 0i64; };
+
+pub func:has_place = bool(AsmSym:sym) never fails { pass sym.kind == SymKind.LabelSym || sym.kind == SymKind.EquSym; };
+
+fixed int64:TOO_DEEP = 2000i64;
+
+func:give_up = Value(Session->:s) never fails {
+    s.gave_up = true;
+    pass raw abs_of(0u64);
+};
+
+func:quick = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage, int64:depth) never fails {
+    ExprNode:n = s.exprs[e.i];
+    if (depth > TOO_DEEP || s.gave_up) { pass raw give_up(s); }
+    pick (n.op) {
+        (ExprOp.Const) { pass raw abs_of(n.value); },
+        (ExprOp.Dollar) {
+            s.eval_moves = true;
+            uint64:off = at;
+            if (stage != AT_LAYOUT) { drop tell_place(s); }
+            ExprId:base = s.sections[sec.i].base;
+            if (base.i != 0i64) { pass raw absolute_place(raw quick(s, base, NO_SEC, 0u64, stage, depth + 1i64), off); }
+            pass Value{ class: ValueClass.Sec, bits: off, sec: sec, sym: NO_SYM, place: n.loc };
+        },
+        (ExprOp.DollarDollar) {
+            ExprId:base = s.sections[sec.i].base;
+            if (base.i != 0i64) { pass raw quick(s, base, NO_SEC, 0u64, stage, depth + 1i64); }
+            pass Value{ class: ValueClass.Sec, bits: 0u64, sec: sec, sym: NO_SYM, place: n.loc };
+        },
+        (ExprOp.Sym) {
+            SymId:id = is (stage == AT_LAYOUT || n.sym.i != 0i64) : n.sym : s.names[n.value =>! int64].sym;
+            AsmSym:sym = s.syms[id.i];
+            if (stage != AT_LAYOUT) {
+                if (sym.kind == SymKind.Undef) { pass raw give_up(s); }
+                if (raw has_place(sym)) { drop tell_place(s); }
+            }
+            if (!sym.known && raw has_place(sym)) {
+                s.eval_moves = true;
+                if (s.placing) { pass UNKNOWN; }
+            }
+            if (sym.kind == SymKind.LabelSym) {
+                s.eval_moves = true;
+                ExprId:base = s.sections[sym.sec.i].base;
+                if (base.i != 0i64) { pass raw absolute_place(raw quick(s, base, NO_SEC, 0u64, stage, depth + 1i64), sym.value); }
+                pass Value{ class: ValueClass.Sec, bits: sym.value, sec: sym.sec, sym: id, place: n.loc };
+            }
+            if (sym.kind == SymKind.EquSym) {
+                Value:v = is (s.placing || stage == AT_PP) : s.equ_now[id.i] : raw quick(s, sym.equ, sym.sec, sym.value, stage, depth + 1i64);
+                if (v.class == ValueClass.Diff && sym.sec.i != sec.i) { pass raw give_up(s); }
+                pass v;
+            }
+            // External, common, and not-yet-defined alike: the name plus
+            // nothing. Layout says at the end which were never defined.
+            pass Value{ class: ValueClass.Ext, bits: 0u64, sec: NO_SEC, sym: id, place: n.loc };
+        },
+        (*) { }
+    }
+    Value:a = raw quick(s, n.lhs, sec, at, stage, depth + 1i64);
+    if (n.op == ExprOp.Neg || n.op == ExprOp.LogNot || n.op == ExprOp.BitNot || n.op == ExprOp.Ternary) {
+        if (a.class != ValueClass.Abs) { pass raw give_up(s); }
         if (n.op == ExprOp.Neg) { pass raw abs_of(0u64 -% a.bits); }
         if (n.op == ExprOp.LogNot) { pass raw abs_of(is (a.bits == 0u64) : 1u64 : 0u64); }
-        pass raw abs_of(~a.bits);
+        if (n.op == ExprOp.BitNot) { pass raw abs_of(~a.bits); }
+        pass raw quick(s, is (a.bits != 0u64) : n.rhs : n.third, sec, at, stage, depth + 1i64);
     }
-    Value:a = raw eval_at(s, n.lhs, sec, at, pp, depth + 1i64);
-    if (n.op == ExprOp.Ternary) {
-        if (a.class != ValueClass.Abs) {
-            drop err(s, n.loc, EXP_CLASSES, "");
+    Value:b = raw quick(s, n.rhs, sec, at, stage, depth + 1i64);
+    if (a.class == ValueClass.Abs && b.class == ValueClass.Abs) {
+        uint64:v = 0u64;
+        if ((raw arith(n.op, a.bits, b.bits, @v)) != 0i64) { pass raw give_up(s); }
+        pass raw abs_of(v);
+    }
+    if (n.op != ExprOp.Add && n.op != ExprOp.Sub) { pass raw give_up(s); }
+    if (raw is_unknown(a) || raw is_unknown(b)) { pass raw give_up(s); }
+    bool:add = n.op == ExprOp.Add;
+    uint64:joined = is (add) : a.bits +% b.bits : a.bits -% b.bits;
+    if (b.class == ValueClass.Abs) { a.bits = joined; pass a; }
+    if (add && a.class == ValueClass.Abs) { b.bits = joined; pass b; }
+    if (add || b.class != ValueClass.Sec || (raw is_weak(s, b.sym))) { pass raw give_up(s); }
+    if (a.class == ValueClass.Sec && a.sec.i == b.sec.i && !(raw is_weak(s, a.sym))) { pass raw abs_of(joined); }
+    if ((a.class == ValueClass.Sec || a.class == ValueClass.Ext) && b.sec.i == sec.i) {
+        pass Value{ class: ValueClass.Diff, bits: joined, sec: a.sec, sym: a.sym, place: n.loc };
+    }
+    pass raw give_up(s);
+};
+
+// A weak definition can be replaced at link time, so its place is no fixed
+// place in its section.
+func:is_weak = bool(Session->:s, SymId:sym) never fails { pass sym.i != 0i64 && s.syms[sym.i].bind == 2u8; };
+
+// --- in full -----------------------------------------------------------------
+
+fixed int64:TERMS = 6i64;
+
+// bits + times[0] * place[0] + ... A place is a section's start (`sec`, with
+// a symbol in it that was named, for messages and relocations), or a symbol
+// that's known by name only (`sec` is NO_SEC).
+struct:Sum = {
+    uint64:bits;
+    int64:n;
+    uint64[6]:times;
+    SecId[6]:sec;
+    SymId[6]:sym;
+};
+
+func:number_sum = Sum(uint64:bits) never fails {
+    pass Sum{ bits: bits, n: 0i64, times: [], sec: [], sym: [] };
+};
+
+func:place_sum = Sum(uint64:bits, SecId:sec, SymId:sym) never fails {
+    Sum:r = raw number_sum(bits);
+    r.n = 1i64;
+    r.times[0i64] = 1u64;
+    r.sec[0i64] = sec;
+    r.sym[0i64] = sym;
+    pass r;
+};
+
+// a + times * b
+func:joined = Sum(Session->:s, Sum:a, Sum:b, uint64:times, Loc:loc) never fails {
+    Sum:r = a;
+    r.bits = r.bits +% times *% b.bits;
+    for (int64:i in 0i64...b.n) {
+        int64:k = 0i64;
+        while (k < r.n && !(r.sec[k].i == b.sec[i].i && (b.sec[i].i != 0i64 || r.sym[k].i == b.sym[i].i))) decreases r.n - k { k += 1i64; }
+        uint64:more = times *% b.times[i];
+        if (k == TERMS) { drop err(s, loc, EXP_CLASSES, ""); pass r; }
+        if (k == r.n) { r.n += 1i64; r.times[k] = 0u64; r.sec[k] = b.sec[i]; r.sym[k] = b.sym[i]; }
+        r.times[k] = r.times[k] +% more;
+        if ((more =>! int64) > 0i64) { r.sym[k] = b.sym[i]; }
+        if (r.times[k] == 0u64) {
+            r.n -= 1i64;
+            r.times[k] = r.times[r.n];
+            r.sec[k] = r.sec[r.n];
+            r.sym[k] = r.sym[r.n];
+        }
+    }
+    for (int64:k in 0i64...r.n) {
+        if (r.sec[k].i != 0i64 || r.sym[k].i != 0i64) { continue; }
+        Sum:unknown = raw place_sum(0u64, NO_SEC, NO_SYM);
+        unknown.times[0i64] = r.times[k];
+        pass unknown;
+    }
+    pass r;
+};
+
+func:sum_of = Sum(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage, int64:depth) never fails {
+    ExprNode:n = s.exprs[e.i];
+    if (depth > TOO_DEEP) {
+        drop err(s, n.loc, EXP_CLASSES, "this expression refers to itself, or is too deep");
+        pass raw number_sum(0u64);
+    }
+    if (n.op == ExprOp.Const) { pass raw number_sum(n.value); }
+    if (n.op == ExprOp.Dollar || n.op == ExprOp.DollarDollar) {
+        uint64:off = 0u64;
+        if (n.op == ExprOp.Dollar) {
+            s.eval_moves = true;
+            off = at;
+            if (stage != AT_LAYOUT) { drop tell_place(s); }
+        }
+        pass raw spot(s, sec, off, NO_SYM, stage, depth);
+    }
+    if (n.op == ExprOp.Sym) {
+        SymId:id = is (stage == AT_LAYOUT || n.sym.i != 0i64) : n.sym : s.names[n.value =>! int64].sym;
+        AsmSym:sym = s.syms[id.i];
+        if (stage != AT_LAYOUT) {
+            s.syms[id.i].said = sym.said | SAID_USED;
+            if (sym.kind == SymKind.Undef) {
+                drop err(s, n.loc, EXP_NOT_YET, raw name_of(s, is (id.i != 0i64) : sym.name : StrId{ i: n.value =>! int64 }));
+                pass raw number_sum(0u64);
+            }
+            if (raw has_place(sym)) { drop tell_place(s); }
+        }
+        if (!sym.known && raw has_place(sym)) {
+            s.eval_moves = true;
+            if (s.placing) { pass raw place_sum(0u64, NO_SEC, NO_SYM); }
+        }
+        if (sym.kind == SymKind.LabelSym) {
+            s.eval_moves = true;
+            pass raw spot(s, sym.sec, sym.value, id, stage, depth);
+        }
+        if (sym.kind == SymKind.EquSym) {
+            if ((s.placing || stage == AT_PP) && s.equ_now[id.i].class == ValueClass.Abs) { pass raw number_sum(s.equ_now[id.i].bits); }
+            pass raw sum_of(s, sym.equ, sym.sec, sym.value, stage, depth + 1i64);
+        }
+        pass raw place_sum(0u64, NO_SEC, id);
+    }
+    Sum:a = raw sum_of(s, n.lhs, sec, at, stage, depth + 1i64);
+    if (n.op == ExprOp.Neg) { pass raw joined(s, raw number_sum(0u64), a, ~0u64, n.loc); }
+    if (n.op == ExprOp.LogNot || n.op == ExprOp.BitNot || n.op == ExprOp.Ternary) {
+        if (a.n != 0i64) { drop err(s, n.loc, EXP_CLASSES, ""); pass raw number_sum(0u64); }
+        if (n.op == ExprOp.LogNot) { pass raw number_sum(is (a.bits == 0u64) : 1u64 : 0u64); }
+        if (n.op == ExprOp.BitNot) { pass raw number_sum(~a.bits); }
+        pass raw sum_of(s, is (a.bits != 0u64) : n.rhs : n.third, sec, at, stage, depth + 1i64);
+    }
+    Sum:b = raw sum_of(s, n.rhs, sec, at, stage, depth + 1i64);
+    if (n.op == ExprOp.Add) { pass raw joined(s, a, b, 1u64, n.loc); }
+    if (n.op == ExprOp.Sub) { pass raw joined(s, a, b, ~0u64, n.loc); }
+    if (n.op == ExprOp.Mul && a.n == 0i64) { pass raw joined(s, raw number_sum(0u64), b, a.bits, n.loc); }
+    if (n.op == ExprOp.Mul && b.n == 0i64) { pass raw joined(s, raw number_sum(0u64), a, b.bits, n.loc); }
+    // Comparing asks only how far apart the two are. Things that can't be
+    // compared aren't equal.
+    bool:equal = n.op == ExprOp.Eq || n.op == ExprOp.Ne;
+    if (equal || n.op == ExprOp.Lt || n.op == ExprOp.Le || n.op == ExprOp.Gt || n.op == ExprOp.Ge || n.op == ExprOp.Cmp3) {
+        Sum:apart = raw joined(s, a, b, ~0u64, n.loc);
+        if (equal && apart.n != 0i64) { pass raw number_sum(is (n.op == ExprOp.Ne) : 1u64 : 0u64); }
+        if (apart.n == 0i64) { a.n = 0i64; b.n = 0i64; }
+    }
+    if (a.n != 0i64 || b.n != 0i64) { drop err(s, n.loc, EXP_CLASSES, ""); pass raw number_sum(0u64); }
+    uint64:v = 0u64;
+    int64:trouble = raw arith(n.op, a.bits, b.bits, @v);
+    if (trouble != 0i64) { drop err(s, n.loc, trouble, ""); }
+    pass raw number_sum(v);
+};
+
+// `off` bytes into a section. In an absolute one that's a number, most often.
+func:spot = Sum(Session->:s, SecId:sec, uint64:off, SymId:sym, int64:stage, int64:depth) never fails {
+    ExprId:base = s.sections[sec.i].base;
+    if (base.i != 0i64) {
+        Sum:r = raw sum_of(s, base, NO_SEC, 0u64, stage, depth + 1i64);
+        r.bits = r.bits +% off;
+        pass r;
+    }
+    if (raw is_weak(s, sym)) {
+        // By name, so nothing cancels it but itself; and from its own start.
+        pass raw place_sum(0u64, NO_SEC, sym);
+    }
+    pass raw place_sum(off, sec, sym);
+};
+
+// What a sum is to the field it stands in, at a place in `sec`.
+func:value_of = Value(Session->:s, Sum:v, SecId:sec, Loc:loc) never fails {
+    if (v.n == 0i64) { pass raw abs_of(v.bits); }
+    if (v.sec[0i64].i == 0i64 && v.sym[0i64].i == 0i64) { pass UNKNOWN; }
+    int64:plus = is (v.times[0i64] == 1u64) : 0i64 : 1i64;
+    if (v.n <= 2i64 && plus < v.n && v.times[plus] == 1u64) {
+        Value:r = Value{ class: ValueClass.Ext, bits: v.bits, sec: v.sec[plus], sym: v.sym[plus], place: loc };
+        if (raw is_weak(s, r.sym) && s.syms[r.sym.i].kind == SymKind.LabelSym) {
+            r.sec = s.syms[r.sym.i].sec;
+            r.bits = r.bits +% s.syms[r.sym.i].value;
+        }
+        if (r.sec.i != 0i64) { r.class = ValueClass.Sec; }
+        if (v.n == 1i64) { pass r; }
+        int64:minus = 1i64 - plus;
+        if (v.times[minus] == ~0u64) {
+            if (v.sec[minus].i != 0i64 && v.sec[minus].i == sec.i) { r.class = ValueClass.Diff; pass r; }
+            if (raw is_weak(s, v.sym[minus])) { drop err(s, loc, EXP_CLASSES, "a weak symbol can't stand for a fixed place"); }
+            else { drop err(s, loc, EXP_CLASSES, "the subtracted place is in a different section"); }
             pass raw abs_of(0u64);
         }
-        pass raw eval_at(s, is (a.bits != 0u64) : n.rhs : n.third, sec, at, pp, depth + 1i64);
     }
-    Value:b = raw eval_at(s, n.rhs, sec, at, pp, depth + 1i64);
-    if (n.op == ExprOp.Add || n.op == ExprOp.Sub) {
-        bool:add = n.op == ExprOp.Add;
-        uint64:joined = is (add) : a.bits +% b.bits : a.bits -% b.bits;
-        if (a.class == ValueClass.Abs && b.class == ValueClass.Abs) { pass raw abs_of(joined); }
-        if (b.class == ValueClass.Abs) {
-            Value:r = a;
-            r.bits = joined;
-            pass r;
-        }
-        if (add && a.class == ValueClass.Abs) {
-            Value:r = b;
-            r.bits = joined;
-            pass r;
-        }
-        if (!add && a.class == ValueClass.Sec && b.class == ValueClass.Sec) {
-            // A weak definition can be replaced at link time. Its offset
-            // can cancel itself, but cannot be folded against another place.
-            bool:weak_a = a.sym.i != 0i64 && s.syms[a.sym.i].bind == 2u8;
-            bool:weak_b = b.sym.i != 0i64 && s.syms[b.sym.i].bind == 2u8;
-            if (a.sec.i == b.sec.i && (a.sym.i == b.sym.i || (!weak_a && !weak_b))) { pass raw abs_of(joined); }
-            if (weak_b) {
-                drop err(s, n.loc, EXP_CLASSES, "a weak symbol can't stand for a fixed place");
-                pass raw abs_of(0u64);
-            }
-            if (b.sec.i == sec.i) {
-                pass Value{ class: ValueClass.Diff, bits: joined, sec: a.sec, sym: a.sym, place: n.loc };
-            }
-        }
-        if (!add && a.class == ValueClass.Ext && b.class == ValueClass.Sec && b.sec.i == sec.i &&
-            (b.sym.i == 0i64 || s.syms[b.sym.i].bind != 2u8)) {
-            pass Value{ class: ValueClass.Diff, bits: joined, sec: NO_SEC, sym: a.sym, place: n.loc };
-        }
-        drop err(s, n.loc, EXP_CLASSES, "");
-        pass raw abs_of(0u64);
+    // 5 - label, or $: how far it is from here to a fixed address.
+    if (v.n == 1i64 && v.times[0i64] == ~0u64 && v.sec[0i64].i != 0i64 && v.sec[0i64].i == sec.i) {
+        pass Value{ class: ValueClass.Diff, bits: v.bits, sec: NO_SEC, sym: NO_SYM, place: loc };
     }
-    // Everything else wants numbers on both sides.
-    if (a.class != ValueClass.Abs || b.class != ValueClass.Abs) {
-        drop err(s, n.loc, EXP_CLASSES, "");
-        pass raw abs_of(0u64);
-    }
-    uint64:x = a.bits;
-    uint64:y = b.bits;
-    pick (n.op) {
-        (ExprOp.Mul) { pass raw abs_of(x *% y); },
-        (ExprOp.DivU) {
-            if (y == 0u64) { drop err(s, n.loc, EXP_DIV_ZERO, ""); pass raw abs_of(0u64); }
-            pass raw abs_of(x / y);
-        },
-        (ExprOp.ModU) {
-            if (y == 0u64) { drop err(s, n.loc, EXP_DIV_ZERO, ""); pass raw abs_of(0u64); }
-            pass raw abs_of(x % y);
-        },
-        (ExprOp.DivS) {
-            int64:sx = raw as_signed(x);
-            int64:sy = raw as_signed(y);
-            if (sy == 0i64) { drop err(s, n.loc, EXP_DIV_ZERO, ""); pass raw abs_of(0u64); }
-            if (sx == (0i64 - 9223372036854775807i64 - 1i64) && sy == 0i64 - 1i64) {
-                drop err(s, n.loc, EXP_DIV_OVER, "");
-                pass raw abs_of(0u64);
-            }
-            pass raw abs_of((sx / sy) =>! uint64);
-        },
-        (ExprOp.ModS) {
-            int64:sx = raw as_signed(x);
-            int64:sy = raw as_signed(y);
-            if (sy == 0i64) { drop err(s, n.loc, EXP_DIV_ZERO, ""); pass raw abs_of(0u64); }
-            if (sx == (0i64 - 9223372036854775807i64 - 1i64) && sy == 0i64 - 1i64) {
-                drop err(s, n.loc, EXP_DIV_OVER, "");
-                pass raw abs_of(0u64);
-            }
-            pass raw abs_of((sx % sy) =>! uint64);
-        },
-        (ExprOp.Shl) {
-            if (y > 63u64) { drop err(s, n.loc, EXP_SHIFT, ""); pass raw abs_of(0u64); }
-            pass raw abs_of(x << y);
-        },
-        (ExprOp.ShrL) {
-            if (y > 63u64) { drop err(s, n.loc, EXP_SHIFT, ""); pass raw abs_of(0u64); }
-            pass raw abs_of(x >> y);
-        },
-        (ExprOp.ShrA) {
-            if (y > 63u64) { drop err(s, n.loc, EXP_SHIFT, ""); pass raw abs_of(0u64); }
-            pass raw abs_of(((raw as_signed(x)) >> (y =>! int64)) =>! uint64);
-        },
-        (ExprOp.RotL) {
-            if (y > 63u64) { drop err(s, n.loc, EXP_SHIFT, ""); pass raw abs_of(0u64); }
-            pass raw abs_of(is (y == 0u64) : x : (x << y) | (x >> (64u64 - y)));
-        },
-        (ExprOp.BitAnd) { pass raw abs_of(x & y); },
-        (ExprOp.BitOr) { pass raw abs_of(x | y); },
-        (ExprOp.BitXor) { pass raw abs_of(x ^ y); },
-        (ExprOp.Eq) { pass raw abs_of(is (x == y) : 1u64 : 0u64); },
-        (ExprOp.Ne) { pass raw abs_of(is (x != y) : 1u64 : 0u64); },
-        (ExprOp.Lt) { pass raw abs_of(is ((raw as_signed(x)) < (raw as_signed(y))) : 1u64 : 0u64); },
-        (ExprOp.Le) { pass raw abs_of(is ((raw as_signed(x)) <= (raw as_signed(y))) : 1u64 : 0u64); },
-        (ExprOp.Gt) { pass raw abs_of(is ((raw as_signed(x)) > (raw as_signed(y))) : 1u64 : 0u64); },
-        (ExprOp.Ge) { pass raw abs_of(is ((raw as_signed(x)) >= (raw as_signed(y))) : 1u64 : 0u64); },
-        (ExprOp.Cmp3) {
-            int64:sx = raw as_signed(x);
-            int64:sy = raw as_signed(y);
-            pass raw abs_of(is (sx < sy) : ~0u64 : (is (sx > sy) : 1u64 : 0u64));
-        },
-        (ExprOp.LogAnd) { pass raw abs_of(is (x != 0u64 && y != 0u64) : 1u64 : 0u64); },
-        (ExprOp.LogOr) { pass raw abs_of(is (x != 0u64 || y != 0u64) : 1u64 : 0u64); },
-        (ExprOp.LogXor) { pass raw abs_of(is ((x != 0u64) != (y != 0u64)) : 1u64 : 0u64); },
-        (*) { pass raw abs_of(0u64); }
-    }
+    drop err(s, loc, EXP_CLASSES, "");
+    pass raw abs_of(0u64);
+};
+
+func:worked_out = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage) never fails {
+    Value:v = raw quick(s, e, sec, at, stage, 0i64);
+    if (!s.gave_up) { pass v; }
+    s.gave_up = false;
+    pass raw value_of(s, raw sum_of(s, e, sec, at, stage, 0i64), sec, s.exprs[e.i].loc);
 };
 
 // The value of an expression at assembly time. `at` is the offset of the
 // statement it stands in, in `sec` — what $ means there.
 pub func:eval_expr = Value(Session->:s, ExprId:e, SecId:sec, uint64:at) never fails {
-    pass raw eval_at(s, e, sec, at, false, 0i64);
+    pass raw worked_out(s, e, sec, at, AT_LAYOUT);
 };
 
-// The value of an expression at preprocessor time: numbers, strings and
-// macros, and never labels or $.
+// Notes that `sym` is an equ that comes to `v` for now.
+pub func:equ_is = NIL(Session->:s, SymId:sym, Value:v) never fails {
+    while (s.equ_now.count <= sym.i) decreases sym.i - s.equ_now.count + 1i64 { drop list_push(@s.equ_now, ABS_ZERO); }
+    s.equ_now[sym.i] = v;
+    pass NIL;
+};
+
+// A layout pass has come to the equ `sym`, at offset `at` in its section.
+// What's returned is whether it now comes to something else. One that goes
+// by unknown names is 0 to those who use it, and no longer unknown; its own
+// name along with the number is the mark of one.
+pub func:place_equ = bool(Session->:s, SymId:sym, uint64:at) never fails {
+    Value:v = raw eval_expr(s, s.syms[sym.i].equ, s.syms[sym.i].sec, at);
+    if (raw is_unknown(v)) { v = ABS_ZERO; v.sym = sym; }
+    Value:was = is (sym.i < s.equ_now.count) : s.equ_now[sym.i] : ABS_ZERO;
+    drop equ_is(s, sym, v);
+    // Its section is no news: it can have been one that wasn't there yet.
+    pass (v.class == ValueClass.Abs) != (was.class == ValueClass.Abs) || v.bits != was.bits;
+};
+
+// The first label or $ in an expression, or NO_EXPR.
+func:first_place = ExprId(Session->:s, ExprId:e, int64:depth) never fails {
+    if (e.i == 0i64 || depth > TOO_DEEP) { pass NO_EXPR; }
+    ExprNode:n = s.exprs[e.i];
+    if (n.op == ExprOp.Sym || n.op == ExprOp.Dollar || n.op == ExprOp.DollarDollar) { pass e; }
+    ExprId:found = raw first_place(s, n.lhs, depth + 1i64);
+    if (found.i == 0i64) { found = raw first_place(s, n.rhs, depth + 1i64); }
+    if (found.i == 0i64) { found = raw first_place(s, n.third, depth + 1i64); }
+    pass found;
+};
+
+// The value of an expression at preprocessor time, with labels and $ where
+// they are by what has been read so far.
 pub func:eval_pp_expr = Value(Session->:s, ExprId:e) never fails {
-    pass raw eval_at(s, e, NO_SEC, 0u64, true, 0i64);
+    if (s.opt.expand_only) {
+        ExprId:place = raw first_place(s, e, 0i64);
+        if (place.i != 0i64) { drop err(s, s.exprs[place.i].loc, EXP_PP_LABEL, ""); pass raw abs_of(0u64); }
+    }
+    drop catch_up(s);
+    pass raw worked_out(s, e, s.cur_sec, s.early_sizes[s.cur_sec.i], AT_PP);
+};
+
+// Whether an expression can come to something else as layout goes on.
+func:moves = bool(Session->:s, ExprId:e, int64:depth) never fails {
+    if (e.i == 0i64 || depth > TOO_DEEP) { pass false; }
+    ExprNode:n = s.exprs[e.i];
+    if (n.op == ExprOp.Dollar || n.op == ExprOp.DollarDollar) { pass true; }
+    if (n.op == ExprOp.Sym) {
+        AsmSym:sym = s.syms[n.sym.i];
+        pass sym.kind == SymKind.LabelSym || (sym.kind == SymKind.EquSym && raw moves(s, sym.equ, depth + 1i64));
+    }
+    pass raw moves(s, n.lhs, depth + 1i64) || raw moves(s, n.rhs, depth + 1i64) || raw moves(s, n.third, depth + 1i64);
+};
+
+// The label in front of the statement that's being read has no place yet.
+func:place_labels_here = NIL(Session->:s, ExprId:e) never fails {
+    if (e.i == 0i64) { pass NIL; }
+    ExprNode:n = s.exprs[e.i];
+    if (n.op == ExprOp.Sym && s.syms[n.sym.i].kind == SymKind.LabelSym && !s.syms[n.sym.i].known) {
+        s.syms[n.sym.i].value = s.early_sizes[s.syms[n.sym.i].sec.i];
+        s.syms[n.sym.i].known = true;
+    }
+    drop place_labels_here(s, n.lhs);
+    drop place_labels_here(s, n.rhs);
+    drop place_labels_here(s, n.third);
+    pass NIL;
+};
+
+// The value of an expression that the parser can't go on without, such as a
+// register's scale.
+pub func:eval_now = Value(Session->:s, ExprId:e) never fails {
+    if (!(raw moves(s, e, 0i64))) { pass raw eval_expr(s, e, s.cur_sec, 0u64); }
+    drop catch_up(s);
+    drop place_labels_here(s, e);
+    pass raw worked_out(s, e, s.cur_sec, s.early_sizes[s.cur_sec.i], AT_PP);
 };

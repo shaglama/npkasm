@@ -1,0 +1,176 @@
+// The instruction table's reader: finds an instruction by its name, and
+// says whether an operand is one of those a form takes. The table itself
+// is insn_table.npk, and encoder_spec.npk names what a row's characters mean.
+
+mod:forms;
+
+use "../contracts/handles.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "./insn_table.npk".*;
+
+// One of a row's values: `line` is the instruction's line in the table, and
+// `at` where the row begins in it.
+pub func:cell = int64(int64:line, int64:at, int64:which) never fails {
+    pass (INSN_ROWS[line].ptr[at + which] => int64) - ROW_BASE;
+};
+
+// Where the first row begins: behind the name and a space.
+func:rows_begin = int64(int64:line) never fails {
+    int64:i = 0i64;
+    while (i < INSN_ROWS[line].len && INSN_ROWS[line].ptr[i] != 32u8) decreases INSN_ROWS[line].len - i { i += 1i64; }
+    pass i + 1i64;
+};
+
+pub func:rows_of = int64(MnemId:id, int64->:first) never fails {
+    <-first = raw rows_begin(id.i - 1i64);
+    pass id.i - 1i64;
+};
+
+pub func:rows_end = int64(int64:line) pure never fails { pass INSN_ROWS[line].len; };
+
+// Whether a mnemonic takes a place to go to: jmp, call, jcc, loop and kin.
+pub func:is_branch = bool(MnemId:id) never fails {
+    if (id.i == 0i64) { pass false; }       // a line of prefixes
+    int64:first = 0i64;
+    int64:rows = raw rows_of(id, @first);
+    int64:op = raw cell(rows, first, ROW_OPS);
+    pass op == OP_SHORT || op == OP_LOOP || (op >= OP_NEAR16 && op <= OP_NEAR64);
+};
+
+// How a name compares with a table line's: below 0 before it, 0 the same.
+func:name_order = int64(Session->:s, int64:at, int64:len, int64:line) never fails {
+    int64:i = 0i64;
+    while (i < len) decreases len - i {
+        uint8:a = s.text[at + i];
+        if (a >= 65u8 && a <= 90u8) { a = a + 32u8; }
+        uint8:b = INSN_ROWS[line].ptr[i];              // a space, below any letter, ends it
+        if (a != b) { pass (a => int64) - (b => int64); }
+        i += 1i64;
+    }
+    pass is (INSN_ROWS[line].ptr[len] == 32u8) : 0i64 : 0i64 - 1i64;
+};
+
+// The instruction a name in the pool spells, whatever the case, or NO_MNEM.
+pub func:insn_named = MnemId(Session->:s, int64:at, int64:len) never fails {
+    int64:low = 0i64;
+    int64:high = INSN_COUNT;
+    while (low < high) decreases high - low {
+        int64:mid = (low + high) / 2i64;
+        int64:order = raw name_order(s, at, len, mid);
+        if (order == 0i64) { pass MnemId{ i: mid + 1i64 }; }
+        if (order < 0i64) { high = mid; } else { low = mid + 1i64; }
+    }
+    pass NO_MNEM;
+};
+
+// --- operands ----------------------------------------------------------------
+
+func:fixed_reg = int64(int64:op) never fails {
+    int64[19]:which = [ 0i64, 64i64, 96i64, 128i64,         // al ax eax rax
+        1i64, 65i64, 97i64, 129i64, 66i64, 98i64, 67i64,    // cl cx ecx rcx dx edx bx
+        160i64, 384i64,                                     // xmm0 st0
+        256i64, 257i64, 258i64, 259i64, 260i64, 261i64 ];   // es cs ss ds fs gs
+    pass which[op - OP_FIX_AL];
+};
+
+// Whether a form's operand `op` can be the register `r`.
+pub func:takes_reg = bool(int64:op, Reg:r) never fails {
+    int64:c = raw reg_class(r);
+    if (op <= OP_RM64) {
+        if (op == OP_REG32NA) { pass c == REG_GPR32 && r.v != REG_GPR32 * 32i64; }
+        int64:wide = is (op >= OP_RM8) : op - OP_RM8 : op - OP_REG8;
+        if (wide == 0i64) { pass c == REG_GPR8 || c == REG_GPR8HI; }
+        pass c == REG_GPR16 + wide - 1i64;
+    }
+    if (op >= OP_FIX_AL && op <= OP_FIX_GS) { pass r.v == (raw fixed_reg(op)); }
+    if (op == OP_XMM || (op >= OP_XMMRM && op <= OP_XMMRM128)) { pass c == REG_XMM; }
+    if (op == OP_YMM || op == OP_YMMRM) { pass c == REG_YMM; }
+    if (op == OP_ZMM || op == OP_ZMMRM) { pass c == REG_ZMM; }
+    if (op >= OP_K && op <= OP_KRM64) { pass c == REG_MASK; }
+    if (op == OP_MM || op == OP_MMRM || op == OP_MMRM64) { pass c == REG_MM; }
+    if (op == OP_ST || op == OP_STTO) { pass c == REG_ST; }
+    if (op == OP_RMSEL) { pass c >= REG_GPR16 && c <= REG_GPR64; }
+    if (op == OP_SREG) { pass c == REG_SEG; }
+    if (op == OP_CREG) { pass c == REG_CR; }
+    if (op == OP_DREG) { pass c == REG_DR; }
+    if (op == OP_TREG) { pass c == REG_TR; }
+    if (op == OP_BND) { pass c == REG_BND; }
+    if (op == OP_TMM) { pass c == REG_TMM; }
+    pass false;
+};
+
+// How many bytes of memory an operand is: 0 for any number of them, and
+// -1 when it can't be memory.
+pub func:memory_size = int64(int64:op) never fails {
+    if (op >= OP_RM8 && op <= OP_RM64) { pass 1i64 << (op - OP_RM8); }
+    if (op == OP_RMSEL) { pass 2i64; }
+    if (op == OP_MEM || op == OP_XMMRM || op == OP_MMRM || (op >= OP_XMEM && op <= OP_ZMEM)) { pass 0i64; }
+    if (op >= OP_MEM8 && op <= OP_MEM64) { pass 1i64 << (op - OP_MEM8); }
+    if (op == OP_MMRM64) { pass 8i64; }
+    if (op == OP_MEM80) { pass 10i64; }
+    if (op >= OP_MEM128 && op <= OP_MEM512) { pass 16i64 << (op - OP_MEM128); }
+    if (op >= OP_FARMEM16 && op <= OP_FARMEM64) { pass 2i64 << (op - OP_FARMEM16); }
+    if (op >= OP_XMMRM8 && op <= OP_XMMRM128) { pass 1i64 << (op - OP_XMMRM8); }
+    if (op == OP_YMMRM) { pass 32i64; }
+    if (op == OP_ZMMRM) { pass 64i64; }
+    if (op >= OP_KRM8 && op <= OP_KRM64) { pass 1i64 << (op - OP_KRM8); }
+    if (op == OP_MOFFS) { pass 0i64; }
+    pass 0i64 - 1i64;
+};
+
+// The size an operand takes from the mode when the source gives none: only
+// asked of forms marked FORM_OSIZE.
+pub func:mode_sized = int64(int64:op) never fails {
+    if (op == OP_IMM8) { pass 1i64; }
+    if (op == OP_SBYTE16 || op == OP_IMM16 || op == OP_NEAR16 || op == OP_FAR16) { pass 2i64; }
+    if (op == OP_SBYTE32 || op == OP_IMM32 || op == OP_NEAR32 || op == OP_FAR32) { pass 4i64; }
+    if (op == OP_SBYTE64 || op == OP_SDWORD64 || op == OP_NEAR64) { pass 8i64; }
+    if ((op >= OP_RM16 && op <= OP_RM64) || (op >= OP_MEM16 && op <= OP_MEM64) || (op >= OP_FARMEM16 && op <= OP_FARMEM64)) {
+        pass raw memory_size(op);
+    }
+    pass 0i64;
+};
+
+// Whether an immediate with a size word can be this operand.
+pub func:takes_size = bool(int64:op, int64:size, bool:strict) never fails {
+    if (op == OP_UNITY) { pass !strict || size == 0i64; }
+    if (op == OP_IMM) { pass true; }
+    if (op >= OP_SBYTE16 && op <= OP_SBYTE64) {
+        if (size == 1i64) { pass true; }
+        pass !strict && (size == 0i64 || size == (2i64 << (op - OP_SBYTE16)));
+    }
+    if (op == OP_UDWORD64) { pass !strict && (size == 0i64 || size == 4i64 || size == 8i64); }
+    if (op == OP_SDWORD64) { pass size == 0i64 || size == 4i64 || size == 8i64; }
+    if (size == 0i64) { pass true; }
+    if (op >= OP_IMM8 && op <= OP_IMM64) { pass size == (1i64 << (op - OP_IMM8)); }
+    if (op == OP_NEAR16 || op == OP_FAR16) { pass size == 2i64; }
+    if (op == OP_NEAR32 || op == OP_FAR32) { pass size == 4i64; }
+    pass op == OP_NEAR64 && size == 8i64;
+};
+
+// --- for those who ask about instructions by name ----------------------------
+
+pub func:insn_count = int64() never fails { pass INSN_COUNT; };
+
+// Whether an instruction's name starts with `head`.
+pub func:insn_starts = bool(MnemId:id, string:head) never fails {
+    if (id.i <= 0i64 || INSN_ROWS[id.i - 1i64].len < head.len) { pass false; }
+    for (int64:i in 0i64...head.len) { if (INSN_ROWS[id.i - 1i64].ptr[i] != head.ptr[i]) { pass false; } }
+    pass true;
+};
+
+pub func:insn_called = MnemId(string:name) never fails {
+    int64:low = 0i64;
+    int64:high = INSN_COUNT;
+    while (low < high) decreases high - low {
+        int64:mid = (low + high) / 2i64;
+        int64:i = 0i64;
+        while (i < name.len && INSN_ROWS[mid].ptr[i] == name.ptr[i]) decreases name.len - i { i += 1i64; }
+        uint8:there = INSN_ROWS[mid].ptr[i];
+        if (i == name.len && there == 32u8) { pass MnemId{ i: mid + 1i64 }; }
+        if (i < name.len && name.ptr[i] > there) { low = mid + 1i64; } else { high = mid; }
+    }
+    pass NO_MNEM;
+};

@@ -1,0 +1,367 @@
+// Turning a floating-point spelling into its bits (WP-18). The conversion
+// is exact: the digits are read as one big integer, scaled by powers of ten
+// (decimal) or two (hexadecimal and kin), and rounded to the format's
+// precision once, subnormals included. No float arithmetic is involved.
+
+mod:floats;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/tokens.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../source/diag.npk".*;
+
+// --- big integers ------------------------------------------------------------
+//
+// 1024 bits in 32-bit digits, the lowest first, so that a digit times a
+// 32-bit number plus a carry fits 64 bits.
+
+fixed int64:DIGITS = 32i64;
+fixed uint64:LOW32 = 0FFFFFFFFhexu64;
+
+struct:Big = { uint64[32]:d; };
+
+func:big_zero = Big() never fails { pass Big{ d: [] }; };
+
+func:big_bit = bool(Big->:a, int64:at) never fails {
+    if (at < 0i64 || at >= 1024i64) { pass false; }
+    pass ((a.d[at / 32i64] >> ((at % 32i64) =>! uint64)) & 1u64) == 1u64;
+};
+
+// How many bits it takes: one more than its highest set bit.
+func:big_len = int64(Big->:a) never fails {
+    int64:i = DIGITS - 1i64;
+    while (i >= 0i64) decreases i + 1i64 {
+        uint64:v = a.d[i];
+        if (v != 0u64) {
+            int64:n = i * 32i64;
+            while (v != 0u64) decreases v { v = v >> 1u64; n += 1i64; }
+            pass n;
+        }
+        i -= 1i64;
+    }
+    pass 0i64;
+};
+
+// a = a * by + plus, for a `by` below 2^32.
+func:big_scale = NIL(Big->:a, uint64:by, uint64:plus) never fails {
+    uint64:carry = plus;
+    for (int64:i in 0i64...DIGITS) {
+        uint64:v = a.d[i] *% by +% carry;
+        a.d[i] = v & LOW32;
+        carry = v >> 32u64;
+    }
+    pass NIL;
+};
+
+// a = a / by, and whether anything was left over.
+func:big_divide = bool(Big->:a, uint64:by) never fails {
+    uint64:rest = 0u64;
+    int64:i = DIGITS - 1i64;
+    while (i >= 0i64) decreases i + 1i64 {
+        uint64:v = (rest << 32u64) | a.d[i];
+        a.d[i] = v / by;
+        rest = v % by;
+        i -= 1i64;
+    }
+    pass rest != 0u64;
+};
+
+func:big_up = NIL(Big->:a, int64:by) never fails {
+    int64:whole = by / 32i64;
+    uint64:part = (by % 32i64) =>! uint64;
+    int64:i = DIGITS - 1i64;
+    while (i >= 0i64) decreases i + 1i64 {
+        uint64:v = is (i >= whole) : a.d[i - whole] << part : 0u64;
+        if (part != 0u64 && i > whole) { v = v | (a.d[i - whole - 1i64] >> (32u64 - part)); }
+        a.d[i] = v & LOW32;
+        i -= 1i64;
+    }
+    pass NIL;
+};
+
+// Drops the low `by` bits, and says whether any of them was set.
+func:big_down = bool(Big->:a, int64:by) never fails {
+    bool:lost = false;
+    int64:whole = by / 32i64;
+    uint64:part = (by % 32i64) =>! uint64;
+    for (int64:i in 0i64...DIGITS) {
+        if (i < whole && a.d[i] != 0u64) { lost = true; }
+        if (i == whole && (a.d[i] & ((1u64 << part) - 1u64)) != 0u64) { lost = true; }
+    }
+    for (int64:i in 0i64...DIGITS) {
+        uint64:v = is (i + whole < DIGITS) : a.d[i + whole] >> part : 0u64;
+        if (part != 0u64 && i + whole + 1i64 < DIGITS) { v = v | (a.d[i + whole + 1i64] << (32u64 - part)); }
+        a.d[i] = v & LOW32;
+    }
+    pass lost;
+};
+
+// --- spellings ---------------------------------------------------------------
+
+// value = mant * 5^five * 2^two, and a little more when `sticky`.
+struct:Parts = { Big:mant; int64:five; int64:two; bool:sticky; };
+
+func:digit_in = int64(uint8:b) pure never fails {
+    if (b >= 48u8 && b <= 57u8) { pass (b - 48u8) => int64; }
+    if (b >= 97u8 && b <= 102u8) { pass (b - 87u8) => int64; }
+    if (b >= 65u8 && b <= 70u8) { pass (b - 55u8) => int64; }
+    pass 99i64;
+};
+
+// How many bits a digit has under a prefix letter, or 0 for decimal ones.
+func:digit_bits = int64(uint8:c) pure never fails {
+    pick (c | 32u8) {
+        (120u8) { pass 4i64; }, (104u8) { pass 4i64; },     // 0x 0h
+        (98u8) { pass 1i64; }, (121u8) { pass 1i64; },      // 0b 0y
+        (111u8) { pass 3i64; }, (113u8) { pass 3i64; },     // 0o 0q
+        (*) { pass 0i64; }
+    }
+};
+
+func:read_parts = NIL(Session->:s, int64:off, int64:len, Parts->:p) never fails {
+    int64:i = 0i64;
+    int64:bits = 0i64;
+    if (len >= 2i64 && s.text[off] == 36u8) { bits = 4i64; i = 1i64; }      // $0f.8
+    if (len >= 2i64 && s.text[off] == 48u8) {
+        uint8:c = s.text[off + 1i64] | 32u8;
+        bits = raw digit_bits(c);
+        if (bits != 0i64 || c == 100u8 || c == 116u8) { i = 2i64; }         // 0d and 0t say it's decimal
+    }
+    uint64:base = is (bits == 0i64) : 10u64 : 1u64 << (bits =>! uint64);
+    int64:shifted = 0i64;       // digits that count for more or less than they stand for
+    bool:fraction = false;
+    while (i < len) decreases len - i {
+        uint8:c = s.text[off + i];
+        if (c == 46u8) { fraction = true; i += 1i64; continue; }
+        if (c == 95u8) { i += 1i64; continue; }
+        int64:d = raw digit_in(c);
+        if (d >= (base =>! int64)) { break; }
+        // Past 900 bits a digit can only tell a tie from more than one.
+        if (p.mant.d[28i64] == 0u64) {
+            drop big_scale(@p.mant, base, d =>! uint64);
+            if (fraction) { shifted -= 1i64; }
+        } else {
+            if (d != 0i64) { p.sticky = true; }
+            if (!fraction) { shifted += 1i64; }
+        }
+        i += 1i64;
+    }
+    i += 1i64;      // the e or p
+    bool:down = i < len && s.text[off + i] == 45u8;
+    if (i < len && (down || s.text[off + i] == 43u8)) { i += 1i64; }
+    int64:e = 0i64;
+    while (i < len) decreases len - i {
+        uint8:c = s.text[off + i];
+        i += 1i64;
+        if (c < 48u8 || c > 57u8) { continue; }
+        e = e * 10i64 + ((c - 48u8) => int64);
+        if (e > 100000i64) { e = 100000i64; }
+    }
+    if (down) { e = 0i64 - e; }
+    if (bits == 0i64) {
+        p.five = e + shifted;
+        p.two = p.five;
+    } else { p.two = e + shifted * bits; }
+    pass NIL;
+};
+
+// Works the power of five into the mantissa. 5^13 is the most that fits a
+// digit, and floor(floor(a / b) / c) is floor(a / (b * c)), so dividing in
+// steps loses nothing but what `sticky` remembers.
+func:take_out_fives = NIL(Parts->:p) never fails {
+    int64:left = p.five;
+    if ((raw big_len(@p.mant)) == 0i64) { left = 0i64; }
+    while (left != 0i64) decreases is (left < 0i64) : 0i64 - left : left {
+        int64:step = is (left < 0i64) : 0i64 - left : left;
+        if (step > 13i64) { step = 13i64; }
+        uint64:by = 1u64;
+        for (int64:k in 0i64...step) { discard(k); by = by *% 5u64; }
+        int64:len = raw big_len(@p.mant);
+        if (left > 0i64) {
+            drop big_scale(@p.mant, by, 0u64);
+            if (len > 900i64) {
+                if (raw big_down(@p.mant, 320i64)) { p.sticky = true; }
+                p.two += 320i64;
+            }
+            left -= step;
+        } else {
+            if (len < 500i64) { drop big_up(@p.mant, 480i64); p.two -= 480i64; }
+            if (raw big_divide(@p.mant, by)) { p.sticky = true; }
+            left += step;
+        }
+    }
+    p.five = 0i64;
+    pass NIL;
+};
+
+// --- formats -------------------------------------------------------------------
+
+// The formats, in the order of their functions' names in expr.npk.
+pub fixed int64:FLOAT_8    = 0i64;
+pub fixed int64:FLOAT_16   = 1i64;
+pub fixed int64:FLOAT_B16  = 2i64;
+pub fixed int64:FLOAT_32   = 3i64;
+pub fixed int64:FLOAT_64   = 4i64;
+pub fixed int64:FLOAT_80M  = 5i64;      // the mantissa, and the rest above it
+pub fixed int64:FLOAT_80E  = 6i64;      // the sign and exponent alone
+pub fixed int64:FLOAT_128L = 7i64;      // the low half, and the high one above it
+pub fixed int64:FLOAT_128H = 8i64;      // the high half alone
+
+// Significant bits, the leading one included, and the greatest exponent.
+func:precision = int64(int64:format) pure never fails {
+    int64[9]:bits = [4i64, 11i64, 8i64, 24i64, 53i64, 64i64, 64i64, 113i64, 113i64];
+    pass bits[format];
+};
+
+func:top_exponent = int64(int64:format) pure never fails {
+    int64[9]:tops = [7i64, 15i64, 127i64, 127i64, 1023i64, 16383i64, 16383i64, 16383i64, 16383i64];
+    pass tops[format];
+};
+
+// The 64 bits of a big number from bit `at` up.
+func:big_word = uint64(Big->:a, int64:at) never fails {
+    pass a.d[at / 32i64] | (a.d[at / 32i64 + 1i64] << 32u64);
+};
+
+// Puts sign, exponent field and mantissa together. The mantissa still has
+// its leading 1, which only the 80-bit formats write.
+func:assemble_float = NIL(Big->:mant, uint64:exponent, bool:neg, int64:format, uint64[2]->:out) never fails {
+    int64:prec = raw precision(format);
+    uint64:low = raw big_word(mant, 0i64);
+    uint64:high = raw big_word(mant, 64i64);
+    uint64:sign = is (neg) : 1u64 : 0u64;
+    if (format == FLOAT_80M || format == FLOAT_80E) {
+        high = (sign << 15u64) | exponent;
+        (<-out)[0i64] = is (format == FLOAT_80E) : high : low;
+        (<-out)[1i64] = high;
+        pass NIL;
+    }
+    if (format >= FLOAT_128L) {
+        high = (high & 0FFFFFFFFFFFFhexu64) | (exponent << 48u64) | (sign << 63u64);
+        (<-out)[0i64] = is (format == FLOAT_128H) : high : low;
+        (<-out)[1i64] = high;
+        pass NIL;
+    }
+    uint64:stored = (prec - 1i64) =>! uint64;
+    uint64:top = is (format == FLOAT_8) : 7u64 : (is (format <= FLOAT_B16) : 15u64 : (is (format == FLOAT_32) : 31u64 : 63u64));
+    (<-out)[0i64] = (low & ((1u64 << stored) - 1u64)) | (exponent << stored) | (sign << top);
+    pass NIL;
+};
+
+// The bits of a float's token in a format. `special` is 0 for a number, or
+// what special_float (expr.npk) says of a name.
+pub func:float_bits = NIL(Session->:s, Tok:t, int64:special, bool:neg, int64:format, uint64[2]->:out) never fails {
+    int64:prec = raw precision(format);
+    int64:emax = raw top_exponent(format);
+    int64:emin = 1i64 - emax;
+    uint64:all_ones = (2i64 * emax + 1i64) =>! uint64;
+    Parts:p = Parts{ mant: raw big_zero(), five: 0i64, two: 0i64, sticky: false };
+    if (special != 0i64) {
+        p.mant.d[0i64] = is (special == 3i64) : 1u64 : 0u64;
+        if (special == 2i64) { p.mant.d[0i64] = 1u64; drop big_up(@p.mant, prec - 2i64); }
+        p.mant.d[(prec - 1i64) / 32i64] = p.mant.d[(prec - 1i64) / 32i64] | (1u64 << (((prec - 1i64) % 32i64) =>! uint64));
+        drop assemble_float(@p.mant, all_ones, neg, format, out);
+        pass NIL;
+    }
+    drop read_parts(s, t.text_off, t.text_len, @p);
+    drop take_out_fives(@p);
+    int64:len = raw big_len(@p.mant);
+    if (len == 0i64) { drop assemble_float(@p.mant, 0u64, neg, format, out); pass NIL; }
+
+    // How many bits the format has for a number of this size, and the one
+    // rounding that leaves it with those.
+    int64:unbiased = p.two + len - 1i64;
+    int64:keep = is (unbiased >= emin) : prec : prec - (emin - unbiased);
+    if (keep < 0i64) { keep = 0i64 - 1i64; }
+    int64:shed = len - keep;
+    if (shed < 0i64) { drop big_up(@p.mant, 0i64 - shed); }
+    else if (shed > 0i64) {
+        bool:half = raw big_bit(@p.mant, shed - 1i64);
+        if (raw big_down(@p.mant, shed - 1i64)) { p.sticky = true; }
+        discard(raw big_down(@p.mant, 1i64));
+        bool:up = is (s.rounding == 0i64) : half && (p.sticky || raw big_bit(@p.mant, 0i64)) :
+                  (is (s.rounding == 1i64) : !neg && (half || p.sticky) :
+                  (is (s.rounding == 2i64) : neg && (half || p.sticky) : false));
+        if (up) {
+            drop big_scale(@p.mant, 1u64, 1u64);
+            if (keep == prec && (raw big_len(@p.mant)) > prec) { discard(raw big_down(@p.mant, 1i64)); unbiased += 1i64; }
+        }
+    } else if (p.sticky && ((s.rounding == 1i64 && !neg) || (s.rounding == 2i64 && neg))) {
+        drop big_scale(@p.mant, 1u64, 1u64);
+    }
+    if (unbiased > emax) {
+        drop err(s, t.loc, EXP_FLOAT_BIG, "");
+        p.mant = raw big_zero();
+        p.mant.d[(prec - 1i64) / 32i64] = 1u64 << (((prec - 1i64) % 32i64) =>! uint64);
+        drop assemble_float(@p.mant, all_ones, neg, format, out);
+        pass NIL;
+    }
+    int64:exponent = unbiased + emax;
+    if (unbiased < emin) {
+        exponent = is (raw big_bit(@p.mant, prec - 1i64)) : 1i64 : 0i64;    // rounded up to a normal number
+        if (exponent == 0i64) {
+            drop err(s, t.loc, is ((raw big_len(@p.mant)) == 0i64) : EXP_FLOAT_SMALL : EXP_FLOAT_DENORMAL, "");
+            if (s.daz) { p.mant = raw big_zero(); }
+        }
+    }
+    drop assemble_float(@p.mant, exponent =>! uint64, neg, format, out);
+    pass NIL;
+};
+
+// --- data ------------------------------------------------------------------------
+
+func:push_word = NIL(List<uint8>->:out, uint64:v, int64:bytes) never fails {
+    for (int64:i in 0i64...bytes) { drop list_push(out, (v >> ((i * 8i64) =>! uint64)) =>! uint8); }
+    pass NIL;
+};
+
+// Writes a db line's float. False, with the reason said, when there is no
+// format of its width.
+pub func:write_float = bool(Session->:s, DataItem:it, List<uint8>->:out) never fails {
+    int64:width = it.width => int64;
+    int64:format = 0i64 - 1i64;
+    if (width == 1i64) { format = FLOAT_8; }
+    if (width == 2i64) { format = FLOAT_16; }
+    if (width == 4i64) { format = FLOAT_32; }
+    if (width == 8i64) { format = FLOAT_64; }
+    if (width == 10i64) { format = FLOAT_80M; }
+    if (width == 16i64) { format = FLOAT_128L; }
+    if (format < 0i64) {
+        drop err(s, it.loc, EXP_RANGE, "there is no float format at this size");
+        pass false;
+    }
+    Tok:t = NO_TOK;
+    t.kind = TokKind.FloatLit;
+    t.text_off = it.str_off;
+    t.text_len = it.str_len;
+    t.loc = it.loc;
+    uint64[2]:bits = [0u64, 0u64];
+    // A named one keeps which it is where a number has its expression.
+    drop float_bits(s, t, it.expr.i, it.kind == DataKind.MinusFloat, format, @bits);
+    drop push_word(out, bits[0i64], is (width > 8i64) : 8i64 : width);
+    if (width > 8i64) { drop push_word(out, bits[1i64], width - 8i64); }
+    pass true;
+};
+
+// 33p or 0p33: the x87's packed decimal, two digits to a byte and the sign in
+// the tenth.
+pub func:write_bcd = bool(Session->:s, DataItem:it, List<uint8>->:out) never fails {
+    uint64:low = 0u64;          // 16 digits
+    uint64:high = 0u64;
+    int64:count = 0i64;
+    for (int64:i in 0i64...it.str_len) {
+        uint8:c = s.text[it.str_off + i];
+        if (c < 48u8 || c > 57u8) { continue; }
+        high = (high << 4u64) | (low >> 60u64);
+        low = (low << 4u64) | ((c - 48u8) => uint64);
+        if (high != 0u64 || low != 0u64) { count += 1i64; }
+    }
+    if (count > 18i64) { drop err(s, it.loc, EXP_RANGE, "packed decimal has 18 digits"); }
+    drop push_word(out, low, 8i64);
+    drop push_word(out, high, 1i64);
+    drop push_word(out, is (it.kind == DataKind.MinusBcd) : 080hexu64 : 0u64, 1i64);
+    pass true;
+};

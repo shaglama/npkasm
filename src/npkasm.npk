@@ -16,140 +16,188 @@ use "./contracts/diag_catalog.npk".*;
 use "./source/intern.npk".*;
 use "./source/pool.npk".*;
 use "./source/diag.npk".*;
+use "./source/deps.npk".*;
+use "./source/include_search.npk".*;
 use "./driver/cli.npk".*;
 use "./driver/diag_json.npk".*;
+use "./driver/outputs.npk".*;
 use "./pp/macro_core.npk".*;
-use "./parse/parser.npk".*;
-use "./encode/table_gpr.npk".*;
+use "./parse/stmt.npk".*;
 use "./layout/relax.npk".*;
+use "./layout/early.npk".*;
 use "./emit/elf64.npk".*;
+use "../.nitpick/lib/nfs.npk".*;
 use "./emit/eh_frame.npk".*;
 use "./emit/debug_sections.npk".*;
-use "./emit/flat_bin_list.npk".*;
+use "./emit/flat_bin.npk".*;
+use "./emit/listing.npk".*;
 use "./sema/proc_abi.npk".*;
-use "../.nitpick/lib/nfs.npk".*;
 
 error:CannotWrite;
 
-// One file's bytes, or nothing with the reason said as SRC_READ.
+// The main file's bytes, or nothing with the reason said as SRC_READ.
 func:read_input = string(Session->:s, string:path, bool->:ok) never fails {
+    <-ok = false;
     Result<cstring>:cr = to_cstring(path);
-    if (cr.is_error) { drop err(s, NO_LOC, SRC_READ, path); <-ok = false; pass ""; }
+    if (cr.is_error) { drop err(s, NO_LOC, SRC_READ, path); pass ""; }
     Result<string>:r = read_file(cr.value);
-    if (r.is_error) { drop err(s, NO_LOC, SRC_READ, path); <-ok = false; pass ""; }
+    if (r.is_error) { drop err(s, NO_LOC, SRC_READ, path); pass ""; }
     <-ok = true;
     pass move(r.value);
 };
 
-// The command line's -D and -U, as a file of %defines in front of the rest.
-func:defines_file = string(Session->:s) never fails {
-    string:content = "";
-    for (int64:i in 0i64...s.opt.defines.count) {
-        string:d = s.opt.defines[i] + "";
-        if (d.len > 0i64 && d.ptr[0i64] == 45u8) {
-            content = content + "%undef " + (string_slice(d, 1i64, d.len) ?| "") + "\n";
-        } else {
-            int64:eq = 0i64;
-            while (eq < d.len && d.ptr[eq] != 61u8) decreases d.len - eq { eq += 1i64; }
-            if (eq == d.len) { content = content + "%define " + d + " 1\n"; }
-            else {
-                content = content + "%define " + (string_slice(d, 0i64, eq) ?| "") + " " +
-                          (string_slice(d, eq + 1i64, d.len) ?| "") + "\n";
-            }
-        }
-    }
-    pass content;
+// One of the command line's openers as a line of source.
+func:opener_line = string(string:opener) never fails {
+    string:text = (string_slice(opener, 1i64, opener.len) ?| "") + "";
+    uint8:kind = opener.ptr[0i64];
+    if (kind == 76u8) { pass text + "\n"; }                       // L: --before and its like
+    if (kind == 85u8) { pass "%undef " + text + "\n"; }           // U
+    // D: the first = is where the text begins. Without one it's empty.
+    int64:eq = 0i64;
+    while (eq < text.len && text.ptr[eq] != 61u8) decreases text.len - eq { eq += 1i64; }
+    if (eq == text.len) { pass "%define " + text + "\n"; }
+    pass "%define " + (string_slice(text, 0i64, eq) ?| "") + " " + (string_slice(text, eq + 1i64, text.len) ?| "") + "\n";
 };
 
-// The finished bytes to their file, whole. 0 written, 2 couldn't be.
-func:write_bytes = int32(Session->:s, string:path, List<uint8>->:bytes) never fails {
-    int64:n = (<-bytes).count;
-    wild int8->:buf = alloc(is (n > 0i64) : n : 1i64);
-    for (int64:i in 0i64...n) { buf[i] = (<-bytes)[i] =>! int8; }
-    string:owned = string_concat(string_from_bytes(buf, n), "");
-    dalloc(buf =>! wild int8->);
-    Result<cstring>:cr = to_cstring(path);
-    if (cr.is_error) { drop err(s, NO_LOC, OUT_WRITE, path); pass EXIT_USAGE; }
-    Result<NIL>:r = write_file(cr.value, owned);
-    if (r.is_error) { drop err(s, NO_LOC, OUT_WRITE, path); pass EXIT_USAGE; }
+// What comes before the source: runs of lines from the command line, and
+// the files of -P between them.
+func:add_openers = bool(Session->:s, List<FileId>->:order) never fails {
+    string:lines = "";
+    for (int64:i in 0i64...s.opt.openers.count) {
+        string:opener = s.opt.openers[i] + "";
+        if (opener.ptr[0i64] != 80u8) { lines = lines + raw opener_line(opener); continue; }
+        if (lines.len > 0i64) { drop list_push(order, raw add_file(s, COMMAND_LINE + "", lines, NO_LOC)); }
+        lines = "";
+        string:wanted = (string_slice(opener, 1i64, opener.len) ?| "") + "";
+        string:content = "";
+        string:opened = "";
+        if (raw find_and_read(s, NO_STR, wanted, @content, @opened)) {
+            drop depends_on(s, opened);
+            drop list_push(order, raw add_file(s, opened, content, NO_LOC));
+        } else if (!(raw missing_is_fine(s, wanted))) { drop err(s, NO_LOC, SRC_INCLUDE, wanted); pass false; }
+    }
+    if (lines.len > 0i64) { drop list_push(order, raw add_file(s, COMMAND_LINE + "", lines, NO_LOC)); }
+    pass true;
+};
+
+// The files, with what was written taken away again when one of them fails.
+func:write_files = int32(Session->:s, string:output) never fails {
+    if (!(raw put_file(s, output, @s.out_bytes))) { pass EXIT_USAGE; }
+    if (s.opt.listing.len > 0i64) {
+        drop emit_listing(s);
+        if (!(raw put_file(s, s.opt.listing + "", @s.list_bytes))) { drop take_away(s, output); pass EXIT_USAGE; }
+    }
+    if (s.opt.deps_too) {
+        List<uint8>:rule = raw bytes_of(raw deps_text(s, output));
+        string:path = s.opt.deps_file + "";
+        if (path.len == 0i64) {
+            // As NASM names it: q.o.d when -o said q.o, and else the source's name with .d.
+            path = is (s.opt.output.len > 0i64) : output + ".d" : (raw default_output(s.opt.input + "", OutFormat.Elf64)) + "";
+            if (s.opt.output.len == 0i64) { path = (string_slice(path, 0i64, path.len - 1i64) ?| "") + "d"; }
+        }
+        if (!(raw put_file(s, path, @rule))) { drop take_away(s, output); pass EXIT_USAGE; }
+    }
     pass EXIT_OK;
 };
 
-func:main = int32(cstring[]:argv) {
-    Session:s = raw new_session(raw default_options());
-    int64:cli = raw parse_cli(@s, argv);
-    if (cli == 3i64) {
-        NioW:out = raw nio_stdout();
-        nio_line(@out, raw help_text()) ?! CannotWrite;
-        nio_end(@out) ?! CannotWrite;
-        nio_end(@s.out) ?! CannotWrite;
-        nio_end(@s.err) ?! CannotWrite;
-        exit EXIT_OK;
-    }
-    if (cli != 0i64 || s.opt.input.len == 0i64) {
-        if (cli == 0i64) { drop fatal(@s, NO_LOC, CLI_USAGE, "no input file"); }
-        if (s.opt.json_diag) { drop write_report(@s, 2i64); }
-        nio_end(@s.out) ?! CannotWrite;
-        nio_end(@s.err) ?! CannotWrite;
-        exit EXIT_USAGE;
-    }
+// What -E or -M was asked for, to a file or to standard output.
+func:write_text = int32(Session->:s, List<uint8>->:bytes, string:path) never fails {
+    if (path.len > 0i64) { pass is (raw put_file(s, path, bytes)) : EXIT_OK : EXIT_USAGE; }
+    int64:at = s.text.count;
+    for (int64:i in 0i64...(<-bytes).count) { drop list_push(@s.text, (<-bytes)[i]); }
+    Result<NIL>:r = nio_put(@s.out, raw text_of(s, at, (<-bytes).count));
+    pass is (r.is_error) : EXIT_USAGE : EXIT_OK;
+};
+
+// Reads the source and assembles it, once. What's returned is the exit
+// code; Session.unsettled says that it has to be done again, and then
+// nothing has been written.
+func:assemble_once = int32(Session->:s) never fails {
+    string:out_name = is (s.opt.output.len > 0i64) : s.opt.output + "" : raw default_output(s.opt.input + "", s.opt.format);
+    if (s.opt.output.len == 0i64 && raw out_name.eq(NO_NAME)) { drop err(s, NO_LOC, CLI_SAME_NAME, NO_NAME); }
+    drop depends_on(s, s.opt.input + "");
     // The files, in the order they're assembled in.
     List<FileId>:order = raw list_init::<FileId>(4i64);
-    if (s.opt.defines.count > 0i64) {
-        drop list_push(@order, raw add_file(@s, "<command line>", "<command line>", raw defines_file(@s), NO_LOC));
-    }
+    if (!(raw add_openers(s, @order))) { pass EXIT_USAGE; }
     bool:ok = false;
-    for (int64:i in 0i64...s.opt.preincludes.count) {
-        string:content = raw read_input(@s, s.opt.preincludes[i] + "", @ok);
-        if (!ok) { if (s.opt.json_diag) { drop write_report(@s, 2i64); } nio_end(@s.out) ?! CannotWrite; nio_end(@s.err) ?! CannotWrite; exit EXIT_USAGE; }
-        drop list_push(@order, raw add_file(@s, s.opt.preincludes[i] + "", s.opt.preincludes[i] + "", content, NO_LOC));
-    }
-    string:main_content = raw read_input(@s, s.opt.input + "", @ok);
-    if (!ok) { if (s.opt.json_diag) { drop write_report(@s, 2i64); } nio_end(@s.out) ?! CannotWrite; nio_end(@s.err) ?! CannotWrite; exit EXIT_USAGE; }
-    FileId:main_file = raw add_file(@s, s.opt.input + "", s.opt.input + "", main_content, NO_LOC);
+    string:main_content = raw read_input(s, s.opt.input + "", @ok);
+    if (!ok) { pass EXIT_USAGE; }
+    FileId:main_file = raw add_file(s, s.opt.input + "", main_content, NO_LOC);
     drop list_push(@order, main_file);
-    if (s.opt.debug && s.opt.format == OutFormat.Bin) {
-        drop err(@s, NO_LOC, OUT_NOT_IN_BIN, "-g");
+    if (s.opt.deps_only) { s.opt.expand_only = true; }
+    drop start_assembly(s);
+    drop assemble(s, @order);
+    if (s.opt.deps_only) {
+        if (s.errors != 0i64) { pass EXIT_SOURCE; }
+        List<uint8>:rule = raw bytes_of(raw deps_text(s, out_name));
+        pass raw write_text(s, @rule, s.opt.deps_file + "");
     }
-    // Assemble.
-    List<InsnDesc>:rows = raw build_rows();
-    drop start_assembly(@s);
-    drop assemble(@s, @order);
-    int32:answer = EXIT_OK;
     if (s.opt.expand_only) {
-        if (s.opt.json_diag) { drop write_report(@s, is (s.errors == 0i64) : 0i64 : 1i64); }
-        nio_end(@s.out) ?! CannotWrite;
-        nio_end(@s.err) ?! CannotWrite;
-        exit is (s.errors == 0i64) : EXIT_OK : EXIT_SOURCE;
+        // With errors too, so that they can be looked for in what came of it.
+        int32:answer = raw write_text(s, @s.expanded, s.opt.output + "");
+        pass is (s.errors != 0i64) : EXIT_SOURCE : answer;
     }
     // Layout runs even over a file with errors, so what only it can see
     // (an undefined symbol, a forward reference) is still said. Writing
     // the bytes doesn't.
-    drop layout(@s, @rows);
-    drop analyze_procs(@s);
-    if (s.errors == 0i64) { drop materialize(@s, @rows); }
+    drop layout(s);
+    if (s.unsettled) { pass EXIT_OK; }
+    drop analyze_procs(s);
+    if (s.errors == 0i64) { drop materialize(s); }
     if (s.errors == 0i64) {
         if (s.opt.format == OutFormat.Bin) {
-            drop emit_flat_bin(@s);
+            drop emit_flat_bin(s);
         } else {
-            drop build_eh_frame(@s);
-            drop build_debug_sections(@s, main_file);
-            drop emit_elf64(@s, main_file);
+            drop build_eh_frame(s);
+            drop build_debug_sections(s, main_file);
+            drop emit_elf64(s, main_file);
         }
     }
-    if (s.errors == 0i64) {
-        string:out_name = is (s.opt.output.len > 0i64) : s.opt.output + "" : raw default_output(s.opt.input + "", s.opt.format);
-        answer = raw write_bytes(@s, out_name, @s.out_bytes);
-        if (answer == EXIT_OK && s.opt.listing.len > 0i64) {
-            drop emit_listing(@s);
-            answer = raw write_bytes(@s, s.opt.listing + "", @s.list_bytes);
+    if (s.errors != 0i64) { pass is (s.defect) : EXIT_DEFECT : EXIT_SOURCE; }
+    pass raw write_files(s, out_name);
+};
+
+// How often the source is read before giving up on it.
+fixed int64:READINGS = 200i64;
+
+// What one reading of the source has found a name to be, for the next.
+struct:KeptPlace = { string:name; OldPlace:place; };
+
+func:main = int32(cstring[]:argv) {
+    List<KeptPlace>:kept = raw list_init::<KeptPlace>(1i64);
+    int32:answer = EXIT_OK;
+    for (int64:reading in 0i64...READINGS) {
+        Session:s = raw new_session(raw default_options());
+        for (int64:i in 0i64...kept.count) {
+            StrId:name = raw intern(@s, kept[i].name + "");
+            while (s.olds.count <= name.i) unbounded { drop list_push(@s.olds, OldPlace{ known: false, plain: false, value: 0u64, sec: NO_SEC }); }
+            s.olds[name.i] = kept[i].place;
         }
-    } else {
-        answer = is (s.defect) : EXIT_DEFECT : EXIT_SOURCE;
+        s.last_reading = reading == READINGS - 1i64;
+        if (reading > 0i64) { drop tell_place(@s); }
+        int64:cli = raw parse_cli(@s, argv);
+        bool:told = cli == CLI_HELP || cli == CLI_VERSION;
+        if (cli == CLI_HELP) { nio_put(@s.out, raw help_text()) ?! CannotWrite; }
+        else if (cli == CLI_VERSION) { nio_line(@s.out, VERSION + " (compatible with NASM version 3.01)") ?! CannotWrite; }
+        else if (cli == CLI_WRONG) { answer = EXIT_USAGE; }
+        else if (s.opt.input.len == 0i64) {
+            drop fatal(@s, NO_LOC, CLI_USAGE, "no input file; npkasm -h tells how it's used");
+            answer = EXIT_USAGE;
+        } else { answer = raw assemble_once(@s); }
+        if (s.unsettled) {
+            drop list_clear(@kept);
+            for (int64:i in 1i64...s.syms.count) {
+                if (s.places[i].known) { drop list_push(@kept, KeptPlace{ name: raw name_of(@s, s.syms[i].name), place: s.places[i] }); }
+            }
+        } else {
+            drop let_go(@s);
+            if (s.opt.json_diag && !told) { drop write_report(@s, answer => int64); }
+            if (s.opt.messages_to == TO_FILE && !(raw put_file(@s, s.opt.messages + "", @s.message_bytes)) && answer == EXIT_OK) { answer = EXIT_USAGE; }
+        }
+        nio_end(@s.out) ?! CannotWrite;
+        nio_end(@s.err) ?! CannotWrite;
+        if (!s.unsettled) { break; }
     }
-    if (s.opt.json_diag) { drop write_report(@s, answer => int64); }
-    nio_end(@s.out) ?! CannotWrite;
-    nio_end(@s.err) ?! CannotWrite;
     exit answer;
 };
 

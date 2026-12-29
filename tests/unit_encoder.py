@@ -2,7 +2,7 @@
 """AT-12 / Rung 1 (WP-32, doc 03 s.2, doc 04 s.3): 400+ encoder cases
 covering doc 03's known answers (hand-derived bytes), every GPR/SIMD/VEX/
 BMI/16-bit/32-bit encoding boundary and neighbour against NASM 3.01, and
-refusals with their expected NPKASM diagnostic codes.
+refusals and warnings with their expected NPKASM diagnostic codes.
 """
 
 import subprocess
@@ -16,41 +16,40 @@ NPKASM = ROOT / "build" / "npkasm"
 
 # ---------------------------------------------------------------------------
 # 1. Doc 03 section 2 Known Answers: hand-derived bytes AND NASM 3.01 check.
-# (mode, instruction, exact_hex, class_t_diff_from_nasm)
+# (mode, instruction, exact_hex)
 KNOWN_ANSWERS = [
-    (64, "vpxor ymm1, ymm2, ymm3",         "c5edefcb",     False),
-    (64, "vpxor ymm9, ymm2, ymm3",         "c56defcb",     False),
-    (64, "vpxor ymm1, ymm2, ymm11",        "c4c16defcb",   False),
-    (64, "vpxor ymm1, ymm2, [rax+r12*4]",  "c4a16def0ca0", False),
-    (64, "andn rax, rbx, rcx",             "c4e2e0f2c1",   False),
-    (64, "shlx rax, rbx, rcx",             "c4e2f1f7c3",   False),
-    (64, "rorx rax, rbx, 5",               "c4e3fbf0c305", False),
-    (64, "tzcnt rax, rbp",                 "f3480fbcc5",   False),
-    (64, "lzcnt rax, rbp",                 "f3480fbdc5",   False),
-    (64, "mov rax, [r13+r12]",             "4b8b442500",   False),
-    (64, "enter 16, 0",                    "c8100000",     False),
-    (16, "jmp near $+300",                 "e92901",       False),
-    # Class T: doc 03 s.2 places 66 before 67; NASM 3.01 writes 67 66.
-    (16, "mov eax, [ebx+esi]",             "66678b0433",   True),
-    (32, "mov ax, [bp+4]",                 "66678b4604",   True),
-    (64, "push strict dword 1",            "6801000000",   True),
+    (64, "vpxor ymm1, ymm2, ymm3",         "c5edefcb"),
+    (64, "vpxor ymm9, ymm2, ymm3",         "c56defcb"),
+    (64, "vpxor ymm1, ymm2, ymm11",        "c4c16defcb"),
+    (64, "vpxor ymm1, ymm2, [rax+r12*4]",  "c4a16def0ca0"),
+    (64, "andn rax, rbx, rcx",             "c4e2e0f2c1"),
+    (64, "shlx rax, rbx, rcx",             "c4e2f1f7c3"),
+    (64, "rorx rax, rbx, 5",               "c4e3fbf0c305"),
+    (64, "tzcnt rax, rbp",                 "f3480fbcc5"),
+    (64, "lzcnt rax, rbp",                 "f3480fbdc5"),
+    (64, "mov rax, [r13+r12]",             "4b8b442500"),
+    (64, "enter 16, 0",                    "c8100000"),
+    (16, "jmp near $+300",                 "e92901"),
+    (16, "mov eax, [ebx+esi]",             "67668b0433"),
+    (32, "mov ax, [bp+4]",                 "67668b4604"),
+    (64, "push strict qword 1",            "6801000000"),
     # Form-selection hand-derived examples from doc 03 s.1.
-    (64, "add eax, 1",                     "83c001",       False),
-    (64, "add eax, 1000",                  "05e8030000",   False),
-    (64, "add al, 1",                      "0401",         False),
-    (64, "mov rax, 1",                     "b801000000",   False),
-    (64, "mov rax, -1",                    "48c7c0ffffffff", False),
-    (64, "mov rax, 0x100000000",           "48b80000000001000000", False),
-    (64, "push r8",                        "4150",         False),
-    (64, "pop r15",                        "415f",         False),
-    (64, "mov spl, 1",                     "40b401",       False),
-    (64, "mov bpl, dil",                   "4088fd",       False),
-    (64, "mov sil, r8b",                   "4488c6",       False),
-    (64, "mov rax, [rsp]",                 "488b0424",     False),
-    (64, "mov rax, [r12]",                 "498b0424",     False),
-    (64, "mov rax, [rbp]",                 "488b4500",     False),
-    (64, "mov rax, [r13]",                 "498b4500",     False),
-    (64, "mov rax, [abs 0x1234]",          "488b042534120000", False),
+    (64, "add eax, 1",                     "83c001"),
+    (64, "add eax, 1000",                  "05e8030000"),
+    (64, "add al, 1",                      "0401"),
+    (64, "mov rax, 1",                     "b801000000"),
+    (64, "mov rax, -1",                    "48c7c0ffffffff"),
+    (64, "mov rax, 0x100000000",           "48b80000000001000000"),
+    (64, "push r8",                        "4150"),
+    (64, "pop r15",                        "415f"),
+    (64, "mov spl, 1",                     "40b401"),
+    (64, "mov bpl, dil",                   "4088fd"),
+    (64, "mov sil, r8b",                   "4488c6"),
+    (64, "mov rax, [rsp]",                 "488b0424"),
+    (64, "mov rax, [r12]",                 "498b0424"),
+    (64, "mov rax, [rbp]",                 "488b4500"),
+    (64, "mov rax, [r13]",                 "498b4500"),
+    (64, "mov rax, [abs 0x1234]",          "488b042534120000"),
 ]
 
 # ---------------------------------------------------------------------------
@@ -225,52 +224,58 @@ CASES_32 = [
 ]
 
 # ---------------------------------------------------------------------------
-# 4. Refusals: (mode, instruction, expected_error_substring, nasm_must_refuse)
+# 4. Refusals: (mode, instruction, expected_error_substring), which NASM refuses as well
 REFUSALS = [
     # High-byte register + REX conflicts (NPKASM-ENC-004)
-    (64, "mov ah, spl",              "ENC-004", True),
-    (64, "mov bh, bpl",              "ENC-004", True),
-    (64, "mov ch, sil",              "ENC-004", True),
-    (64, "mov dh, dil",              "ENC-004", True),
-    (64, "mov ah, r8b",              "ENC-004", True),
-    (64, "mov r9b, bh",              "ENC-004", True),
-    (64, "add ch, [r8]",             "ENC-004", True),
-    (64, "cmp dh, [rax+r12]",        "ENC-004", True),
-    (64, "xchg ah, r15b",            "ENC-004", True),
-    (64, "mov [r12], ah",            "ENC-004", True),
-    # Prefix / lock / rep refusals (doc 03 s.1 forbids #UD lock/rep forms that NASM permits)
-    (64, "lock mov rax, rbx",        "ENC-002", False),
-    (64, "lock add rax, rbx",        "ENC-002", False),
-    (64, "lock nop",                 "ENC-002", False),
-    (64, "lock push rax",            "ENC-002", False),
-    (64, "rep nop",                  "ENC-002", False),
-    (64, "rep add rax, rbx",         "ENC-002", False),
-    (64, "repne mov rax, rbx",       "ENC-002", False),
+    (64, "mov ah, spl",              "ENC-004"),
+    (64, "mov bh, bpl",              "ENC-004"),
+    (64, "mov ch, sil",              "ENC-004"),
+    (64, "mov dh, dil",              "ENC-004"),
+    (64, "mov ah, r8b",              "ENC-004"),
+    (64, "mov r9b, bh",              "ENC-004"),
+    (64, "add ch, [r8]",             "ENC-004"),
+    (64, "cmp dh, [rax+r12]",        "ENC-004"),
+    (64, "xchg ah, r15b",            "ENC-004"),
+    (64, "mov [r12], ah",            "ENC-004"),
     # Operand / size / mode refusals in 64-bit
-    (64, "mov [rax], [rbx]",         "ENC-001", True),
-    (64, "mov al, ax",               "ENC-001", True),
-    (64, "add eax, rbx",             "ENC-001", True),
-    (64, "lea rax, rbx",             "ENC-001", True),
-    (64, "push eax",                 "ENC-001", True),
-    (64, "pop ebx",                  "ENC-001", True),
-    (64, "shl rax, bl",              "ENC-001", True),
-    (64, "movzx rax, eax",           "ENC-001", False),  # NASM aliases to mov eax, eax
-    (64, "vpxor xmm0, ymm1, xmm2",   "ENC-001", True),
-    (64, "andn rax, ebx, rcx",       "ENC-001", True),
-    (64, "add rax, strict byte 200", "ENC-001", False),  # NASM silently truncates 200 -> -56
-    # 16-bit and 32-bit mode refusals (REX, 64-bit regs, RIP-rel, high XMM/YMM)
-    (16, "mov rax, rbx",             "ENC-001", True),
-    (16, "mov r8d, eax",             "ENC-001", True),
-    (16, "mov eax, [rel cell]",      "EA-002",  False),  # NASM silently drops rel in 16-bit
-    (16, "vpxor ymm8, ymm1, ymm2",   "ENC-001", True),
-    (16, "syscall",                  "ENC-001", False),  # NASM allows 0F 05 in 16-bit
-    (32, "mov rax, rbx",             "ENC-001", True),
-    (32, "mov r9d, eax",             "ENC-001", True),
-    (32, "mov eax, [rel cell]",      "EA-002",  False),  # NASM silently drops rel in 32-bit
-    (32, "vaddps ymm0, ymm1, ymm9",  "ENC-001", True),
-    (32, "mov spl, 1",               "ENC-001", True),
-    (32, "andn rax, rbx, rcx",       "ENC-001", True),
-    (16, "mov ax, [cx]",             "EA-002",  True),
+    (64, "mov [rax], [rbx]",         "ENC-001"),
+    (64, "mov al, ax",               "ENC-001"),
+    (64, "add eax, rbx",             "ENC-001"),
+    (64, "lea rax, rbx",             "ENC-001"),
+    (64, "push eax",                 "ENC-006"),
+    (64, "pop ebx",                  "ENC-006"),
+    (64, "push dword 1",             "ENC-006"),
+    (64, "shl rax, bl",              "ENC-008"),
+    (64, "vpxor xmm0, ymm1, xmm2",   "ENC-001"),
+    (64, "andn rax, ebx, rcx",       "ENC-001"),
+    # 16-bit and 32-bit mode refusals (REX, 64-bit regs, high XMM/YMM)
+    (16, "mov rax, rbx",             "ENC-006"),
+    (16, "mov r8d, eax",             "ENC-006"),
+    (16, "vpxor ymm8, ymm1, ymm2",   "ENC-006"),
+    (32, "mov rax, rbx",             "ENC-006"),
+    (32, "mov r9d, eax",             "ENC-006"),
+    (32, "vaddps ymm0, ymm1, ymm9",  "ENC-006"),
+    (32, "mov spl, 1",               "ENC-006"),
+    (32, "andn rax, rbx, rcx",       "ENC-006"),
+    (16, "mov ax, [cx]",             "EA-002"),
+]
+
+# 5. What's odd and assembled all the same: (mode, instruction, bytes, the warning), as in NASM.
+ODDITIES = [
+    (64, "lock mov rax, rbx",        "f04889d8",   "ENC-010"),
+    (64, "lock add rax, rbx",        "f04801d8",   "ENC-010"),
+    (64, "lock nop",                 "f090",       "ENC-010"),
+    (64, "lock push rax",            "f050",       "ENC-010"),
+    (64, "rep nop",                  "f390",       None),
+    (64, "rep add rax, rbx",         "f34801d8",   None),
+    (64, "repne mov rax, rbx",       "f24889d8",   None),
+    (64, "movzx rax, eax",           "8bc0",       None),
+    (64, "add rax, strict byte 200", "4883c0c8",   "EXP-003"),
+    (64, "push byte 200",            "6ac8",       "EXP-003"),
+    (32, "push byte 0xffffff80",     "6a80",       None),
+    (16, "mov eax, [rel $$]",        "66a10000",   None),
+    (32, "mov eax, [rel $$]",        "a100000000", None),
+    (16, "syscall",                  "0f05",       None),
 ]
 
 
@@ -296,7 +301,7 @@ def asm_bin_bytes(tmp, tool_args, bits, body):
 
 def main():
     nasm = tool("nasm", ["-v"], "3.01")
-    total_cases = len(KNOWN_ANSWERS) + len(CASES_64) + len(CASES_16) + len(CASES_32) + len(REFUSALS)
+    total_cases = len(KNOWN_ANSWERS) + len(CASES_64) + len(CASES_16) + len(CASES_32) + len(REFUSALS) + len(ODDITIES)
     assert total_cases >= 400, f"Rung 1 requires >= 400 cases, have {total_cases}"
 
     with tempfile.TemporaryDirectory() as td:
@@ -304,26 +309,26 @@ def main():
         failures = []
 
         # 1. Known answers: exact hand-derived bytes + NASM check.
-        for bits, insn, want_hex, class_t in KNOWN_ANSWERS:
+        for bits, insn, want_hex in KNOWN_ANSWERS:
             want = bytes.fromhex(want_hex)
             if bits == 64:
-                got, err = asm_elf_bytes(tmp, [str(NPKASM)], f"    {insn}")
+                got, err = asm_elf_bytes(tmp, [str(NPKASM), "-felf64"], f"    {insn}")
                 ref, rerr = asm_elf_bytes(tmp, [nasm, "-f", "elf64"], f"    {insn}")
             else:
                 got, err = asm_bin_bytes(tmp, [str(NPKASM)], bits, f"    {insn}")
                 ref, rerr = asm_bin_bytes(tmp, [nasm], bits, f"    {insn}")
             if got != want:
                 failures.append(f"KNOWN({bits}) {insn}: got={got.hex() if got else err} want={want_hex}")
-            if not class_t and ref != want:
+            if ref != want:
                 failures.append(f"KNOWN-ORACLE({bits}) {insn}: nasm={ref.hex() if ref else rerr} want={want_hex}")
 
         # 2. 64-bit corpus: fast whole-file compare, narrow down on mismatch.
         body64 = "\n".join("    " + c for c in CASES_64)
-        got64, err64 = asm_elf_bytes(tmp, [str(NPKASM)], body64)
+        got64, err64 = asm_elf_bytes(tmp, [str(NPKASM), "-felf64"], body64)
         ref64, rerr64 = asm_elf_bytes(tmp, [nasm, "-f", "elf64"], body64)
         if got64 is None or ref64 is None or got64 != ref64:
             for c in CASES_64:
-                g, e = asm_elf_bytes(tmp, [str(NPKASM)], f"    {c}")
+                g, e = asm_elf_bytes(tmp, [str(NPKASM), "-felf64"], f"    {c}")
                 r, re_ = asm_elf_bytes(tmp, [nasm, "-f", "elf64"], f"    {c}")
                 if g != r:
                     failures.append(f"64 {c}: npkasm={g.hex() if g is not None else e.strip()} nasm={r.hex() if r is not None else re_.strip()}")
@@ -341,19 +346,30 @@ def main():
                         failures.append(f"{bits} {c}: npkasm={gc.hex() if gc is not None else ec.strip()} nasm={rc.hex() if rc is not None else rec.strip()}")
 
         # 4. Refusals.
-        for bits, insn, code, nasm_refuses in REFUSALS:
+        for bits, insn, code in REFUSALS:
             if bits == 64:
-                g, e = asm_elf_bytes(tmp, [str(NPKASM)], f"    {insn}")
+                g, e = asm_elf_bytes(tmp, [str(NPKASM), "-felf64"], f"    {insn}")
                 r, _ = asm_elf_bytes(tmp, [nasm, "-f", "elf64"], f"    {insn}")
             else:
-                g, e = asm_bin_bytes(tmp, [str(NPKASM)], bits, f"cell: db 0\n    {insn}")
-                r, _ = asm_bin_bytes(tmp, [nasm], bits, f"cell: db 0\n    {insn}")
+                g, e = asm_bin_bytes(tmp, [str(NPKASM)], bits, f"    {insn}")
+                r, _ = asm_bin_bytes(tmp, [nasm], bits, f"    {insn}")
             if g is not None:
                 failures.append(f"REFUSE({bits}) {insn}: npkasm accepted ({g.hex()}), expected {code}")
             elif f"NPKASM-{code}" not in e:
                 failures.append(f"REFUSE({bits}) {insn}: expected NPKASM-{code}, got: {e.strip()}")
-            if nasm_refuses and r is not None:
+            if r is not None:
                 failures.append(f"REFUSE-ORACLE({bits}) {insn}: nasm unexpectedly accepted ({r.hex()})")
+
+        # 5. Oddities, with the warning that goes with them and no other.
+        for bits, insn, want_hex, code in ODDITIES:
+            src, out = tmp / "odd.asm", tmp / "odd.bin"
+            src.write_text(f"bits {bits}\n    {insn}\n")
+            for name, command in ("npkasm", str(NPKASM)), ("nasm", nasm):
+                r = subprocess.run([command, "-f", "bin", str(src), "-o", str(out)], capture_output=True, text=True)
+                if r.returncode != 0 or out.read_bytes().hex() != want_hex:
+                    failures.append(f"ODD({bits}) {insn}: {name}: {out.read_bytes().hex() if r.returncode == 0 else r.stderr.strip()}, not {want_hex}")
+                if ("warning" in r.stderr) != (code is not None) or (name == "npkasm" and code and f"NPKASM-{code}" not in r.stderr):
+                    failures.append(f"ODD({bits}) {insn}: {name} says {r.stderr.strip() or 'nothing'}, not {code}")
 
     if failures:
         sys.exit("unit_encoder FAIL:\n  " + "\n  ".join(failures[:30]))
@@ -361,7 +377,7 @@ def main():
     print(
         f"AT-12 (Rung 1) pass: {total_cases} encoder cases "
         f"({len(KNOWN_ANSWERS)} hand-derived, {len(CASES_64)} 64-bit, "
-        f"{len(CASES_16)} 16-bit, {len(CASES_32)} 32-bit, {len(REFUSALS)} refusals) verified"
+        f"{len(CASES_16)} 16-bit, {len(CASES_32)} 32-bit, {len(REFUSALS)} refusals, {len(ODDITIES)} oddities) verified"
     )
 
 

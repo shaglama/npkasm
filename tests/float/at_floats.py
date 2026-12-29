@@ -72,7 +72,7 @@ def main():
             f.write(src)
         o1 = os.path.join(tmp, "w1.o")
         o2 = os.path.join(tmp, "w2.o")
-        r1 = subprocess.run([os.path.join(ROOT, "build", "npkasm"), asm, "-o", o1], capture_output=True, text=True)
+        r1 = subprocess.run([os.path.join(ROOT, "build", "npkasm"), "-f", "elf64", asm, "-o", o1], capture_output=True, text=True)
         assert r1.returncode == 0, r1.stdout + r1.stderr
         subprocess.run(["nasm", "-f", "elf64", asm, "-o", o2], check=True, capture_output=True)
         a = ObjectFile(o2).content()[".data"][3]

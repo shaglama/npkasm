@@ -107,7 +107,7 @@ def main():
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         for who, cmd in (("nasm", [nasm, "-f", "elf64", str(THIN / "thin.asm"), "-o", str(td / "nasm.o")]),
-                         ("npkasm", [str(npkasm), str(THIN / "thin.asm"), "-o", str(td / "npkasm.o")])):
+                         ("npkasm", [str(npkasm), "-felf64", str(THIN / "thin.asm"), "-o", str(td / "npkasm.o")])):
             r = run(cmd)
             if r.returncode != 0:
                 print(f"AT-25 FAIL: {who} refused the thin source\n" + r.stdout + r.stderr)

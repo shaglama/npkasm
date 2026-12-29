@@ -24,7 +24,7 @@ NPKASM = ROOT / "build/npkasm"
 def run_npk(cwd, src_text, *args, name="case.asm", out_name="case.bin", list_name=None):
     src = cwd / name
     src.write_text(src_text)
-    cmd = [str(NPKASM), *args, str(src)]
+    cmd = [str(NPKASM), "-felf64", *args, str(src)]
     out = None
     if out_name is not None:
         out = cwd / out_name
@@ -98,10 +98,10 @@ def compare_bin(tmp, nasm, label, source):
 
 
 def check_encodings_and_sections(tmp, nasm):
-    # Doc 03 section 2 known answers for bits 16 (including 66 67 prefix order).
+    # Doc 03 section 2 known answers for bits 16 (the prefixes in NASM's order).
     r, out, _ = run_npk(tmp, "bits 16\njmp near $+300\nmov eax, [ebx+esi]\n", "-f", "bin")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert out.read_bytes() == bytes.fromhex("e9290166678b0433"), out.read_bytes().hex()
+    assert out.read_bytes() == bytes.fromhex("e9290167668b0433"), out.read_bytes().hex()
 
     # Default -f bin mode is bits 16, matching NASM.
     compare_bin(tmp, nasm, "default_bits16", "org 0x100\nmov ax, 0x1234\ninc ax\njmp $\n")
@@ -327,51 +327,72 @@ section .text
     r, _, _ = run_npk(sub, "nop\n", "-f", "bin", name="img.asm", out_name=None)
     assert r.returncode == 0 and (sub / "img").read_bytes() == b"\x90", r.stderr
     r, _, _ = run_npk(sub, "nop\n", "-f", "bin", name="bare", out_name=None)
-    assert r.returncode == 0 and (sub / "bare.bin").read_bytes() == b"\x90", r.stderr
+    # A name that would be the source's own is no name for the output, says NASM.
+    assert r.returncode == 0 and (sub / "nasm.out").read_bytes() == b"\x90" and (sub / "bare").read_text() == "nop\n", r.stderr
+
+
+def check_like_nasm(tmp, nasm):
+    """What once was refused, and NASM takes: the bytes are its bytes, and what looks wrong is warned of."""
+    cases = [
+        # Said to a linker that there won't be.
+        ("extern foo\nnop\n", None),
+        ("global foo\nfoo: nop\n", None),
+        # An address that's cut to fit. Whoever wants its low half writes it so.
+        ("bits 16\norg 0x100\nf: db f\n", "OUT-003"),
+        ("bits 64\norg 0x10000\nf: dw f\n", "OUT-003"),
+        ("bits 16\norg 0x10000\nf: mov si, f\n", "OUT-003"),
+        ("bits 16\norg 0x10000\nf: mov ax, [f]\n", "OUT-003"),
+        ("bits 64\norg 0x100000000\nf: dd f\n", "OUT-003"),
+        ("bits 64\norg 0xffffffff7fffffff\nf: mov rax, dword f\n", "OUT-003"),
+        # One below zero is no less an address.
+        ("bits 64\norg 0xffffffff80000000\nf: dd f\n", None),
+        ("bits 32\nf: mov eax, [ebx+f-127]\npush f-1\ndw f-32768\n", None),
+        ("nop\norg 0x100\nf: dw f\n", None),
+        ("start:\norg 0x100\nnop\ndw start\n", None),
+        ("bits 16\nmov cs, ax\nsyscall\n", None),
+        ("bits 16\nf: mov ax, [rel f]\nbits 32\nmov eax, [rel f]\n", None),
+        ("bits 16\nmov ax, [bx+0x10000]\n", None),
+        # In 16- and 32-bit code a branch can go round the end of the address space.
+        ("bits 16\njmp $+32771\n", None),
+        ("bits 16\nl: times 40000 db 0\njmp l\ncall l\njz near l\n", None),
+        ("bits 16\ncall l\ntimes 40000 db 0\nl:\n", None),
+        ("bits 16\njmp 0x9000\n", None),
+        ("bits 16\njmp near $+70000\n", "OUT-003"),
+        ("bits 32\njmp near $+0x90000000\njmp near $-0x90000000\n", None),
+        ("bits 32\nsection .text\nl:\nsection .data align=16 vstart=0xf2345678\njmp l\n", None),
+        ("bits 16\nsection .bss\nnop\n", "SYN-013"),
+    ]
+    for n, (src, code) in enumerate(cases):
+        compare_bin(tmp, nasm, f"like{n}", src)
+        r, _, _ = run_npk(tmp, src, "-f", "bin")
+        assert (f"NPKASM-{code}" in r.stderr) if code else "NPKASM" not in r.stderr, (src, code, r.stderr)
+    # The debug information of a flat binary is none.
+    r, out, _ = run_npk(tmp, "nop\n", "-f", "bin", "-g")
+    assert r.returncode == 0 and out.read_bytes() == b"\x90", r.stderr
+    return len(cases)
 
 
 def check_refusals(tmp):
     cases = [
         # Forbidden in -f bin (NPKASM-OUT-002)
-        ("extern foo\nnop\n", ("-f", "bin"), "OUT-002"),
-        ("global foo\nfoo: nop\n", ("-f", "bin"), "OUT-002"),
-        ("weak foo\nfoo: nop\n", ("-f", "bin"), "OUT-002"),
         ("common foo 16\n", ("-f", "bin"), "OUT-002"),
         ("bits 64\nf: call f wrt ..plt\n", ("-f", "bin"), "OUT-002"),
         ("bits 64\nf: mov rax, [rel f wrt ..got]\n", ("-f", "bin"), "OUT-002"),
         ("bits 64\nf: dd f wrt ..got\n", ("-f", "bin"), "OUT-002"),
-        ("nop\n", ("-f", "bin", "-g"), "OUT-002"),
-        ("nop\n", ("-g", "-f", "bin"), "OUT-002"),
-        # Address does not fit field (NPKASM-OUT-003)
-        ("bits 16\norg 0x100\nf: db f\n", ("-f", "bin"), "OUT-003"),
-        ("bits 64\norg 0x10000\nf: dw f\n", ("-f", "bin"), "OUT-003"),
-        ("bits 16\norg 0x10000\nf: mov si, f\n", ("-f", "bin"), "OUT-003"),
-        ("bits 16\norg 0x10000\nf: mov ax, [f]\n", ("-f", "bin"), "OUT-003"),
-        ("bits 64\norg 0x100000000\nf: dd f\n", ("-f", "bin"), "OUT-003"),
-        ("bits 64\norg 0xffffffff80000000\nf: dd f\n", ("-f", "bin"), "OUT-003"),
-        ("bits 64\norg 0xffffffff7fffffff\nf: mov rax, dword f\n", ("-f", "bin"), "OUT-003"),
         # org errors
         ("org 0x100\norg 0x200\nnop\n", ("-f", "bin"), "SYN-001"),
-        ("nop\norg 0x100\n", ("-f", "bin"), "SYN-001"),
-        ("start:\norg 0x100\nnop\n", ("-f", "bin"), "SYN-001"),
         ("times 2 org 0x100\nnop\n", ("-f", "bin"), "SYN-001"),
         ("org later\nlater: nop\n", ("-f", "bin"), "EXP-011"),
         ("org 0x7c00\nnop\n", ("-f", "elf64"), "SYN-001"),
-        # bits 16 / bits 32 refusals
-        ("bits 16\nnop\n", ("-f", "elf64"), "SYN-006"),
-        ("bits 32\nnop\n", ("-f", "elf64"), "SYN-006"),
-        ("bits 16\nmov rax, rbx\n", ("-f", "bin"), "ENC-001"),
-        ("bits 16\nmov al, spl\n", ("-f", "bin"), "ENC-001"),
-        ("bits 32\nmov eax, r8d\n", ("-f", "bin"), "ENC-001"),
-        ("bits 32\nmov al, dil\n", ("-f", "bin"), "ENC-001"),
-        ("bits 32\nandn rax, rbx, rcx\n", ("-f", "bin"), "ENC-001"),
-        ("bits 32\nvpxor ymm9, ymm2, ymm3\n", ("-f", "bin"), "ENC-001"),
-        ("bits 32\nvmovq xmm0, rax\n", ("-f", "bin"), "ENC-001"),
-        ("bits 16\nmov cs, ax\n", ("-f", "bin"), "ENC-001"),
-        ("bits 16\nsyscall\n", ("-f", "bin"), "ENC-001"),
-        ("bits 32\njrcxz $\n", ("-f", "bin"), "ENC-001"),
-        ("bits 16\nf: mov ax, [rel f]\n", ("-f", "bin"), "EA-002"),
-        ("bits 32\nf: mov eax, [rel f]\n", ("-f", "bin"), "EA-002"),
+        # What 16- and 32-bit code can't have
+        ("bits 16\nmov rax, rbx\n", ("-f", "bin"), "ENC-006"),
+        ("bits 16\nmov al, spl\n", ("-f", "bin"), "ENC-006"),
+        ("bits 32\nmov eax, r8d\n", ("-f", "bin"), "ENC-006"),
+        ("bits 32\nmov al, dil\n", ("-f", "bin"), "ENC-006"),
+        ("bits 32\nandn rax, rbx, rcx\n", ("-f", "bin"), "ENC-006"),
+        ("bits 32\nvpxor ymm9, ymm2, ymm3\n", ("-f", "bin"), "ENC-006"),
+        ("bits 32\nvmovq xmm0, rax\n", ("-f", "bin"), "ENC-006"),
+        ("bits 32\njrcxz $\n", ("-f", "bin"), "ENC-005"),
         ("bits 16\nmov ax, [ax]\n", ("-f", "bin"), "EA-002"),
         ("bits 16\nmov ax, [bx+bp]\n", ("-f", "bin"), "EA-002"),
         ("bits 16\nmov ax, [si+di]\n", ("-f", "bin"), "EA-002"),
@@ -380,12 +401,11 @@ def check_refusals(tmp):
         ("bits 16\nmov ax, [rax]\n", ("-f", "bin"), "EA-003"),
         ("bits 64\nmov ax, [bx+si]\n", ("-f", "bin"), "EA-003"),
         ("bits 32\nmov eax, [esp*2]\n", ("-f", "bin"), "EA-002"),
-        # Range and section checks
-        ("bits 16\nmov ax, [bx+0x10000]\n", ("-f", "bin"), "LAY-002"),
-        ("bits 16\njmp $+32771\n", ("-f", "bin"), "LAY-001"),
+        # A distance that's cut leads nowhere good, and NASM doesn't say so.
         ("bits 16\njcxz $+130\n", ("-f", "bin"), "LAY-004"),
         ("bits 16\nsection .text\njmp short t\ntimes 130 db 0\nsection .c2 align=1\nt: nop\n", ("-f", "bin"), "LAY-004"),
-        ("bits 16\nsection .bss\nnop\n", ("-f", "bin"), "SYN-001"),
+        ("bits 64\nl:\nsection .data align=16 vstart=0x123456780\njmp l\n", ("-f", "bin"), "LAY-001"),
+        ("bits 64\nl:\nsection .data align=16 vstart=0x123456780\nmov eax, [rel l]\n", ("-f", "bin"), "LAY-002"),
         ("bits 16\nsection .text\ndb 1\nsection .data align=2147483648\ndb 2\n", ("-f", "bin"), "LAY-003"),
     ]
     for src, flags, code in cases:
@@ -404,9 +424,10 @@ def main():
         tmp = Path(td)
         check_boot_sector(tmp, nasm, qemu)
         check_encodings_and_sections(tmp, nasm)
+        n_like = check_like_nasm(tmp, nasm)
         n_err = check_refusals(tmp)
     print(f"AT-14 pass: 512-byte boot sector matches NASM and boots in QEMU; "
-          f"16/32/64-bit flat binaries match; {n_err} errors checked")
+          f"16/32/64-bit flat binaries match, {n_like} odd ones too; {n_err} errors checked")
 
 
 if __name__ == "__main__":

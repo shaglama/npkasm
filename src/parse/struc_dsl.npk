@@ -1,10 +1,12 @@
-// Native struc/endstruc and istruc/at/iend (WP-19, doc 01 section 5).
+// struc/endstruc and istruc/at/iend (WP-19, doc 01 section 5), which NASM
+// has as macros and this assembler as statements.
 //
-// A struc defines its name as 0, each .field as its offset, and
-// <name>_size as the whole; a field may only reserve space. An istruc
-// lays one out where it stands: gaps are zeros, an `at` that goes
-// backwards or overflows its field is refused (NPKASM-STR-004), and
-// iend pads to the full size.
+// A struc is an absolute space from 0, or from the offset behind its name,
+// so what stands in it is ordinary source that may only reserve. The name
+// is a label at the start, the .fields are its locals, and NAME_size is the
+// distance from one to the other. An istruc fills up to each field with
+// zeros and leaves the values to the statement behind the comma; layout
+// says when an `at` goes backwards.
 
 mod:struc_dsl;
 
@@ -16,208 +18,101 @@ use "../contracts/ast.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
-use "./parser.npk".*;
-use "../pp/expr_eval.npk".*;
+use "./expr.npk".*;
+use "./stmt.npk".*;
 
-// Defines a name as a constant, as `name equ value` would.
-func:define_const = NIL(Session->:s, StrId:name, uint64:value, Loc:loc) never fails {
-    SymId:sym = raw symbol_of(s, name);
-    if (s.syms[sym.i].defined) {
-        drop err(s, loc, SYN_REDEFINED, raw name_of(s, name));
-        drop note_at(s, s.syms[sym.i].defined_at, "its first definition is here");
-        pass NIL;
-    }
-    s.syms[sym.i].kind = SymKind.EquSym;
-    ExprId:ce = raw const_node(s, value, loc);
-    s.syms[sym.i].equ = ce;
-    s.syms[sym.i].defined = true;
-    s.syms[sym.i].defined_at = loc;
-    pass NIL;
+func:size_name = StrId(Session->:s, SymId:struc_sym) never fails {
+    pass raw intern(s, raw name_of(s, s.syms[struc_sym.i].name) + "_size");
 };
 
-// struc Name -- begins a definition. The caller has eaten the word.
+// struc Name[, offset]
 pub func:do_struc = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:loc) never fails {
-    Tok:name_tok = raw peek(toks, pos, stop);
-    if (name_tok.kind != TokKind.Ident) {
-        drop err(s, loc, SYN_TOKEN, "struc wants a name");
+    Tok:name = raw peek(toks, pos, stop);
+    if (name.kind != TokKind.Ident) {
+        drop err(s, name.loc, SYN_TOKEN, "struc wants a name");
         pass NIL;
     }
-    StrId:name = raw tok_name(s, name_tok);
-    s.in_struc = true;
-    s.struc_name = name;
-    s.struc_off = 0u64;
+    if (s.struc_name.i != 0i64) { drop err(s, loc, MAC_BALANCE, "one struc can't be inside another"); }
+    pos += 1i64;
+    uint64:from = 0u64;
+    if (pos < stop) {
+        Tok:t = raw peek(toks, pos, stop);
+        if (t.kind != TokKind.Comma) { drop err(s, t.loc, SYN_TOKEN, "struc wants one name"); pass NIL; }
+        pos += 1i64;
+        discard(raw parse_number(s, toks, @pos, stop, @from));
+        t = raw peek(toks, pos, stop);
+        if (t.kind == TokKind.Comma) { drop err(s, t.loc, SYN_TOKEN, "struc wants a name and an offset only"); pass NIL; }
+    }
+    drop go_to_absolute(s, raw const_node(s, from, loc));
+    SymId:sym = raw define_label(s, name);
+    drop place_label(s, sym, name.loc);
+    s.struc_name = raw symbol_for(s, name);
     s.struc_loc = loc;
-    drop define_const(s, name, 0u64, loc);
-    drop expect_end(s, toks, pos + 1i64, stop);
+    s.macro_serial += 2i64;
+    drop pass_over_rest(s, toks, pos, stop);
     pass NIL;
 };
 
-// One line inside a struc: [.field:] resX count, or endstruc.
-pub func:struc_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:count) never fails {
-    int64:stop = first + count - 1i64;
-    int64:pos = first;
-    Tok:head = raw peek(toks, pos, stop);
-    if (pos >= stop || head.kind == TokKind.Newline) { pass NIL; }
-    if (raw tok_is(s, head, "endstruc")) {
-        StrId:size_name = raw intern(s, raw name_of(s, s.struc_name) + "_size");
-        drop define_const(s, size_name, s.struc_off, s.struc_loc);
-        drop list_push(@s.strucs, StrucDef{ name: s.struc_name, size: s.struc_off });
-        s.in_struc = false;
-        s.struc_name = NO_STR;
-        drop expect_end(s, toks, pos + 1i64, stop);
-        pass NIL;
-    }
-    // An optional .field label.
-    StrId:field_name = NO_STR;
-    Loc:field_loc = head.loc;
-    if (head.kind == TokKind.Ident && (raw peek2(toks, pos, stop)).kind == TokKind.Colon) {
-        if (!(head.text_len >= 1i64 && s.text[head.text_off] == 46u8)) {
-            drop err(s, head.loc, STR_FIELD_KIND, "a struc field's name starts with a dot");
-            pass NIL;
-        }
-        field_name = raw intern(s, raw name_of(s, s.struc_name) + raw tok_text(s, head));
-        field_loc = head.loc;
-        pos += 2i64;
-        head = raw peek(toks, pos, stop);
-    }
-    int64:elem = raw data_width(s, head, true);
-    if (elem == 0i64) {
-        drop err(s, head.loc, STR_FIELD_KIND, raw tok_text(s, head));
-        pass NIL;
-    }
-    pos += 1i64;
-    ExprId:count_expr = raw parse_expr(s, toks, @pos, stop, 0i64);
-    Value:v = raw eval_pp_expr(s, count_expr);
-    if (v.class != ValueClass.Abs) {
-        drop err(s, head.loc, EXP_FORWARD, "a field's size must be known here");
-        pass NIL;
-    }
-    int64:cnt = v.bits =>! int64;
-    if (cnt < 0i64 || cnt > 2147483647i64 / elem ||
-        s.struc_off > 2147483647u64 - ((cnt * elem) =>! uint64)) {
-        drop err(s, head.loc, EXP_RANGE, "struc field size out of range");
-        pass NIL;
-    }
-    uint64:size = (cnt * elem) =>! uint64;
-    if (field_name.i != 0i64) {
-        drop define_const(s, field_name, s.struc_off, field_loc);
-        drop list_push(@s.struc_fields, StrucField{
-            owner: s.struc_name, full: field_name, off: s.struc_off, size: size });
-    }
-    s.struc_off = s.struc_off +% size;
-    drop expect_end(s, toks, pos, stop);
+pub func:do_endstruc = NIL(Session->:s, Loc:loc) never fails {
+    if (s.struc_name.i == 0i64) { drop err(s, loc, MAC_BALANCE, "endstruc with no struc open"); pass NIL; }
+    ExprId:size = raw op_node(s, ExprOp.Sub, raw here_node(s, loc), raw sym_node(s, s.struc_name, loc), loc);
+    drop define_equ(s, raw symbol_of(s, raw size_name(s, s.struc_name)), size, loc);
+    s.struc_name = NO_SYM;
+    s.macro_serial += 1i64;
+    drop go_back(s);
     pass NIL;
 };
 
-func:struc_size_of = int64(Session->:s, StrId:name) never fails {
-    for (int64:i in 0i64...s.strucs.count) {
-        if (s.strucs[i].name.i == name.i) { pass s.strucs[i].size =>! int64; }
-    }
-    pass 0i64 - 1i64;
-};
-
-func:field_of = StrucField(Session->:s, StrId:full) never fails {
-    for (int64:i in 0i64...s.struc_fields.count) {
-        if (s.struc_fields[i].full.i == full.i) { pass s.struc_fields[i]; }
-    }
-    pass StrucField{ owner: NO_STR, full: NO_STR, off: 0u64, size: 0u64 };
-};
-
-// A statement of `n` zero bytes at the current place.
-func:zero_fill = NIL(Session->:s, uint64:n, Loc:loc) never fails {
-    if (n == 0u64) { pass NIL; }
-    StmtId:stmt = raw new_stmt(s, StmtKind.DataStmt, NO_SYM, loc);
-    int64:dfirst = s.data_items.count;
-    drop list_push(@s.data_items, DataItem{
-        kind: DataKind.ExprItem, expr: raw const_node(s, 0u64, loc),
-        str_off: 0i64, str_len: 0i64, loc: loc });
-    s.stmts[stmt.i].data_first = dfirst;
-    s.stmts[stmt.i].data_count = 1i64;
-    s.stmts[stmt.i].elem_size = 1i64;
-    ExprId:te = raw const_node(s, n, loc);
-    s.stmts[stmt.i].times = te;
-    pass NIL;
-};
-
-// istruc Name -- begins an instance here.
+// istruc Name. Its start is a symbol of its own, called what NASM's macro
+// calls it.
 pub func:do_istruc = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:loc) never fails {
-    Tok:name_tok = raw peek(toks, pos, stop);
-    if (name_tok.kind != TokKind.Ident) {
-        drop err(s, loc, SYN_TOKEN, "istruc wants a struc's name");
+    Tok:name = raw peek(toks, pos, stop);
+    if (name.kind != TokKind.Ident) {
+        drop err(s, name.loc, SYN_TOKEN, "istruc wants a struc's name");
         pass NIL;
     }
-    StrId:name = raw tok_name(s, name_tok);
-    int64:size = raw struc_size_of(s, name);
-    if (size < 0i64) {
-        drop err(s, name_tok.loc, SYN_UNDEFINED, raw name_of(s, name));
-        pass NIL;
-    }
-    s.in_istruc = true;
-    s.istruc_name = name;
-    s.istruc_off = 0u64;
-    s.istruc_size = size =>! uint64;
-    s.istruc_loc = loc;
+    s.macro_serial += 1i64;
+    SymId:start = raw define_made(s, `..@&{s.macro_serial}.strucstart`, loc);
+    s.macro_serial += 1i64;
+    SymId:sym = raw symbol_for(s, name);
+    drop list_push(@s.instances, Instance{ name: sym, size: raw size_name(s, sym), start: start, loc: loc });
     drop expect_end(s, toks, pos + 1i64, stop);
     pass NIL;
 };
 
-// at Name.field, <data directives...>
-pub func:do_at = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
-    Tok:field_tok = raw peek(toks, pos, stop);
-    if (field_tok.kind != TokKind.Ident) {
-        drop err(s, field_tok.loc, SYN_TOKEN, "at wants a field's name");
-        pass NIL;
-    }
-    StrucField:f = raw field_of(s, raw tok_name(s, field_tok));
-    if (f.full.i == 0i64 || f.owner.i != s.istruc_name.i) {
-        drop err(s, field_tok.loc, STR_FILL, raw tok_text(s, field_tok));
-        pass NIL;
-    }
-    if (f.off < s.istruc_off) {
-        drop err(s, field_tok.loc, STR_FILL, raw tok_text(s, field_tok));
-        pass NIL;
-    }
-    if (f.off > s.istruc_off) {
-        drop zero_fill(s, f.off - s.istruc_off, field_tok.loc);
-        s.istruc_off = f.off;
-    }
-    pos += 1i64;
-    if ((raw peek(toks, pos, stop)).kind == TokKind.Comma) { pos += 1i64; }
-    Tok:head = raw peek(toks, pos, stop);
-    int64:elem = raw data_width(s, head, false);
-    if (elem == 0i64) {
-        drop err(s, head.loc, SYN_TOKEN, "at wants a data directive after the field");
-        pass NIL;
-    }
-    pos += 1i64;
-    StmtId:stmt = raw new_stmt(s, StmtKind.DataStmt, NO_SYM, head.loc);
-    s.stmts[stmt.i].elem_size = elem;
-    drop parse_data_items(s, toks, @pos, stop, stmt, elem);
-    // The bytes this statement will stand for.
-    uint64:made = 0u64;
-    for (int64:i in 0i64...s.stmts[stmt.i].data_count) {
-        DataItem:it = s.data_items[s.stmts[stmt.i].data_first + i];
-        if (it.kind == DataKind.StrItem) {
-            made += (((it.str_len + elem - 1i64) / elem) * elem) =>! uint64;
-        } else {
-            made += elem =>! uint64;
-        }
-    }
-    if (made > f.size) {
-        drop err(s, head.loc, STR_FILL, raw tok_text(s, field_tok));
-    }
-    s.istruc_off = s.istruc_off +% made;
-    drop expect_end(s, toks, pos, stop);
+// Zeros up to `want` bytes from the start of the innermost istruc.
+func:fill_to = NIL(Session->:s, ExprId:want, Loc:loc) never fails {
+    Instance:open = s.instances[s.instances.count - 1i64];
+    ExprId:done = raw op_node(s, ExprOp.Sub, raw here_node(s, loc), raw sym_node(s, open.start, loc), loc);
+    ExprId:left = raw op_node(s, ExprOp.Sub, want, done, loc);
+    StmtId:st = raw new_stmt(s, StmtKind.FillStmt, NO_SYM, loc);
+    s.stmts[st.i].times = left;
+    s.stmts[st.i].elem_size = 1i64;
     pass NIL;
 };
 
-// iend -- pads the instance to its full size.
-pub func:do_iend = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:loc) never fails {
-    if (s.istruc_off < s.istruc_size) {
-        drop zero_fill(s, s.istruc_size - s.istruc_off, loc);
-    }
-    s.in_istruc = false;
-    s.istruc_name = NO_STR;
+// at field, statement. What's returned is where the statement begins.
+pub func:do_at = int64(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:loc) never fails {
+    if (s.instances.count == 0i64) { drop err(s, loc, MAC_BALANCE, "at with no istruc open"); pass stop; }
+    s.macro_serial += 1i64;
+    Loc:field_loc = (raw peek(toks, pos, stop)).loc;
+    // A .field here is one of the struc's.
+    SymId:owner = s.instances[s.instances.count - 1i64].name;
+    SymId:outer = s.cur_global;
+    s.cur_global = owner;
+    ExprId:field = raw parse_expr(s, toks, @pos, stop, 0i64);
+    s.cur_global = outer;
+    drop fill_to(s, raw op_node(s, ExprOp.Sub, field, raw sym_node(s, owner, field_loc), field_loc), field_loc);
+    if ((raw peek(toks, pos, stop)).kind == TokKind.Comma) { pass pos + 1i64; }
     drop expect_end(s, toks, pos, stop);
+    pass stop;
+};
+
+pub func:do_iend = NIL(Session->:s, Loc:loc) never fails {
+    if (s.instances.count == 0i64) { drop err(s, loc, MAC_BALANCE, "iend with no istruc open"); pass NIL; }
+    s.macro_serial += 1i64;
+    SymId:size = raw symbol_of(s, s.instances[s.instances.count - 1i64].size);
+    drop fill_to(s, raw sym_node(s, size, loc), loc);
+    discard(raw list_pop(@s.instances));
     pass NIL;
 };

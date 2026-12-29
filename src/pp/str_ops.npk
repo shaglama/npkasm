@@ -1,8 +1,7 @@
-// The string operations (WP-13): %strlen, %substr, %strcat, %defstr,
-// %deftok. Each defines a single-line macro holding its answer — a
-// number for %strlen, a string for the rest but %deftok, whose answer
-// is the tokens the string lexes to. Arguments are expanded first, as
-// everywhere in the preprocessor.
+// The directives that end by defining one string or number (WP-13):
+// %strlen, %substr, %strcat, %defstr and %deftok; and those that name a
+// function's parameters and locals by where they are on the stack:
+// %stacksize, %arg and %local.
 
 mod:str_ops;
 
@@ -13,172 +12,151 @@ use "../contracts/tokens.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
-use "../source/pool.npk".*;
 use "../lex/lexer.npk".*;
+use "../lex/reg_keywords.npk".*;
+use "../parse/expr.npk".*;
+use "../lex/keywords.npk".*;
+use "./words.npk".*;
+use "./expand.npk".*;
+use "./functions.npk".*;
+use "./ctx_and_loops.npk".*;
 use "./macro_core.npk".*;
 
-// The line's arguments from `from`, expanded and cut at top-level commas
-// into (first, count) groups, in one list the caller owns alongside.
-func:split_args = List<Tok>(Session->:s, PpState->:pp, int64:from,
-                            List<int64>->:firsts, List<int64>->:counts) never fails {
-    List<Tok>:all = raw list_init::<Tok>(16i64);
-    int64:count = pp.line.count - 1i64 - from;
-    if (count > 0i64) { drop expand_into(s, @pp.line, from, count, @all); }
-    int64:at = 0i64;
-    int64:n = all.count;
-    while (at < n) decreases n - at {
-        int64:last = at;
-        int64:depth = 0i64;
-        while (last < n) decreases n - last {
-            TokKind:k = all[last].kind;
-            if (k == TokKind.LBracket || k == TokKind.LParen) { depth += 1i64; }
-            if (k == TokKind.RBracket || k == TokKind.RParen) { depth -= 1i64; }
-            if (depth == 0i64 && k == TokKind.Comma) { break; }
-            last += 1i64;
-        }
-        drop list_push(firsts, at);
-        drop list_push(counts, last - at);
-        at = last + 1i64;
-    }
-    pass move(all);
-};
-
-// One argument group as one string token's worth, or false said already.
-func:as_string = bool(Session->:s, List<Tok>->:all, int64:first, int64:count,
-                      Loc:loc, int64->:off, int64->:len) never fails {
-    if (count == 1i64 && (<-all)[first].kind == TokKind.Str) {
-        <-off = (<-all)[first].text_off;
-        <-len = (<-all)[first].text_len;
-        pass true;
-    }
-    drop err(s, loc, SYN_TOKEN, "a string was wanted here");
-    pass false;
-};
-
-// One argument group as one number.
-func:as_number = bool(Session->:s, List<Tok>->:all, int64:first, int64:count,
-                      Loc:loc, int64->:value) never fails {
-    if (count == 1i64 && (<-all)[first].kind == TokKind.Number) {
-        <-value = (<-all)[first].num =>! int64;
-        pass true;
-    }
-    if (count == 2i64 && (<-all)[first].kind == TokKind.Minus && (<-all)[first + 1i64].kind == TokKind.Number) {
-        <-value = 0i64 - ((<-all)[first + 1i64].num =>! int64);
-        pass true;
-    }
-    drop err(s, loc, SYN_TOKEN, "a number was wanted here");
-    pass false;
-};
-
-func:define_number = NIL(Session->:s, StrId:name, Loc:loc, uint64:value) never fails {
-    Tok:num = raw number_token(s, value, loc, true);
+func:set_string = NIL(Session->:s, StrId:name, bool:ci, int64:off, int64:len, Loc:loc) never fails {
     List<Tok>:one = raw list_init::<Tok>(1i64);
-    drop list_push(@one, num);
-    drop set_single_tokens(s, name, @one, loc);
+    drop list_push(@one, raw made_string(off, len, loc));
+    drop set_single(s, name, ci, @one, loc);
     pass NIL;
 };
 
-func:define_string_bytes = NIL(Session->:s, StrId:name, Loc:loc, int64:off, int64:len) never fails {
-    Tok:str = NO_TOK;
-    str.kind = TokKind.Str;
-    str.text_off = off;
-    str.text_len = len;
-    str.loc = loc;
-    List<Tok>:one = raw list_init::<Tok>(1i64);
-    drop list_push(@one, str);
-    drop set_single_tokens(s, name, @one, loc);
+// One of the string directives: name, then what to work on.
+pub func:do_string_op = NIL(Session->:s, PpState->:pp, int64:word) never fails {
+    Loc:loc = pp.line[0i64].loc;
+    if (pp.line.count < 3i64 || !(raw is_name_tok(pp.line[1i64]))) {
+        drop err(s, loc, MAC_SYNTAX, "a name to define was wanted here");
+        pass NIL;
+    }
+    bool:ci = word == PW_IDEFSTR || word == PW_IDEFTOK || word >= PW_ISTRLEN;
+    if (word >= PW_ISTRLEN) { word = word - PW_ISTRLEN + PW_STRLEN; }
+    StrId:name = raw define_name(s, pp.line[1i64]);
+    List<Tok>:args = raw expanded_rest(s, pp, 2i64);
+    int64:n = args.count;
+    if (word == PW_DEFSTR || word == PW_IDEFSTR) {
+        int64:at = raw push_text_of(s, @args, 0i64, n);
+        drop set_string(s, name, ci, at, s.text.count - at, loc);
+        pass NIL;
+    }
+    if (word == PW_STRCAT) {
+        int64:at = s.text.count;
+        for (int64:i in 0i64...n) {
+            if (args[i].kind == TokKind.Comma) { continue; }
+            if (args[i].kind != TokKind.Str) {
+                drop err(s, args[i].loc, MAC_SYNTAX, "%strcat joins strings only");
+                pass NIL;
+            }
+            for (int64:k in 0i64...args[i].text_len) { drop list_push(@s.text, s.text[args[i].text_off + k]); }
+        }
+        drop set_string(s, name, ci, at, s.text.count - at, loc);
+        pass NIL;
+    }
+    if (n == 0i64 || args[0i64].kind != TokKind.Str) {
+        drop err(s, loc, MAC_SYNTAX, "a string was wanted here");
+        pass NIL;
+    }
+    int64:off = args[0i64].text_off;
+    int64:len = args[0i64].text_len;
+    if (word == PW_STRLEN) {
+        if (n > 1i64) { drop err(s, args[1i64].loc, MAC_TRAILING, ""); }
+        drop set_number(s, name, ci, len =>! uint64, loc);
+        pass NIL;
+    }
+    if (word == PW_DEFTOK || word == PW_IDEFTOK) {
+        List<Tok>:made = raw list_init::<Tok>(8i64);
+        drop lex_span(s, NO_FILE, 0i64, off, off + len, loc, @made);
+        drop set_single(s, name, ci, @made, loc);
+        pass NIL;
+    }
+    // %substr name string start[,length]
+    List<Tok>:from_toks = raw list_init::<Tok>(8i64);
+    List<Tok>:want_toks = raw list_init::<Tok>(8i64);
+    int64:p = is (n > 1i64 && args[1i64].kind == TokKind.Comma) : 2i64 : 1i64;
+    while (p < n && args[p].kind != TokKind.Comma) decreases n - p { drop list_push(@from_toks, args[p]); p += 1i64; }
+    for (int64:i in p + 1i64...n) { drop list_push(@want_toks, args[i]); }
+    int64:from = (raw eval_rest(s, @from_toks, loc, false)) =>! int64;
+    int64:want = is (want_toks.count > 0i64) : (raw eval_rest(s, @want_toks, loc, false)) =>! int64 : 1i64;
+    int64:start = 0i64;
+    int64:take = 0i64;
+    drop substr_range(len, from, want, @start, @take);
+    drop set_string(s, name, ci, off + start, take, loc);
     pass NIL;
 };
 
-// The destination's name: the token after the directive.
-func:dest_name = StrId(Session->:s, PpState->:pp, Loc:loc) never fails {
-    if (pp.line.count < 3i64) {
-        drop err(s, loc, MAC_DIRECTIVE, "this wants a name to define");
-        pass NO_STR;
-    }
-    Tok:t = pp.line[1i64];
-    if (t.kind != TokKind.Ident && t.kind != TokKind.CtxRef && t.kind != TokKind.CtxParentRef) {
-        drop err(s, loc, MAC_DIRECTIVE, "this wants a name to define");
-        pass NO_STR;
-    }
-    pass raw define_name(s, t);
+// --- %stacksize, %arg and %local --------------------------------------------------------
+
+func:round_up = int64(int64:n, int64:to) pure never fails { pass (n + to - 1i64) / to * to; };
+
+// name = (frame register, a sign and how far)
+func:set_place = NIL(Session->:s, StrId:name, int64:off, Loc:loc) never fails {
+    string[3]:frames = ["bp", "ebp", "rbp"];
+    int64:reg = is (s.stack_slot == 2i64) : 0i64 : (is (s.stack_slot == 4i64) : 1i64 : 2i64);
+    string:sign = is (off < 0i64) : "" : "+";
+    int64:at = raw add_text(s, `(&{frames[reg]}&{sign}&{off})`);
+    List<Tok>:body = raw list_init::<Tok>(5i64);
+    drop lex_span(s, NO_FILE, 0i64, at, s.text.count, loc, @body);
+    drop set_single(s, name, false, @body, loc);
+    pass NIL;
 };
 
-// Handles one directive word of this unit's. False: not ours.
-pub func:try_str_directive = bool(Session->:s, PpState->:pp, string:word) never fails {
-    Tok:t0 = pp.line[0i64];
-    Loc:loc = t0.loc;
-    bool:ours = raw word.eq("strlen") || raw word.eq("substr") || raw word.eq("strcat") ||
-                raw word.eq("defstr") || raw word.eq("deftok");
-    if (!ours) { pass false; }
-    StrId:dest = raw dest_name(s, pp, loc);
-    if (dest.i == 0i64) { pass true; }
-    List<int64>:firsts = raw list_init::<int64>(4i64);
-    List<int64>:counts = raw list_init::<int64>(4i64);
-    List<Tok>:all = raw split_args(s, pp, 2i64, @firsts, @counts);
-    int64:ngroups = firsts.count;
-    if (raw word.eq("strlen")) {
-        if (ngroups != 1i64) { drop err(s, loc, MAC_ARITY, "%strlen"); pass true; }
-        int64:off = 0i64;
-        int64:len = 0i64;
-        if (raw as_string(s, @all, firsts[0i64], counts[0i64], loc, @off, @len)) {
-            drop define_number(s, dest, loc, len =>! uint64);
-        }
-        pass true;
+pub func:do_stack_directive = NIL(Session->:s, PpState->:pp, int64:word) never fails {
+    Loc:loc = pp.line[0i64].loc;
+    if (word == PW_STACKSIZE) {
+        List<Tok>:args = raw expanded_rest(s, pp, 1i64);
+        Tok:t = is (args.count > 0i64) : args[0i64] : NO_TOK;
+        s.stack_locals = 0i64;
+        if (raw tok_is(s, t, "flat")) { s.stack_slot = 4i64; s.stack_args = 8i64; }
+        else if (raw tok_is(s, t, "flat64")) { s.stack_slot = 8i64; s.stack_args = 16i64; }
+        else if (raw tok_is(s, t, "large")) { s.stack_slot = 2i64; s.stack_args = 4i64; }
+        else if (raw tok_is(s, t, "small")) { s.stack_slot = 2i64; s.stack_args = 6i64; }
+        else { drop err(s, loc, MAC_SYNTAX, "%stacksize is flat, flat64, large or small"); }
+        pass NIL;
     }
-    if (raw word.eq("substr")) {
-        if (ngroups < 2i64 || ngroups > 3i64) { drop err(s, loc, MAC_ARITY, "%substr"); pass true; }
-        int64:off = 0i64;
-        int64:len = 0i64;
-        int64:from = 0i64;
-        if (!(raw as_string(s, @all, firsts[0i64], counts[0i64], loc, @off, @len))) { pass true; }
-        if (!(raw as_number(s, @all, firsts[1i64], counts[1i64], loc, @from))) { pass true; }
-        // From is 1-based; a negative one counts back from the end.
-        int64:start = is (from > 0i64) : from - 1i64 : len + from;
-        if (start < 0i64) { start = 0i64; }
-        if (start > len) { start = len; }
-        int64:take = len - start;
-        if (ngroups == 3i64) {
-            int64:want = 0i64;
-            if (!(raw as_number(s, @all, firsts[2i64], counts[2i64], loc, @want))) { pass true; }
-            take = is (want < take) : want : take;
-            if (take < 0i64) { take = 0i64; }
+    // name:size, name:size, ...
+    int64:before = s.stack_locals;
+    int64:p = 1i64;
+    int64:n = pp.line.count - 1i64;
+    while (p < n) unbounded {       // each turn takes one name and its comma
+        if (p + 2i64 >= n || !(raw is_name_tok(pp.line[p])) || pp.line[p + 1i64].kind != TokKind.Colon) {
+            drop err(s, pp.line[p].loc, MAC_SYNTAX, "name:size was wanted here");
+            pass NIL;
         }
-        drop define_string_bytes(s, dest, loc, off + start, take);
-        pass true;
-    }
-    if (raw word.eq("strcat")) {
-        int64:mads = s.text.count;
-        for (int64:g in 0i64...ngroups) {
-            int64:off = 0i64;
-            int64:len = 0i64;
-            if (!(raw as_string(s, @all, firsts[g], counts[g], loc, @off, @len))) { pass true; }
-            for (int64:k in 0i64...len) { drop list_push(@s.text, s.text[off + k]); }
+        StrId:name = raw define_name(s, pp.line[p]);
+        int64:size = raw width_of(raw keyword(s, pp.line[p + 2i64]));
+        if (size == 0i64) {
+            drop err(s, pp.line[p + 2i64].loc, MAC_SYNTAX, "a size word was wanted here, such as dword");
+            pass NIL;
         }
-        drop define_string_bytes(s, dest, loc, mads, s.text.count - mads);
-        pass true;
-    }
-    if (raw word.eq("defstr")) {
-        // The spellings of the rest, as one string.
-        int64:mads = s.text.count;
-        for (int64:i in 0i64...all.count) {
-            Tok:t = all[i];
-            if (i > 0i64 && t.space_before) { drop list_push(@s.text, 32u8); }
-            for (int64:k in 0i64...t.text_len) { drop list_push(@s.text, s.text[t.text_off + k]); }
+        size = raw round_up(size, s.stack_slot);
+        if (word == PW_ARG) {
+            drop set_place(s, name, s.stack_args, loc);
+            s.stack_args += size;
+        } else {
+            s.stack_locals += size;
+            drop set_place(s, name, 0i64 - s.stack_locals, loc);
         }
-        drop define_string_bytes(s, dest, loc, mads, s.text.count - mads);
-        pass true;
+        p += 3i64;
+        if (p < n && pp.line[p].kind != TokKind.Comma) {
+            drop err(s, pp.line[p].loc, MAC_SYNTAX, "a comma was wanted here");
+            pass NIL;
+        }
+        p += 1i64;
     }
-    // %deftok: the string's content, lexed.
-    if (ngroups != 1i64) { drop err(s, loc, MAC_ARITY, "%deftok"); pass true; }
-    int64:off = 0i64;
-    int64:len = 0i64;
-    if (!(raw as_string(s, @all, firsts[0i64], counts[0i64], loc, @off, @len))) { pass true; }
-    string:txt = raw text_of(s, off, len);
-    FileId:sf = raw add_file(s, "<deftok>", "<deftok>", txt + "\n", loc);
-    List<Tok>:made = raw list_init::<Tok>(8i64);
-    drop lex_line(s, sf, 0i64, txt.len, @made);
-    drop list_truncate(@made, made.count - 1i64);
-    drop set_single_tokens(s, dest, @made, loc);
-    pass true;
+    if (word == PW_LOCAL && s.ctx_stack.count > 0i64) {
+        // %$localsize grows by what these locals take.
+        int64:at = raw add_text(s, "localsize");
+        StrId:total = raw serial_name(s, s.ctx_stack[s.ctx_stack.count - 1i64].id, at, 9i64);
+        MacroId:m = raw single_of(s, total);
+        uint64:was = is (m.i != 0i64) : s.macros[m.i].assign_value : 0u64;
+        drop set_number(s, total, false, was + ((s.stack_locals - before) =>! uint64), loc);
+    }
+    pass NIL;
 };

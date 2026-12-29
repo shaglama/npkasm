@@ -1,0 +1,149 @@
+// Layout for the preprocessor. `%if $ - $$ > 510`, `%assign n end - start`
+// and the like ask where labels are while the file is still being read, so
+// the statements so far are given places then and there.
+//
+// That can be wrong: a jump to a label further down is taken to be short
+// until the label is seen. So once the whole source has been read, layout
+// goes over it once more, and when anything moves, `main` throws the whole
+// session away and reads the source again, with every label starting out
+// where this reading had left it (Session.olds). That goes on until nothing
+// moves, and it's what NASM does: one reading is one pass.
+//
+// The first thing told also holds back all messages (Session.holding): the
+// reading they belong to may not count.
+
+mod:early;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../source/diag.npk".*;
+use "../source/intern.npk".*;
+use "../pp/expr_eval.npk".*;
+use "../parse/expr.npk".*;
+use "./data_bytes.npk".*;
+use "./relax.npk".*;
+
+// The preprocessor is told where something is.
+pub func:tell_place = NIL(Session->:s) never fails {
+    s.told = true;
+    s.holding = true;
+    pass NIL;
+};
+
+// A name as it was before it was guessed at.
+#[derive(Copy)]
+struct:Guess = { SymId:id; AsmSym:was; };
+
+// Names that stand for nothing yet, because their definition is still to be
+// read or placed, are taken to be what they were in the last reading. If it
+// didn't have them, they're labels that nothing is known of.
+func:guess_names = NIL(Session->:s, ExprId:e, List<Guess>->:guessed) never fails {
+    if (e.i == 0i64) { pass NIL; }
+    ExprNode:n = s.exprs[e.i];
+    if (n.op == ExprOp.Sym) {
+        AsmSym:sym = s.syms[n.sym.i];
+        if (sym.known || (sym.kind != SymKind.Undef && !(raw has_place(sym)))) { pass NIL; }
+        drop list_push(guessed, Guess{ id: n.sym, was: sym });
+        sym.kind = SymKind.LabelSym;
+        if (sym.name.i < s.olds.count && s.olds[sym.name.i].known) {
+            OldPlace:last = s.olds[sym.name.i];
+            sym.known = true;
+            sym.value = last.value;
+            // A section that isn't there yet is another one than this.
+            sym.sec = is (last.sec.i < s.sections.count) : last.sec : NO_SEC;
+            if (last.plain) {
+                sym.kind = SymKind.EquSym;
+                drop equ_is(s, n.sym, Value{ class: ValueClass.Abs, bits: last.value, sec: NO_SEC, sym: NO_SYM, place: NO_LOC });
+            }
+        }
+        s.syms[n.sym.i] = sym;
+        pass NIL;
+    }
+    drop guess_names(s, n.lhs, guessed);
+    drop guess_names(s, n.rhs, guessed);
+    drop guess_names(s, n.third, guessed);
+    pass NIL;
+};
+
+func:forget_guesses = NIL(Session->:s, List<Guess>->:guessed) never fails {
+    // A name can be there twice, and is itself again after its first.
+    for (int64:k in 1i64..(<-guessed).count) {
+        Guess:g = (<-guessed)[(<-guessed).count - k];
+        s.syms[g.id.i] = g.was;
+    }
+    pass NIL;
+};
+
+// The size at `cur` of statement `st`, which isn't an instruction.
+func:early_size = uint64(Session->:s, Stmt:st, uint64:cur) never fails {
+    if (!s.counts_below) { pass raw stmt_size(s, st, cur); }
+    List<Guess>:guessed = raw list_init::<Guess>(1i64);
+    drop guess_names(s, st.times, @guessed);
+    for (int64:k in 0i64...st.data_count) {
+        DataItem:it = s.data_items[st.data_first + k];
+        if (it.kind == DataKind.GroupItem || st.kind == StmtKind.ResStmt) { drop guess_names(s, it.expr, @guessed); }
+    }
+    uint64:size = raw stmt_size(s, st, cur);
+    drop forget_guesses(s, @guessed);
+    pass size;
+};
+
+// The size at `cur` of the instruction that statement `i` is.
+func:early_insn = uint64(Session->:s, int64:i, uint64:cur) never fails {
+    Stmt:st = s.stmts[i];
+    List<Guess>:guessed = raw list_init::<Guess>(4i64);
+    drop guess_names(s, st.times, @guessed);
+    StoredInsn:insn = s.insns[st.insn.i];
+    for (int64:k in 0i64...(insn.op_count => int64)) {
+        StoredOp:o = s.operands[(insn.op_first => int64) + k];
+        drop guess_names(s, o.imm, @guessed);
+        if (o.ea_idx >= 0i32) { drop guess_names(s, s.eas[o.ea_idx => int64].disp, @guessed); }
+    }
+    int64:length = raw prepare_insn(s, i);
+    uint64:size = raw insn_size(s, s.stmts[i], cur, FIRST_PASS, @length);
+    drop list_clear(@s.latches);
+    drop list_clear(@s.repeated);
+    s.stmts[i].latch = 0i64 - 1i64;
+    drop forget_guesses(s, @guessed);
+    pass size;
+};
+
+func:early_equ = NIL(Session->:s, SymId:sym, uint64:cur) never fails {
+    List<Guess>:guessed = raw list_init::<Guess>(1i64);
+    drop guess_names(s, s.syms[sym.i].equ, @guessed);
+    discard(raw place_equ(s, sym, cur));
+    drop forget_guesses(s, @guessed);
+    pass NIL;
+};
+
+// Gives every statement read since the last time its place.
+pub func:catch_up = NIL(Session->:s) never fails {
+    while (s.early_sizes.count < s.sections.count) decreases s.sections.count - s.early_sizes.count { drop list_push(@s.early_sizes, 0u64); }
+    bool:was = s.silent;
+    s.placing = true;
+    for (int64:i in s.early_next...s.stmts.count) {
+        Stmt:st = s.stmts[i];
+        uint64:cur = s.early_sizes[st.sec.i];
+        s.stmts[i].offset = cur;
+        st.offset = cur;
+        if (st.kind == StmtKind.IncbinStmt) { drop load_incbin(s, st); st = s.stmts[i]; }
+        s.silent = true;
+        if (st.label.i != 0i64) {
+            s.syms[st.label.i].value = cur;
+            if (s.syms[st.label.i].kind == SymKind.EquSym) { drop early_equ(s, st.label, cur); }
+            s.syms[st.label.i].known = true;
+        }
+        uint64:size = is (st.kind == StmtKind.InsnStmt) : raw early_insn(s, i, cur) : raw early_size(s, st, cur);
+        s.silent = was;
+        // Real layout will say so.
+        if (size > 2147483647u64 - cur) { size = 2147483647u64 - cur; }
+        s.early_sizes[st.sec.i] = cur + size;
+    }
+    s.placing = false;
+    s.early_next = s.stmts.count;
+    pass NIL;
+};

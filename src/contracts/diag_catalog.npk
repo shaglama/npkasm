@@ -42,6 +42,8 @@ pub fixed int64:GEN_DEFECT        = GEN + 1i64;
 pub fixed int64:CLI_USAGE         = CLI + 1i64;
 pub fixed int64:CLI_OPTION        = CLI + 2i64;
 pub fixed int64:CLI_FORMAT        = CLI + 3i64;
+pub fixed int64:CLI_LIMIT         = CLI + 4i64;
+pub fixed int64:CLI_SAME_NAME     = CLI + 5i64;
 
 pub fixed int64:LIM_LOC           = LIM + 1i64;
 pub fixed int64:LIM_INCLUDE_DEPTH = LIM + 2i64;
@@ -54,7 +56,6 @@ pub fixed int64:LIM_ERRORS       = LIM + 8i64;
 
 pub fixed int64:SRC_READ         = SRC + 1i64;
 pub fixed int64:SRC_INCLUDE      = SRC + 2i64;
-pub fixed int64:SRC_ABSOLUTE     = SRC + 3i64;
 pub fixed int64:SRC_INCBIN_RANGE = SRC + 4i64;
 
 pub fixed int64:LEX_CHARACTER = LEX + 1i64;
@@ -62,6 +63,8 @@ pub fixed int64:LEX_STRING    = LEX + 2i64;
 pub fixed int64:LEX_NUMBER    = LEX + 3i64;
 pub fixed int64:LEX_NUL       = LEX + 4i64;
 pub fixed int64:LEX_LONG_STR  = LEX + 5i64;
+pub fixed int64:LEX_BIG       = LEX + 6i64;
+pub fixed int64:LEX_DOLLAR_HEX = LEX + 7i64;
 
 pub fixed int64:MAC_ARITY       = MAC + 1i64;
 pub fixed int64:MAC_UNTERMINATED = MAC + 2i64;
@@ -71,9 +74,32 @@ pub fixed int64:MAC_ERROR_DIR   = MAC + 5i64;
 pub fixed int64:MAC_REP_COUNT   = MAC + 6i64;
 pub fixed int64:MAC_CONDCODE    = MAC + 7i64;
 pub fixed int64:MAC_SCOPE       = MAC + 8i64;
-pub fixed int64:MAC_PARAM       = MAC + 21i64;
 pub fixed int64:MAC_CTX_EMPTY   = MAC + 9i64;
+pub fixed int64:MAC_SYNTAX      = MAC + 10i64;
+pub fixed int64:MAC_MIXED       = MAC + 11i64;
+pub fixed int64:MAC_SELECT      = MAC + 12i64;
+pub fixed int64:MAC_TRAILING    = MAC + 13i64;
+pub fixed int64:MAC_ORDER       = MAC + 15i64;
+pub fixed int64:MAC_NEAR        = MAC + 16i64;
+pub fixed int64:MAC_EMPTY_ARG   = MAC + 17i64;
+pub fixed int64:MAC_REDEFINED   = MAC + 18i64;
+pub fixed int64:MAC_DEFAULTS    = MAC + 19i64;
+pub fixed int64:MAC_PACKAGE     = MAC + 20i64;
+pub fixed int64:MAC_PARAM       = MAC + 21i64;
+pub fixed int64:MAC_WARNING_DIR = MAC + 22i64;
+pub fixed int64:MAC_FATAL_DIR   = MAC + 23i64;
+pub fixed int64:MAC_NOTE_DIR    = MAC + 24i64;
+pub fixed int64:MAC_ENVIRONMENT = MAC + 25i64;
+pub fixed int64:MAC_OPEN_STRING = MAC + 26i64;
+pub fixed int64:MAC_OPEN_BRACE  = MAC + 27i64;
+pub fixed int64:MAC_OPEN_BRACKET = MAC + 28i64;
+pub fixed int64:MAC_EMPTY_BRACES = MAC + 29i64;
 pub fixed int64:MAC_CTX_OPEN    = MAC + 30i64;
+pub fixed int64:MAC_CASE        = MAC + 31i64;
+pub fixed int64:MAC_SHADOW      = MAC + 32i64;
+pub fixed int64:MAC_ELSE_ELSE   = MAC + 33i64;
+pub fixed int64:MAC_OUTSIDE     = MAC + 34i64;
+pub fixed int64:MAC_NOT_ENDED   = MAC + 35i64;
 
 pub fixed int64:SYN_TOKEN       = SYN + 1i64;
 pub fixed int64:SYN_NEWLINE     = SYN + 2i64;
@@ -82,7 +108,15 @@ pub fixed int64:SYN_REDEFINED   = SYN + 4i64;
 pub fixed int64:SYN_UNDEFINED   = SYN + 5i64;
 pub fixed int64:SYN_BITS        = SYN + 6i64;
 pub fixed int64:SYN_RESB_PROGBITS = SYN + 7i64;
+pub fixed int64:SYN_ALONE       = SYN + 8i64;
+pub fixed int64:SYN_NOT_HERE    = SYN + 9i64;
+pub fixed int64:SYN_ATTRIBUTE   = SYN + 10i64;
+pub fixed int64:SYN_NO_DATA     = SYN + 11i64;
 pub fixed int64:SYN_ORPHAN_LOCAL = SYN + 12i64;
+pub fixed int64:SYN_WARN_POP = SYN + 18i64;
+pub fixed int64:SYN_BSS_DATA    = SYN + 13i64;
+pub fixed int64:SYN_PTR = SYN + 14i64;
+pub fixed int64:SYN_STATIC_BIND = SYN + 15i64;
 
 pub fixed int64:EXP_DIV_ZERO  = EXP + 1i64;
 pub fixed int64:EXP_SHIFT     = EXP + 2i64;
@@ -91,10 +125,22 @@ pub fixed int64:EXP_DIV_OVER  = EXP + 4i64;
 pub fixed int64:EXP_CLASSES   = EXP + 9i64;
 pub fixed int64:EXP_FORWARD   = EXP + 11i64;
 pub fixed int64:EXP_PP_LABEL  = EXP + 12i64;
+pub fixed int64:EXP_NOT_YET   = EXP + 13i64;
+pub fixed int64:EXP_FLOAT_BIG = EXP + 5i64;
+pub fixed int64:EXP_FLOAT_SMALL = EXP + 6i64;
+pub fixed int64:EXP_FLOAT_DENORMAL = EXP + 7i64;
+pub fixed int64:EXP_FAR = EXP + 8i64;
+pub fixed int64:EXP_NO_LOG2 = EXP + 14i64;
+pub fixed int64:EXP_LOG2_DOWN = EXP + 15i64;
 
 pub fixed int64:EA_SHAPE     = EA + 2i64;
 pub fixed int64:EA_MIXED     = EA + 3i64;
 pub fixed int64:EA_RIP_FORM  = EA + 4i64;
+pub fixed int64:EA_CUT       = EA + 5i64;
+pub fixed int64:EA_ABSOLUTE = EA + 6i64;
+pub fixed int64:EA_DISPSIZE = EA + 7i64;
+pub fixed int64:EA_IMPLICIT_ABS = EA + 8i64;
+pub fixed int64:EA_REL_REGS = EA + 9i64;
 
 pub fixed int64:STR_FIELD_KIND = STR + 1i64;
 pub fixed int64:STR_FILL       = STR + 4i64;
@@ -109,29 +155,56 @@ pub fixed int64:ABI_SAVES        = ABI + 7i64;
 
 pub fixed int64:ENC_NO_FORM   = ENC + 1i64;
 pub fixed int64:ENC_PREFIX    = ENC + 2i64;
-pub fixed int64:ENC_IMM_RANGE = ENC + 3i64;
 pub fixed int64:ENC_HI_REX    = ENC + 4i64;
+pub fixed int64:ENC_SIZES     = ENC + 5i64;
+pub fixed int64:ENC_MODE      = ENC + 6i64;
+pub fixed int64:ENC_CPU       = ENC + 7i64;
+pub fixed int64:ENC_DECORATION = ENC + 8i64;
+pub fixed int64:ENC_GUESSED   = ENC + 9i64;
+pub fixed int64:ENC_LOCK      = ENC + 10i64;
+pub fixed int64:ENC_REG_SIZE  = ENC + 11i64;
+pub fixed int64:ENC_OPSIZE    = ENC + 12i64;
+pub fixed int64:ENC_HINT_NOP  = ENC + 13i64;
+pub fixed int64:ENC_SEG_IGNORED = ENC + 14i64;
+pub fixed int64:ENC_LOCK_XCHG = ENC + 15i64;
+pub fixed int64:ENC_HLE = ENC + 16i64;
+pub fixed int64:ENC_HINT_DROPPED = ENC + 17i64;
+pub fixed int64:ENC_REP = ENC + 18i64;
+pub fixed int64:ENC_REPEATED = ENC + 19i64;
+pub fixed int64:ENC_REMOVED = ENC + 20i64;
+pub fixed int64:ENC_OUTDATED = ENC + 21i64;
+pub fixed int64:ENC_NOW_NOP = ENC + 22i64;
 
 pub fixed int64:LAY_REL_RANGE   = LAY + 1i64;
 pub fixed int64:LAY_DISP_RANGE  = LAY + 2i64;
 pub fixed int64:LAY_TOO_BIG     = LAY + 3i64;
 pub fixed int64:LAY_SHORT_RANGE = LAY + 4i64;
 pub fixed int64:LAY_RELAX_LIMIT = LAY + 5i64;
+pub fixed int64:LAY_UNSETTLED   = LAY + 6i64;
 
 pub fixed int64:REL_REFUSED = REL + 1i64;
-pub fixed int64:REL_ADDEND  = REL + 2i64;
 
 pub fixed int64:OUT_WRITE     = OUT + 1i64;
 pub fixed int64:OUT_NOT_IN_BIN = OUT + 2i64;
 pub fixed int64:OUT_FIELD     = OUT + 3i64;
 pub fixed int64:OUT_SECTIONS  = OUT + 4i64;
+pub fixed int64:OUT_PLACE     = OUT + 5i64;
 
 pub func:diag_severity = DiagSeverity(int64:code) never fails {
     if (code == GEN_DEFECT) { pass DiagSeverity.Fatal; }
     if (code == SRC_READ || code == OUT_WRITE || code == CLI_USAGE ||
         code == CLI_OPTION || code == CLI_FORMAT) { pass DiagSeverity.Fatal; }
-    if (code == SYN_ORPHAN_LOCAL || code == SYN_RESB_PROGBITS || code == MAC_CTX_OPEN || code == EXP_RANGE ||
-        code == LAY_RELAX_LIMIT || code == ABI_MISALIGNED || code == ABI_NOT_RESTORED ||
+    if (code == CLI_LIMIT || code == CLI_SAME_NAME) { pass DiagSeverity.Warning; }
+    if (code == EA_ABSOLUTE || code == EA_DISPSIZE || code == EA_IMPLICIT_ABS || code == EA_REL_REGS || code == ENC_SEG_IGNORED || code == ENC_LOCK_XCHG || code == ENC_HLE || code == ENC_HINT_DROPPED ||
+        code == ENC_REP || code == ENC_REPEATED || code == LEX_DOLLAR_HEX || code == SYN_PTR || code == EXP_FLOAT_BIG || code == EXP_FLOAT_SMALL || code == EXP_FLOAT_DENORMAL) { pass DiagSeverity.Warning; }
+    if (code >= MAC_OPEN_STRING && code <= MAC_ELSE_ELSE || code >= ENC_REMOVED && code <= ENC_NOW_NOP) { pass DiagSeverity.Warning; }
+    if (code == MAC_NOTE_DIR) { pass DiagSeverity.Note; }
+    if (code == LEX_BIG || code == LEX_LONG_STR || code == MAC_REP_COUNT || code == MAC_SELECT ||
+        code == MAC_TRAILING || code == MAC_ORDER || code == MAC_NEAR || code == MAC_EMPTY_ARG ||
+        code == MAC_REDEFINED || code == MAC_DEFAULTS || code == MAC_WARNING_DIR || code == MAC_ENVIRONMENT) { pass DiagSeverity.Warning; }
+    if (code == SRC_INCBIN_RANGE || code == SYN_WARN_POP || code == SYN_ORPHAN_LOCAL || code == SYN_RESB_PROGBITS || code == SYN_ALONE || code == SYN_ATTRIBUTE ||
+        code == SYN_NO_DATA || code == SYN_BSS_DATA || code == EXP_SHIFT || code == ENC_REG_SIZE || code == MAC_CTX_OPEN || code == EXP_RANGE || code == EXP_FAR || code == EXP_LOG2_DOWN || code == MAC_NOT_ENDED ||
+        code == EA_CUT || code == OUT_FIELD || code == ENC_GUESSED || code == ENC_LOCK || code == ENC_OPSIZE || code == ENC_HINT_NOP || code == LAY_RELAX_LIMIT || code == ABI_MISALIGNED || code == ABI_NOT_RESTORED ||
         code == ABI_UNKNOWN_DEPTH || code == ABI_FALL_OFF || code == ABI_INDIRECT ||
         code == ABI_SAVES) { pass DiagSeverity.Warning; }
     pass DiagSeverity.Error;
@@ -142,6 +215,8 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == CLI_USAGE) { pass "a wrong command line"; }
     if (code == CLI_OPTION) { pass "npkasm has no such option"; }
     if (code == CLI_FORMAT) { pass "npkasm writes elf64 and bin, and no other format"; }
+    if (code == CLI_LIMIT) { pass "there is no limit of this name"; }
+    if (code == CLI_SAME_NAME) { pass "the output would have the source's own name, and gets another"; }
     if (code == LIM_LOC) { pass "a file or expansion is too big to name a place in"; }
     if (code == LIM_INCLUDE_DEPTH) { pass "too many files are open at once"; }
     if (code == LIM_MACRO_DEPTH) { pass "too many macro calls are open at once"; }
@@ -152,22 +227,44 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == LIM_ERRORS) { pass "that's enough errors; this is the last one shown"; }
     if (code == SRC_READ) { pass "the file can't be read"; }
     if (code == SRC_INCLUDE) { pass "the file can't be found"; }
-    if (code == SRC_ABSOLUTE) { pass "an absolute path is refused here; --allow-absolute-include allows it"; }
-    if (code == SRC_INCBIN_RANGE) { pass "incbin's start or length is past the end of the file"; }
+    if (code == SRC_INCBIN_RANGE) { pass "this incbin asks for more than the file has, and gets what's there"; }
     if (code == LEX_CHARACTER) { pass "this character starts no token"; }
     if (code == LEX_STRING) { pass "this string doesn't end on its line"; }
-    if (code == LEX_NUMBER) { pass "this number needs more than 64 bits"; }
+    if (code == LEX_NUMBER) { pass "this is no number"; }
     if (code == LEX_NUL) { pass "a NUL byte outside a string"; }
-    if (code == LEX_LONG_STR) { pass "a string in an expression holds at most 8 bytes"; }
+    if (code == LEX_LONG_STR) { pass "only the first 8 bytes of a string count in an expression"; }
+    if (code == LEX_BIG) { pass "this number needs more than 64 bits; the low 64 are kept"; }
     if (code == MAC_ARITY) { pass "the wrong number of arguments for this macro"; }
     if (code == MAC_UNTERMINATED) { pass "a block opened here doesn't end"; }
     if (code == MAC_DIRECTIVE) { pass "npkasm has no such %directive"; }
     if (code == MAC_BALANCE) { pass "this %directive ends nothing that's open"; }
     if (code == MAC_ERROR_DIR) { pass "%error"; }
-    if (code == MAC_REP_COUNT) { pass "a repetition count must be a number"; }
+    if (code == MAC_REP_COUNT) { pass "a repetition count below 0 counts as 0"; }
     if (code == MAC_CONDCODE) { pass "a condition code is needed here"; }
     if (code == MAC_SCOPE) { pass "this %scope is not balanced"; }
     if (code == MAC_CTX_EMPTY) { pass "there is no context for this %$name to stand in"; }
+    if (code == MAC_SYNTAX) { pass "this isn't how the preprocessor wants it"; }
+    if (code == MAC_MIXED) { pass "a macro of this name has a parameter list and this one hasn't, or the other way around"; }
+    if (code == MAC_SELECT) { pass "%sel has no such choice"; }
+    if (code == MAC_TRAILING) { pass "the line goes on from here, and the rest is ignored"; }
+    if (code == MAC_ORDER || code == MAC_ELSE_ELSE) { pass "this comes after the %else, and is ignored"; }
+    if (code == MAC_OPEN_STRING) { pass "this string doesn't end on its line"; }
+    if (code == MAC_OPEN_BRACE) { pass "%{ has no }, and is taken to go on to the line's end"; }
+    if (code == MAC_OPEN_BRACKET) { pass "%[ has no ], and is taken to go on to the line's end"; }
+    if (code == MAC_EMPTY_BRACES) { pass "%{} is just the operator %"; }
+    if (code == MAC_CASE) { pass "this macro hides one that only differs in whether its name's case counts"; }
+    if (code == MAC_SHADOW) { pass "an earlier macro of this name takes any number of arguments, and this one hides it for some"; }
+    if (code == MAC_NEAR) { pass "this isn't a call: the macro of this name takes another number of arguments"; }
+    if (code == MAC_EMPTY_ARG) { pass "the empty argument after the last comma is dropped"; }
+    if (code == MAC_REDEFINED) { pass "this macro is defined again"; }
+    if (code == MAC_DEFAULTS) { pass "this macro has more defaults than optional parameters"; }
+    if (code == MAC_PACKAGE) { pass "npkasm has no such %use package"; }
+    if (code == MAC_WARNING_DIR || code == MAC_ENVIRONMENT) { pass "%warning"; }
+    if (code == MAC_FATAL_DIR) { pass "%fatal"; }
+    if (code == MAC_NOTE_DIR) { pass "%note"; }
+    if (code == MAC_ENVIRONMENT) { pass "the environment has no variable of this name, so nothing stands here"; }
+    if (code == MAC_NOT_ENDED) { pass "a block opened here doesn't end"; }
+    if (code == MAC_OUTSIDE) { pass "this stands for something only in a macro"; }
     if (code == MAC_PARAM) { pass "this argument doesn't match the macro's contract"; }
     if (code == MAC_CTX_OPEN) { pass "this %push context is still open at the end of the file"; }
     if (code == SYN_TOKEN) { pass "this token can't stand here"; }
@@ -175,18 +272,29 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == SYN_UNKNOWN) { pass "npkasm knows no such instruction or directive"; }
     if (code == SYN_REDEFINED) { pass "this symbol is defined twice with different values"; }
     if (code == SYN_UNDEFINED) { pass "this symbol is never defined"; }
-    if (code == SYN_BITS) { pass "bits 16 and bits 32 go with -f bin only"; }
+    if (code == SYN_BITS) { pass "the processor named by `cpu` has no such mode"; }
     if (code == SYN_RESB_PROGBITS) { pass "reserved space outside a NOBITS section writes zeros"; }
+    if (code == SYN_ALONE) { pass "a name alone on its line is a label; put a colon behind it if that's what it is"; }
+    if (code == SYN_NOT_HERE) { pass "only reserved space (resb and its kin) can stand here"; }
+    if (code == SYN_ATTRIBUTE) { pass "this attribute is ignored"; }
+    if (code == SYN_NO_DATA) { pass "there are no values on this line"; }
+    if (code == SYN_BSS_DATA) { pass "a NOBITS section holds no bytes, so these are ignored"; }
     if (code == SYN_ORPHAN_LOCAL) { pass "a .local label before any ordinary label"; }
+    if (code == SYN_WARN_POP) { pass "no [warning push] is left for this pop"; }
     if (code == EXP_DIV_ZERO) { pass "division by zero"; }
-    if (code == EXP_SHIFT) { pass "a shift count outside 0 to 63"; }
+    if (code == EXP_SHIFT) { pass "only the low 6 bits of a shift count are used"; }
     if (code == EXP_RANGE) { pass "this value is cut to fit"; }
+    if (code == EXP_NO_LOG2) { pass "ilog2 wants a power of two"; }
+    if (code == EXP_LOG2_DOWN) { pass "this isn't a power of two, so its ilog2 is rounded"; }
+    if (code == EXP_FAR) { pass "these are 2^63 or more apart, so comparing them gives the wrong answer"; }
     if (code == EXP_DIV_OVER) { pass "this division overflows"; }
     if (code == EXP_CLASSES) { pass "these two values can't be combined so"; }
     if (code == EXP_FORWARD) { pass "this must be known here, and it names something defined below"; }
-    if (code == EXP_PP_LABEL) { pass "the preprocessor can't read a label or $"; }
+    if (code == EXP_PP_LABEL) { pass "labels and $ have no value while only the preprocessor runs (-E)"; }
+    if (code == EXP_NOT_YET) { pass "the preprocessor needs this value now, and nothing above defines it"; }
     if (code == EA_SHAPE) { pass "this address can't be written as base + index*scale + value"; }
     if (code == EA_MIXED) { pass "base and index must both be 64-bit, or both 32-bit"; }
+    if (code == EA_CUT) { pass "this displacement is cut to fit"; }
     if (code == EA_RIP_FORM) { pass "write [rel symbol] for a RIP-relative address"; }
     if (code == STR_FIELD_KIND) { pass "a struc field may only reserve space"; }
     if (code == STR_FILL) { pass "this at goes backwards, or its value is longer than its place"; }
@@ -199,19 +307,47 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == ABI_SAVES) { pass "the saves list and the body disagree"; }
     if (code == ENC_NO_FORM) { pass "no form of this instruction takes these operands"; }
     if (code == ENC_PREFIX) { pass "this prefix doesn't go with this instruction"; }
-    if (code == ENC_IMM_RANGE) { pass "this immediate doesn't fit its field"; }
     if (code == ENC_HI_REX) { pass "a high byte register can't be used where a REX byte is needed"; }
+    if (code == ENC_SIZES) { pass "the sizes of these operands don't go together"; }
+    if (code == ENC_MODE) { pass "this instruction or operand doesn't exist in this mode"; }
+    if (code == ENC_CPU) { pass "the processor named by `cpu` doesn't have this instruction"; }
+    if (code == ENC_DECORATION) { pass "this instruction can't be written with these {decorations} or registers"; }
+    if (code == ENC_GUESSED) { pass "this address needs a size word; the first form there is was taken"; }
+    if (code == ENC_REG_SIZE) { pass "this isn't the register's size, and is ignored"; }
+    if (code == ENC_OPSIZE) { pass "this size prefix isn't the size of the operands, and wins over them"; }
+    if (code == ENC_HINT_NOP) { pass "only 0x0D and 0x18 to 0x1F are nop's opcodes"; }
+    if (code == ENC_LOCK) { pass "lock has no use here, and the processor refuses it"; }
     if (code == LAY_REL_RANGE) { pass "this branch's target is out of reach"; }
-    if (code == LAY_DISP_RANGE) { pass "this displacement doesn't fit its field"; }
+    if (code == LAY_DISP_RANGE) { pass "this address is out of reach of a distance in 32 bits"; }
     if (code == LAY_TOO_BIG) { pass "a section or file is longer than 2^31 - 1 bytes"; }
     if (code == LAY_SHORT_RANGE) { pass "this short branch's target is out of reach"; }
     if (code == LAY_RELAX_LIMIT) { pass "layout took its long forms at the pass limit"; }
+    if (code == LAY_UNSETTLED) { pass "the labels never settle: a count or a test goes by places that it moves itself"; }
     if (code == REL_REFUSED) { pass "npkasm writes no relocation for this"; }
-    if (code == REL_ADDEND) { pass "this addend doesn't fit its field"; }
     if (code == OUT_WRITE) { pass "the output file can't be written"; }
     if (code == OUT_NOT_IN_BIN) { pass "this has no place in a flat binary"; }
-    if (code == OUT_FIELD) { pass "this address doesn't fit its field"; }
+    if (code == OUT_FIELD) { pass "this address doesn't fit its field, and is cut"; }
     if (code == OUT_SECTIONS) { pass "too many sections for one object file"; }
+    if (code == OUT_PLACE) { pass "this section can't be placed"; }
+    if (code == EA_ABSOLUTE) { pass "a number is no RIP-relative address, so this one is absolute"; }
+    if (code == EA_DISPSIZE) { pass "this size does nothing to an address without registers"; }
+    if (code == EA_IMPLICIT_ABS) { pass "this address is absolute, because nothing says otherwise; write `default rel` or `default abs`"; }
+    if (code == EA_REL_REGS) { pass "an address with registers can't be RIP-relative, and isn't"; }
+    if (code == ENC_SEG_IGNORED) { pass "64-bit code takes no notice of this segment"; }
+    if (code == ENC_LOCK_XCHG) { pass "xchg locks memory by itself, so lock adds nothing"; }
+    if (code == ENC_HLE) { pass "xacquire and xrelease do nothing here"; }
+    if (code == ENC_HINT_DROPPED) { pass "this prefix does nothing here, so it's left out"; }
+    if (code == ENC_REP) { pass "this prefix makes another instruction of this one"; }
+    if (code == ENC_REMOVED) { pass "processors no longer have this instruction"; }
+    if (code == ENC_OUTDATED) { pass "this processor has the instruction, and later ones don't"; }
+    if (code == ENC_NOW_NOP) { pass "processors no longer have this instruction, and do nothing for it"; }
+    if (code == ENC_REPEATED) { pass "this prefix is written twice"; }
+    if (code == LEX_DOLLAR_HEX) { pass "$ in front of a hexadecimal number is deprecated; write 0x"; }
+    if (code == SYN_STATIC_BIND) { pass "only a global symbol is weak or strong"; }
+    if (code == SYN_PTR) { pass "`ptr` is only a name here, not a word of the address; `%use masm` makes it one"; }
+    if (code == EXP_FLOAT_BIG) { pass "this float is too big, and is written as infinity"; }
+    if (code == EXP_FLOAT_SMALL) { pass "this float is too small, and is written as zero"; }
+    if (code == EXP_FLOAT_DENORMAL) { pass "this float is so small that it loses precision"; }
     pass "something is wrong";
 };
 

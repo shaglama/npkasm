@@ -49,7 +49,7 @@ def run_rung4(clang, lld):
             src = RUNG4_DIR / name
             obj = td / (src.stem + ".o")
             r = subprocess.run(
-                [str(NPKASM), "--abi-check=error", str(src), "-o", str(obj)],
+                [str(NPKASM), "-felf64", "--abi-check=error", str(src), "-o", str(obj)],
                 capture_output=True, text=True, check=False,
             )
             if r.returncode != 0:
@@ -138,7 +138,7 @@ def run_rung5(lld):
         # 1. Assemble our npkasm runtime floor.
         rt_asm_o = td / "npkrt_asm.o"
         r = subprocess.run(
-            [str(NPKASM), str(RUNG5_DIR / "npkrt_asm.asm"), "-o", str(rt_asm_o)],
+            [str(NPKASM), "-felf64", str(RUNG5_DIR / "npkrt_asm.asm"), "-o", str(rt_asm_o)],
             capture_output=True, text=True, check=False,
         )
         if r.returncode != 0:

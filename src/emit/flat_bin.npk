@@ -1,0 +1,349 @@
+// The flat binary (-f bin, doc 03 section 5; WP-28).
+//
+// Sections with bytes go into the file one behind the other, .text first
+// and the others as they appear in the source, each on 4 bytes unless it
+// says otherwise. NOBITS ones come after them and take addresses only. The
+// attributes start=, follows=, vstart=, vfollows= and valign= change where a
+// section stands in the file and which addresses its labels have; those are
+// NASM's, from its manual's section 9.1.3.
+
+mod:flat_bin;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../source/intern.npk".*;
+use "../source/diag.npk".*;
+use "../pp/expr_eval.npk".*;
+use "../parse/stmt.npk".*;
+use "../encode/x86_64.npk".*;
+use "../layout/data_bytes.npk".*;
+
+// --- section.<name>.start and .vstart ------------------------------------------------
+
+func:reads_at = bool(string:name, int64:at, string:what) pure never fails {
+    for (int64:i in 0i64...what.len) { if (at + i >= name.len || name.ptr[at + i] != what.ptr[i]) { pass false; } }
+    pass true;
+};
+
+// If `name` is section.<some section>.<what>, that section.
+func:section_in = SecId(Session->:s, string:name, string:what) never fails {
+    int64:from = 8i64;                          // behind "section."
+    int64:to = name.len - what.len;
+    if (to <= from) { pass NO_SEC; }
+    if (!(raw reads_at(name, 0i64, "section.")) || !(raw reads_at(name, to, what))) { pass NO_SEC; }
+    for (int64:i in 1i64...s.sections.count) {
+        if (raw name_reads(s, s.sections[i].name, string_slice(name, from, to) ?| "")) { pass SecId{ i: i }; }
+    }
+    pass NO_SEC;
+};
+
+// Gives the names of sections' places their meaning. The virtual start is
+// where the section's first label would be. The start is the same place
+// before vstart= and its kin move it, for which there's a section of its own
+// that has nothing in it.
+pub func:define_section_names = NIL(Session->:s) never fails {
+    if (s.opt.format != OutFormat.Bin) { pass NIL; }
+    for (int64:i in 1i64...s.syms.count) {
+        if (s.syms[i].kind != SymKind.Undef || (s.syms[i].said & SAID_USED) == 0u8) { continue; }
+        string:name = raw name_of(s, s.syms[i].name);
+        SecId:sec = raw section_in(s, name, ".vstart");
+        if (sec.i == 0i64) {
+            sec = raw section_in(s, name, ".start");
+            if (sec.i == 0i64) { continue; }
+            SecId:start = raw new_section(s, NO_STR, NO_EXPR);
+            s.sections[start.i].start_of = sec;
+            s.sections[start.i].sec_type = SHT_NOBITS;
+            sec = start;
+        }
+        s.syms[i].kind = SymKind.LabelSym;
+        s.syms[i].sec = sec;
+        s.syms[i].value = 0u64;
+    }
+    pass NIL;
+};
+
+// --- the order ------------------------------------------------------------------------
+
+func:why_not = NIL(Session->:s, int64:sec, string:why) never fails {
+    drop err(s, s.sections[sec].loc, OUT_PLACE, raw name_of(s, s.sections[sec].name) + ": " + why);
+    pass NIL;
+};
+
+func:index_in = int64(List<int64>->:list, int64:what) never fails {
+    for (int64:i in 0i64...(<-list).count) { if ((<-list)[i] == what) { pass i; } }
+    pass 0i64 - 1i64;
+};
+
+// Moves `count` entries at `from` to stand behind the entry `dest`.
+func:move_run = NIL(List<int64>->:list, int64:from, int64:count, int64:dest) never fails {
+    List<int64>:out = raw list_init::<int64>((<-list).count);
+    for (int64:i in 0i64...(<-list).count) {
+        if (i < from || i >= from + count) { drop list_push(@out, (<-list)[i]); }
+        if (i == dest) { for (int64:k in from...from + count) { drop list_push(@out, (<-list)[k]); } }
+    }
+    for (int64:i in 0i64...out.count) { (<-list)[i] = out[i]; }
+    pass NIL;
+};
+
+// The sections by when the source first named them, the .text it begins in
+// before all. What's in no section's name isn't among them.
+func:list_sections = NIL(Session->:s, List<int64>->:named) never fails {
+    SecId:text = raw ensure_section(s, raw intern(s, ".text"));
+    List<int64>:by_order = raw list_init::<int64>(s.order_counter + 1i64);
+    for (int64:i in 0i64...s.order_counter + 1i64) { drop list_push(@by_order, 0i64); discard(i); }
+    for (int64:i in 1i64...s.sections.count) {
+        if (s.sections[i].order >= 0i64) { by_order[s.sections[i].order] = i; }
+    }
+    drop list_push(named, text.i);
+    for (int64:k in 0i64...by_order.count) {
+        if (by_order[k] != 0i64 && by_order[k] != text.i) { drop list_push(named, by_order[k]); }
+    }
+    pass NIL;
+};
+
+// The sections that have bytes in the order they're placed. One with start=
+// takes along those behind it, and these groups go by their addresses; then
+// each follows= pulls its section, and what comes after it, to its place.
+func:order_sections = NIL(Session->:s, List<int64>->:named, List<int64>->:order) never fails {
+    List<int64>:heads = raw list_init::<int64>(8i64);     // where each group begins
+    List<int64>:plain = raw list_init::<int64>(16i64);
+    for (int64:k in 0i64...(<-named).count) {
+        int64:i = (<-named)[k];
+        if (s.sections[i].sec_type == SHT_NOBITS) { continue; }
+        if (s.sections[i].start.i != 0i64 || plain.count == 0i64) { drop list_push(@heads, plain.count); }
+        drop list_push(@plain, i);
+    }
+    // Groups by their start, the first one's being the origin. Few enough
+    // sections have a start= for a plain insertion sort.
+    drop list_push(@heads, plain.count);
+    List<int64>:groups = raw list_init::<int64>(8i64);
+    for (int64:g in 0i64...heads.count - 1i64) {
+        uint64:at = raw start_of(s, plain[heads[g]]);
+        int64:to = groups.count;
+        while (to > 0i64 && (raw start_of(s, plain[heads[groups[to - 1i64]]])) > at) decreases to { to -= 1i64; }
+        drop list_push(@groups, g);
+        int64:j = groups.count - 1i64;
+        while (j > to) decreases j - to { groups[j] = groups[j - 1i64]; j -= 1i64; }
+        groups[to] = g;
+    }
+    for (int64:g in 0i64...groups.count) {
+        for (int64:k in heads[groups[g]]...heads[groups[g] + 1i64]) { drop list_push(order, plain[k]); }
+    }
+    for (int64:k in 0i64...plain.count) {
+        int64:i = plain[k];
+        if (s.sections[i].follows.i == 0i64) { continue; }
+        int64:want = s.names[s.sections[i].follows.i].sec.i;
+        int64:from = raw index_in(order, i);
+        int64:dest = raw index_in(order, want);
+        if (dest < 0i64 || want == i) {
+            drop why_not(s, i, "it follows a section that isn't there");
+            continue;
+        }
+        for (int64:j in 0i64...k) {
+            if (s.sections[plain[j]].follows.i == s.sections[i].follows.i) { drop why_not(s, i, "another section follows the same one"); break; }
+        }
+        // The run ends at the section it goes behind, or before one that
+        // has its own follows= still to come.
+        int64:n = 1i64;
+        while (from + n < (<-order).count && from + n != dest) decreases (<-order).count - from - n {
+            int64:next = (<-order)[from + n];
+            if (s.sections[next].follows.i != 0i64 && (raw index_in(@plain, next)) > k) { break; }
+            n += 1i64;
+        }
+        drop move_run(order, from, n, dest);
+    }
+    for (int64:k in 0i64...plain.count) {
+        int64:i = plain[k];
+        if (s.sections[i].follows.i == 0i64 || s.stopped) { continue; }
+        int64:dest = raw index_in(order, s.names[s.sections[i].follows.i].sec.i);
+        if (dest >= 0i64 && (dest + 1i64 >= (<-order).count || (<-order)[dest + 1i64] != i)) {
+            drop why_not(s, i, "these follows= go round in a circle");
+            break;
+        }
+    }
+    pass NIL;
+};
+
+// What start= says, or 0.
+func:start_of = uint64(Session->:s, int64:i) never fails {
+    if (s.sections[i].start.i == 0i64) { pass 0u64; }
+    pass (raw eval_expr(s, s.sections[i].start, SecId{ i: i }, 0u64)).bits;
+};
+
+// --- the places -------------------------------------------------------------------------
+
+func:too_far = bool(Session->:s, int64:i, uint64:from) never fails {
+    uint64:max_out = s.opt.limit_output_bytes =>! uint64;
+    uint64:size = s.sections[i].size;
+    bool:machine = from > 2147483647u64 || size > 2147483647u64 - from;
+    if (!machine && from + size <= max_out) { pass false; }
+    drop fatal(s, NO_LOC, is (machine) : LAY_TOO_BIG : LIM_OUTPUT, raw name_of(s, s.sections[i].name));
+    pass true;
+};
+
+// What a start= or vstart= comes to, which must be a plain number.
+func:number_of = uint64(Session->:s, int64:i, ExprId:e, string:which) never fails {
+    if (e.i == 0i64) { pass 0u64; }
+    Value:v = raw eval_expr(s, e, SecId{ i: i }, 0u64);
+    if (v.class != ValueClass.Abs) { drop why_not(s, i, which + " wants a number, not a place"); }
+    pass v.bits;
+};
+
+func:check_place = NIL(Session->:s, int64:i) never fails {
+    bool:start = s.sections[i].start.i != 0i64;
+    bool:vstart = s.sections[i].vstart.i != 0i64;
+    bool:follows = s.sections[i].follows.i != 0i64;
+    bool:vfollows = s.sections[i].vfollows.i != 0i64;
+    int64:valign = s.sections[i].valign;
+    if (start && follows) { drop why_not(s, i, "start= and follows= can't be combined"); }
+    if (vstart && vfollows) { drop why_not(s, i, "vstart= and vfollows= can't be combined"); }
+    uint64:from = raw number_of(s, i, s.sections[i].start, "start=");
+    uint64:address = raw number_of(s, i, s.sections[i].vstart, "vstart=");
+    if (start && s.sections[i].has_align && from % (s.sections[i].align =>! uint64) != 0u64) {
+        drop why_not(s, i, "its start= isn't a multiple of its align=");
+    }
+    if (vstart && valign != 0i64 && address % (valign =>! uint64) != 0u64) {
+        drop why_not(s, i, "its vstart= isn't a multiple of its valign=");
+    }
+    if (s.sections[i].sec_type == SHT_NOBITS && (start || follows || s.sections[i].has_align) && (vstart || vfollows || valign != 0i64)) {
+        drop why_not(s, i, "it has no bytes, so it has one place: start=, follows= and align= can't be combined with vstart=, vfollows= and valign=");
+    }
+    pass NIL;
+};
+
+// The section whose end the addresses of `i` go on from.
+func:followed = int64(Session->:s, int64:i, StrId:name) never fails {
+    int64:other = s.names[name.i].sec.i;
+    if (other == 0i64) { drop why_not(s, i, "it follows a section that isn't there"); }
+    pass other;
+};
+
+// Works out `place`, where each section begins in the file, and `address`,
+// where it does in memory. A NOBITS section's place is past the file's end.
+func:place_all = uint64(Session->:s, List<int64>->:order) never fails {
+    List<int64>:named = raw list_init::<int64>(16i64);
+    drop list_sections(s, @named);
+    drop order_sections(s, @named, order);
+    if (s.errors != 0i64) { pass 0u64; }
+    // `after` tells which section's end an address goes on from, or 0.
+    List<int64>:after = raw list_init::<int64>(s.sections.count);
+    for (int64:i in 0i64...s.sections.count) { drop list_push(@after, 0i64); discard(i); }
+    // Without an `org`, the file begins with its first section.
+    uint64:origin = is (s.has_org) : s.org_value : raw start_of(s, (<-order)[0i64]);
+    uint64:from = origin;                       // where the one before ends
+    for (int64:oi in 0i64...(<-order).count) {
+        int64:i = (<-order)[oi];
+        drop check_place(s, i);
+        uint64:at = is (oi == 0i64) : from : raw align_up(from, s.sections[i].align);
+        if (s.sections[i].start.i != 0i64) {
+            at = raw start_of(s, i);
+            if (((at -% origin) =>! int64) < 0i64) { drop why_not(s, i, "it starts before the file does"); pass 0u64; }
+            if (at -% origin < from -% origin) { drop why_not(s, i, "it starts inside the section before it"); pass 0u64; }
+        }
+        if (raw too_far(s, i, at -% origin)) { pass 0u64; }
+        s.sections[i].place = at -% origin;
+        if (s.sections[i].vstart.i != 0i64) {
+            uint64:said = (raw eval_expr(s, s.sections[i].vstart, SecId{ i: i }, 0u64)).bits;
+            s.sections[i].address = said;
+        } else if (s.sections[i].vfollows.i != 0i64) { after[i] = raw followed(s, i, s.sections[i].vfollows); }
+        else { s.sections[i].address = is (s.sections[i].valign != 0i64) : raw align_up(from, s.sections[i].valign) : at; }
+        from = at +% s.sections[i].size;
+    }
+    // One without bytes goes behind the section named before it, and .bss
+    // behind the last in the file.
+    for (int64:k in 1i64...named.count) {
+        int64:i = named[k];
+        if (s.sections[i].sec_type != SHT_NOBITS) { continue; }
+        drop check_place(s, i);
+        StrId:other = is (s.sections[i].vfollows.i != 0i64) : s.sections[i].vfollows : s.sections[i].follows;
+        ExprId:begins = is (s.sections[i].vstart.i != 0i64) : s.sections[i].vstart : s.sections[i].start;
+        if (begins.i != 0i64) {
+            uint64:said = (raw eval_expr(s, begins, SecId{ i: i }, 0u64)).bits;
+            s.sections[i].address = said;
+        } else if (other.i != 0i64) { after[i] = raw followed(s, i, other); }
+        else if (raw name_reads(s, s.sections[i].name, ".bss")) { after[i] = (<-order)[(<-order).count - 1i64]; }
+        else { after[i] = named[k - 1i64]; }
+    }
+    if (s.errors != 0i64) { pass 0u64; }
+    // Each such chain ends in a section whose address is known by now.
+    List<int64>:chain = raw list_init::<int64>(16i64);
+    for (int64:k in 0i64...named.count) {
+        int64:i = named[k];
+        while (after[i] != 0i64) unbounded {    // a circle makes it longer than there are sections
+            drop list_push(@chain, i);
+            if (chain.count > named.count) { drop why_not(s, i, "these vfollows= go round in a circle"); pass 0u64; }
+            i = after[i];
+        }
+        while (chain.count > 0i64) decreases chain.count {
+            int64:next = list_pop(@chain) ?| 0i64;
+            bool:nobits = s.sections[next].sec_type == SHT_NOBITS;
+            int64:align = s.sections[next].valign;
+            if (align == 0i64) { align = is (nobits) : s.sections[next].align : 4i64; }
+            s.sections[next].address = raw align_up(s.sections[i].address +% s.sections[i].size, align);
+            after[next] = 0i64;
+            i = next;
+        }
+    }
+    for (int64:k in 0i64...named.count) {
+        int64:i = named[k];
+        if (s.sections[i].sec_type != SHT_NOBITS) { continue; }
+        s.sections[i].place = s.sections[i].address -% origin;
+        bool:moved = s.sections[i].vstart.i != 0i64 || s.sections[i].vfollows.i != 0i64 || s.sections[i].start.i != 0i64;
+        if (!moved && raw too_far(s, i, s.sections[i].place)) { pass 0u64; }
+    }
+    pass origin;
+};
+
+// --- the file ---------------------------------------------------------------------------
+
+// What's wrong with `val` in the field of a patch, or 0. An address that's
+// cut makes a warning, as a number does: whoever takes the low half of one
+// writes just that. For distances see distance_trouble.
+func:patch_trouble = int64(BinPatch:p, uint64:val) never fails {
+    if (p.width >= 8i64) { pass 0i64; }
+    if (p.is_rel_insn || p.pc_rel) { pass raw distance_trouble(val, p.width, p.is_rel_insn, p.is_long); }
+    uint64:most = (1u64 << ((p.width * 8i64) =>! uint64)) - 1u64;
+    bool:as_signed = val <= most / 2u64 || val >= ~(most / 2u64);
+    pass is (as_signed || (val <= most && !p.is_signed)) : 0i64 : OUT_FIELD;
+};
+
+pub func:emit_flat_bin = NIL(Session->:s) never fails {
+    List<int64>:order = raw list_init::<int64>(s.sections.count);
+    uint64:origin = raw place_all(s, @order);
+    if (s.errors != 0i64) { pass NIL; }
+    for (int64:i in 1i64...s.sections.count) {
+        int64:of = s.sections[i].start_of.i;
+        if (of != 0i64) { s.sections[i].address = origin +% s.sections[of].place; }
+    }
+    drop list_clear(@s.out_bytes);
+    for (int64:oi in 0i64...order.count) {
+        int64:si = order[oi];
+        if (s.sections[si].bytes.count == 0i64) { continue; }
+        for (int64:k in s.out_bytes.count...(s.sections[si].place =>! int64)) { drop list_push(@s.out_bytes, 0u8); discard(k); }
+        for (int64:k in 0i64...s.sections[si].bytes.count) { drop list_push(@s.out_bytes, s.sections[si].bytes[k]); }
+    }
+    for (int64:pi in 0i64...s.bin_patches.count) {
+        BinPatch:p = s.bin_patches[pi];
+        // Where the field is in memory, and what a distance is counted from.
+        uint64:next_ip = s.sections[p.sec.i].address +% p.off +% (p.width =>! uint64) +% (p.bytes_after =>! uint64);
+        uint64:val = p.value.bits;
+        if (p.value.class == ValueClass.Sec) { val = val +% s.sections[p.value.sec.i].address; }
+        if (p.value.class == ValueClass.Diff) {
+            val = val +% (s.sections[p.value.sec.i].address -% s.sections[p.sec.i].address);
+        } else if (p.pc_rel) { val = val -% next_ip; }
+        int64:trouble = raw patch_trouble(p, val);
+        if (trouble != 0i64) {
+            s.warn_set = p.warn_set => int64;
+            drop err(s, p.loc, trouble, "");
+        }
+        int64:at = (s.sections[p.sec.i].place + p.off) =>! int64;
+        for (int64:k in 0i64...p.width) {
+            s.out_bytes[at + k] = is (k >= 8i64) : 0u8 : ((val >> ((k * 8i64) =>! uint64)) =>! uint8);
+        }
+    }
+    pass NIL;
+};

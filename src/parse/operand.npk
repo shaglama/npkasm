@@ -1,0 +1,559 @@
+// An instruction's operands: size words and hints, registers, addresses,
+// values, and the {decorations} of AVX-512 and APX.
+//
+// The registers of an address come out of the expression parser as a list of
+// (register, times). Which of them is the base and which the index follows
+// doc 01 section 4: the first unscaled one is the base (see HINT_BASE for
+// more), a register times 2, 3, 5 or 9 is itself plus itself times 1, 2, 4 or
+// 8, and rsp is never an index.
+
+mod:operand;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/tokens.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../source/intern.npk".*;
+use "../source/diag.npk".*;
+use "../lex/keywords.npk".*;
+use "../lex/reg_keywords.npk".*;
+use "../encode/legacy_16_32.npk".*;
+use "../encode/forms.npk".*;
+use "../encode/insn_table.npk".*;
+use "../pp/expr_eval.npk".*;
+use "./expr.npk".*;
+
+pub func:is_reg_of = bool(Tok:t, int64:class) never fails {
+    pass t.kind == TokKind.Reg && (raw reg_class(Reg{ v: t.num =>! int64 })) == class;
+};
+
+// --- {decorations} -----------------------------------------------------------
+
+fixed int64:DECO_NONE = 0i64;
+fixed int64:DECO_LINE = 1i64;       // about the whole instruction
+fixed int64:DECO_REG  = 2i64;       // {k1} or {z}: behind the destination
+fixed int64:DECO_MEM  = 3i64;       // {1to8}: behind an address
+fixed int64:DECO_OP   = 4i64;       // {sae}, {rn-sae}: an operand of its own
+fixed int64:DECO_DFV  = 5i64;       // {dfv=...}: likewise
+
+// The text between { and }, letters lowered and spaces gone.
+func:braced_text = string(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop) never fails {
+    Tok:open = raw peek(toks, <-pos, stop);
+    string:text = "";
+    <-pos += 1i64;
+    while ((<-pos) < stop) unbounded {      // each turn takes a token
+        Tok:t = raw peek(toks, <-pos, stop);
+        <-pos += 1i64;
+        if (t.kind == TokKind.RBrace) { pass text; }
+        text = text + raw tok_text(s, t);
+    }
+    drop err(s, open.loc, SYN_TOKEN, "{ wants its }");
+    pass text;
+};
+
+func:same_ci = bool(string:a, string:b) never fails {
+    if (a.len != b.len) { pass false; }
+    for (int64:i in 0i64...a.len) {
+        uint8:c = a.ptr[i];
+        if (c >= 65u8 && c <= 90u8) { c = c + 32u8; }
+        if (c != b.ptr[i]) { pass false; }
+    }
+    pass true;
+};
+
+// {dfv=of,sf,zf,cf}: which flags the instruction sets when its condition
+// doesn't hold.
+func:read_flags = int64(Session->:s, string:text, Loc:loc) never fails {
+    int64:flags = 0i64;
+    int64:i = 4i64;
+    while (i < text.len) decreases text.len - i {
+        if (i + 1i64 >= text.len || (text.ptr[i + 1i64] | 32u8) != 102u8) {
+            drop err(s, loc, SYN_TOKEN, "dfv= takes of, sf, zf and cf");
+            break;
+        }
+        pick (text.ptr[i] | 32u8) {
+            (111u8) { flags = flags | 8i64; },
+            (115u8) { flags = flags | 4i64; },
+            (122u8) { flags = flags | 2i64; },
+            (99u8) { flags = flags | 1i64; },
+            (*) { drop err(s, loc, SYN_TOKEN, "dfv= takes of, sf, zf and cf"); }
+        }
+        i += 2i64;
+        if (i < text.len && text.ptr[i] == 44u8) { i += 1i64; }
+    }
+    pass flags;
+};
+
+// Reads one {...} into the instruction's decorations.
+pub func:parse_decoration = int64(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, Insn->:insn) never fails {
+    Loc:loc = (raw peek(toks, <-pos, stop)).loc;
+    string:text = raw braced_text(s, toks, pos, stop);
+    if (text.len == 2i64 && (text.ptr[0i64] | 32u8) == 107u8 && text.ptr[1i64] >= 49u8 && text.ptr[1i64] <= 55u8) {
+        insn.deco.mask = (text.ptr[1i64] - 48u8) =>! int8;
+        pass DECO_REG;
+    }
+    if (raw same_ci(text, "z")) { insn.deco.zero = true; pass DECO_REG; }
+    if (text.len >= 4i64 && raw same_ci(string_slice(text, 0i64, 3i64) ?| "", "1to")) {
+        int64:n = 0i64;
+        for (int64:i in 3i64...text.len) { n = is (n > 99i64) : n : n * 10i64 + ((text.ptr[i] -% 48u8) => int64); }
+        if (n == 2i64 || n == 4i64 || n == 8i64 || n == 16i64 || n == 32i64) {
+            insn.deco.bcst = n =>! int8;
+            pass DECO_MEM;
+        }
+    }
+    string[5]:rounds = ["sae", "rn-sae", "rd-sae", "ru-sae", "rz-sae"];
+    for (int64:i in 0i64...5i64) {
+        if (raw same_ci(text, rounds[i])) { insn.deco.round = (i + 1i64) =>! int8; pass DECO_OP; }
+    }
+    string[6]:encs = ["vex", "vex2", "vex3", "evex", "rex", "rex2"];
+    for (int64:i in 0i64...6i64) {
+        if (raw same_ci(text, encs[i])) { insn.deco.enc = (i + 1i64) =>! int8; pass DECO_LINE; }
+    }
+    if (raw same_ci(text, "nf")) { insn.deco.nf = true; pass DECO_LINE; }
+    if (raw same_ci(text, "pt")) { insn.prefixes = insn.prefixes | PFX_TAKEN; pass DECO_LINE; }
+    if (raw same_ci(text, "pn")) { insn.prefixes = insn.prefixes | PFX_NOTTAKEN; pass DECO_LINE; }
+    if (text.len >= 4i64 && raw same_ci(string_slice(text, 0i64, 4i64) ?| "", "dfv=")) {
+        if (insn.op_count < 5i64) {
+            Operand:op = NO_OPERAND;
+            op.kind = OperandKind.FlagsOp;
+            op.reg = Reg{ v: raw read_flags(s, text, loc) };
+            op.loc = loc;
+            insn.ops[insn.op_count] = op;
+            insn.op_count += 1i64;
+        }
+        pass DECO_DFV;
+    }
+    drop err(s, loc, ENC_DECORATION, "{" + text + "}");
+    pass DECO_NONE;
+};
+
+// What stands behind an operand: {k1}{z} behind the destination, {1to8}
+// behind an address, and {evex} and kin behind a mnemonic.
+func:trailing_decorations = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, int64:which, bool:memory, Insn->:insn) never fails {
+    while ((raw peek(toks, <-pos, stop)).kind == TokKind.LBrace) unbounded {
+        Loc:loc = (raw peek(toks, <-pos, stop)).loc;
+        int64:kind = raw parse_decoration(s, toks, pos, stop, insn);
+        if (kind == DECO_OP || kind == DECO_DFV) { drop err(s, loc, ENC_DECORATION, "this is an operand, and wants a comma in front"); }
+        if (kind == DECO_MEM && !memory) { drop err(s, loc, ENC_DECORATION, "only memory is repeated"); }
+        if (kind == DECO_REG && which != 0i64) { drop err(s, loc, ENC_DECORATION, "only the first operand is masked"); }
+    }
+    pass NIL;
+};
+
+// --- addresses -------------------------------------------------------------------
+
+func:addr_size_of = int64(Reg:r) never fails {
+    int64:c = raw reg_class(r);
+    if (c == REG_GPR64) { pass 8i64; }
+    if (c == REG_GPR32) { pass 4i64; }
+    if (c == REG_GPR16) { pass 2i64; }
+    pass 0i64;
+};
+
+func:is_stack = bool(Reg:r) never fails {
+    int64:c = raw reg_class(r);
+    pass (c == REG_GPR64 || c == REG_GPR32) && (raw reg_index(r)) == 4i64;
+};
+
+// Where a register stands in the alphabetical order of its width's names.
+func:name_rank = int64(Reg:r) never fails {
+    int8[8]:ranks = [0i8, 3i8, 5i8, 2i8, 7i8, 1i8, 6i8, 4i8];
+    int64:i = raw reg_index(r);
+    if (i < 8i64) { pass (ranks[i] => int64) + (is ((raw reg_class(r)) == REG_GPR64) : 50i64 : 0i64); }
+    pass is (i < 10i64) : i + 30i64 : i;
+};
+
+func:bad_address = NIL(Session->:s, Loc:loc, string:why) never fails {
+    drop err(s, loc, EA_SHAPE, why);
+    pass NIL;
+};
+
+// Makes base and index of the registers from `from` on, and takes them off
+// the list.
+func:take_registers = NIL(Session->:s, int64:from, bool:nosplit, Loc:loc, EffAddr->:ea) never fails {
+    drop merge_registers(s, from);
+    int64:n = s.reg_terms.count - from;
+    if (n == 0i64) { pass NIL; }
+    if (n > 2i64) {
+        drop bad_address(s, loc, "three registers is one too many");
+        drop list_truncate(@s.reg_terms, from);
+        pass NIL;
+    }
+    RegTerm:a = s.reg_terms[from];
+    RegTerm:b = is (n == 2i64) : s.reg_terms[from + 1i64] : RegTerm{ reg: NO_REG, times: 0i64 };
+    drop list_truncate(@s.reg_terms, from);
+    for (int64:i in 0i64...n) {
+        Reg:r = is (i == 0i64) : a.reg : b.reg;
+        if ((raw addr_size_of(r)) == 0i64 && !(raw is_vector(r))) {
+            drop bad_address(s, loc, "this register can't stand in an address");
+            pass NIL;
+        }
+    }
+    if (n == 1i64) {
+        if (s.hint != HINT_LOST && (s.hint == HINT_INDEX || a.times != 1i64)) { ea.alone = a.times; }
+        if (raw is_vector(a.reg) || (nosplit && s.hint != HINT_LOST && (s.hint == HINT_INDEX || a.times == 2i64))) { ea.index = a.reg; ea.scale = a.times; }
+        else if (a.times == 1i64) { ea.base = a.reg; }
+        else if (a.times == 2i64 || a.times == 3i64 || a.times == 5i64 || a.times == 9i64) {
+            ea.base = a.reg;
+            ea.index = a.reg;
+            ea.scale = a.times - 1i64;
+        } else { ea.index = a.reg; ea.scale = a.times; }
+    } else {
+        // The index is the vector, or the one with a scale. Failing that the
+        // hint says which it is, and without one the names' order.
+        bool:hinted = (s.hint == HINT_BASE || s.hint == HINT_INDEX) && (s.hint_reg.v == a.reg.v || s.hint_reg.v == b.reg.v);
+        bool:a_index = is (raw is_vector(a.reg) != raw is_vector(b.reg)) : raw is_vector(a.reg) :
+                       (is (a.times != 1i64 || b.times != 1i64) : a.times != 1i64 :
+                       (is (hinted) : (s.hint == HINT_INDEX) == (s.hint_reg.v == a.reg.v) :
+                       (raw name_rank(b.reg)) < (raw name_rank(a.reg))));
+        RegTerm:base = is (a_index) : b : a;
+        RegTerm:index = is (a_index) : a : b;
+        if (base.times != 1i64 || raw is_vector(base.reg)) {
+            drop bad_address(s, loc, "only one register can have a scale");
+            pass NIL;
+        }
+        ea.base = base.reg;
+        ea.index = index.reg;
+        ea.scale = index.times;
+    }
+    pass NIL;
+};
+
+// Checks what base and index came to, and works out the address's width.
+func:check_registers = NIL(Session->:s, Loc:loc, EffAddr->:ea) never fails {
+    if (ea.scale != 1i64 && ea.scale != 2i64 && ea.scale != 4i64 && ea.scale != 8i64) {
+        drop bad_address(s, loc, "a scale must be 1, 2, 4 or 8");
+        ea.scale = 1i64;
+    }
+    if (ea.index.v != NO_REG.v && raw is_stack(ea.index)) {
+        if (ea.scale == 1i64 && ea.base.v != NO_REG.v && !(raw is_stack(ea.base))) {
+            Reg:was = ea.base;
+            ea.base = ea.index;
+            ea.index = was;
+        } else { drop bad_address(s, loc, "rsp and esp can't be an index"); ea.index = NO_REG; }
+    }
+    int64:size = 0i64;
+    if (ea.base.v != NO_REG.v) { size = raw addr_size_of(ea.base); }
+    if (ea.index.v != NO_REG.v && !(raw is_vector(ea.index))) {
+        int64:other = raw addr_size_of(ea.index);
+        if (size != 0i64 && size != other) { drop err(s, loc, EA_MIXED, ""); }
+        size = other;
+    }
+    if (size == 0i64) { pass NIL; }
+    ea.addr_size = size;
+    if (size == 2i64) {
+        if (s.bits == 64i64) { drop err(s, loc, EA_MIXED, "16-bit addressing isn't allowed in 64-bit mode"); }
+        else if (ea.scale != 1i64) { drop bad_address(s, loc, "16-bit addresses take no scale"); }
+        else if ((raw rm16_of(ea.base, ea.index)) < 0i64) {
+            drop bad_address(s, loc, "16-bit addresses allow only bx or bp with si or di");
+        }
+    } else if (size == 8i64 && s.bits != 64i64) {
+        drop err(s, loc, EA_MIXED, "64-bit addressing needs bits 64");
+    }
+    pass NIL;
+};
+
+// What a word like `dword` in front of the address asks of it: the width of
+// its displacement, or of the whole address when no register says that.
+func:apply_width = NIL(Session->:s, int64:word, Loc:loc, EffAddr->:ea) never fails {
+    if (word == KW_NONE) { pass NIL; }
+    int64:width = raw width_of(word);
+    if (ea.base.v == NO_REG.v && ea.index.v == NO_REG.v) {
+        if (word == KW_BYTE) { drop err(s, loc, EA_DISPSIZE, ""); ea.width = DispWidth.Byte; }
+        if (s.bits == 64i64) {
+            if (word == KW_QWORD) { ea.width = DispWidth.Qword; }
+            if (word == KW_WORD) { drop err(s, loc, EA_MIXED, "16-bit addressing isn't allowed in 64-bit mode"); }
+        }
+        else if (width != 1i64) { ea.addr_size = width; ea.said_size = width; }
+        pass NIL;
+    }
+    if (word == KW_BYTE) { ea.width = DispWidth.Byte; pass NIL; }
+    if (width != (is (ea.addr_size == 2i64) : 2i64 : 4i64)) {
+        drop bad_address(s, loc, "this isn't a width its displacement can have");
+        pass NIL;
+    }
+    ea.width = DispWidth.Dword;
+    pass NIL;
+};
+
+fixed int64:SAY_NOTHING = 0i64;
+fixed int64:SAY_REL = 1i64;
+fixed int64:SAY_ABS = 2i64;
+
+// An address in brackets, whose [ is at `pos`. MASM writes table[rbx] and
+// rbx[4] too: `outside` is the number or symbol in front of the brackets, and
+// the registers there are Session.reg_terms from `outer` on. When it isn't
+// `closed`, `pos` is behind the colon of an address like fs:rbx+4 instead.
+func:parse_address = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, ExprId:outside, int64:outer, bool:closed, Operand->:op) never fails {
+    Loc:open = (raw peek(toks, <-pos, stop)).loc;
+    op.kind = OperandKind.MemOp;
+    op.loc = open;
+    op.ea.addr_size = s.bits / 8i64;
+    if (closed) { <-pos += 1i64; }
+    int64:say = SAY_NOTHING;
+    int64:word = KW_NONE;
+    int64:asked = 0i64;             // the address size that a16, a32 or a64 names, in bytes
+    bool:nosplit = false;
+    // The words that can stand in front, a segment among them.
+    while ((<-pos) < stop) unbounded {
+        Tok:t = raw peek(toks, <-pos, stop);
+        if (raw is_reg_of(t, REG_SEG) && (raw peek(toks, (<-pos) + 1i64, stop)).kind == TokKind.Colon) {
+            int64:seg = raw reg_index(Reg{ v: t.num =>! int64 });
+            if (op.ea.seg >= 0i64 && op.ea.seg != seg) { drop bad_address(s, t.loc, "an address has one segment"); }
+            op.ea.seg = seg;
+            <-pos += 2i64;
+            continue;
+        }
+        int64:kw = raw keyword(s, t);
+        if (kw == KW_REL) { say = SAY_REL; }
+        else if (kw == KW_ABS) { say = SAY_ABS; }
+        else if (kw == KW_NOSPLIT) { nosplit = true; }
+        else if (kw >= KW_BYTE && kw <= KW_QWORD) { word = kw; }
+        else if (kw >= KW_A16 && kw <= KW_A64) { asked = is (kw == KW_A16) : 2i64 : (is (kw == KW_A32) : 4i64 : 8i64); }
+        else { break; }
+        <-pos += 1i64;
+    }
+    int64:regs = s.reg_terms.count;
+    int64:hint = s.hint;
+    s.hint = HINT_NONE;
+    bool:first_empty = (raw peek(toks, <-pos, stop)).kind == TokKind.Comma;
+    Part:p = Part{ known: true, bits: 0u64, e: NO_EXPR, regs: regs, plain: false, loc: open };
+    if (!first_empty) { p = raw parse_part(s, toks, pos, stop, 0i64); }
+    op.ea.wrt = raw parse_wrt(s, toks, pos, stop);
+    // What's inside the brackets counts first.
+    if (s.reg_terms.count == regs && outer < regs) { s.hint = hint; }
+    for (int64:i in outer...regs) { drop list_push(@s.reg_terms, s.reg_terms[i]); }
+    drop take_registers(s, regs, nosplit, open, @op.ea);
+    if (closed && (raw peek(toks, <-pos, stop)).kind == TokKind.Comma) {
+        // [base, index*scale]: the bound instructions' split address.
+        <-pos += 1i64;
+        Part:index = raw parse_part(s, toks, pos, stop, 0i64);
+        drop merge_registers(s, regs);
+        if (s.reg_terms.count == regs + 1i64 && op.ea.index.v == NO_REG.v && index.known && index.bits == 0u64) {
+            op.ea.index = s.reg_terms[regs].reg;
+            op.ea.scale = s.reg_terms[regs].times;
+        } else if (s.reg_terms.count != regs || !index.known || index.bits != 0u64) {
+            drop bad_address(s, open, "one register, perhaps with a scale, goes behind the comma");
+        }
+        drop list_truncate(@s.reg_terms, regs);
+    }
+    drop list_truncate(@s.reg_terms, outer);
+    if (closed && (raw peek(toks, <-pos, stop)).kind == TokKind.RBracket) { <-pos += 1i64; }
+    else if (closed) {
+        drop err(s, open, SYN_TOKEN, "[ wants its ]");
+        <-pos = stop;
+        pass NIL;
+    }
+    bool:bare = op.ea.base.v == NO_REG.v && op.ea.index.v == NO_REG.v;
+    if (outside.i != 0i64) {
+        op.ea.disp = is (p.known && p.bits == 0u64) : outside : raw op_node(s, ExprOp.Add, outside, raw part_node(s, p), open);
+    } else if (!p.known || p.bits != 0u64 || bare) { op.ea.disp = raw part_node(s, p); }
+    drop check_registers(s, open, @op.ea);
+    if (asked != 0i64) {
+        if (raw size_is_free(op.ea)) { op.ea.addr_size = asked; }
+        if (op.ea.addr_size != asked || !(raw addr_size_ok(s.bits, asked))) { drop err(s, open, EA_MIXED, ""); }
+        op.ea.said_size = asked;
+    }
+    drop apply_width(s, word, open, @op.ea);
+    // RIP-relative: said, or by default, which leaves fs: and gs: alone.
+    if (bare && s.bits == 64i64) {
+        bool:usual = is (op.ea.seg == 4i64) : s.default_rel_fs : (is (op.ea.seg == 5i64) : s.default_rel_gs : s.default_rel);
+        op.ea.rel = say == SAY_REL || (say == SAY_NOTHING && usual && op.ea.wrt != WrtKind.TpOff);
+        if (op.ea.rel && op.ea.width == DispWidth.Qword) { drop err(s, open, EA_DISPSIZE, ""); op.ea.width = DispWidth.Free; }
+    }
+    if (bare && s.bits == 64i64 && say == SAY_NOTHING && !s.default_rel && !s.default_told && op.ea.seg < 4i64) {
+        drop err(s, open, EA_IMPLICIT_ABS, "");
+        s.default_told = true;
+    }
+    if (!bare && say == SAY_REL && s.bits == 64i64) { drop err(s, open, EA_REL_REGS, ""); }
+    pass NIL;
+};
+
+// --- one operand -----------------------------------------------------------------
+
+// How many registers in a row `reg+3` or `reg+1` names, for the few
+// instructions that read 4 or 2 of them.
+func:register_run = bool(Session->:s, MnemId:mnem, uint64:more) never fails {
+    if (more != 1u64 && more != 3u64) { pass false; }
+    int64:row = 0i64;
+    int64:rows = raw rows_of(mnem, @row);
+    int64:marks = raw cell(rows, row, ROW_MARKS);
+    pass (marks & (is (more == 3u64) : MARK_RS4 : MARK_RS2)) != 0i64;
+};
+
+func:put_operand = NIL(Session->:s, Operand:op, Insn->:insn) never fails {
+    if (insn.op_count < 5i64) { insn.ops[insn.op_count] = op; insn.op_count += 1i64; }
+    else { drop err(s, op.loc, SYN_TOKEN, "five operands is the most an instruction has"); }
+    pass NIL;
+};
+
+// push rax:rbx is push2 rax, rbx, and so on.
+func:paired = MnemId(MnemId:m) never fails {
+    if (m.i == MNEM_PUSH.i) { pass MNEM_PUSH2; }
+    if (m.i == MNEM_PUSHP.i) { pass MNEM_PUSH2P; }
+    if (m.i == MNEM_POP.i) { pass MNEM_POP2; }
+    if (m.i == MNEM_POPP.i) { pass MNEM_POP2P; }
+    pass NO_MNEM;
+};
+
+// One operand, up to its comma or the line's end, put into the instruction.
+pub func:parse_operand = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, Insn->:insn) never fails {
+    Operand:op = NO_OPERAND;
+    op.loc = (raw peek(toks, <-pos, stop)).loc;
+    int64:which = insn.op_count;
+    if ((raw peek(toks, <-pos, stop)).kind == TokKind.LBrace) {
+        int64:kind = raw parse_decoration(s, toks, pos, stop, insn);
+        if (kind != DECO_OP && kind != DECO_DFV && kind != DECO_NONE) {
+            drop err(s, op.loc, ENC_DECORATION, "this can't stand as an operand");
+        }
+        pass NIL;
+    }
+    // Size words and hints, in any order.
+    bool:said_abs = false;
+    while ((<-pos) < stop) unbounded {
+        Tok:t = raw peek(toks, <-pos, stop);
+        if (t.kind == TokKind.Reg && raw is_reg_of(t, REG_SEG) && (raw peek(toks, (<-pos) + 1i64, stop)).kind == TokKind.Colon) {
+            // fs:[rax] and fs:rax, with the segment outside. No branch takes them.
+            if (raw is_branch(insn.mnem)) { drop err(s, op.loc, ENC_NO_FORM, ""); <-pos = stop; pass NIL; }
+            op.ea.seg = raw reg_index(Reg{ v: t.num =>! int64 });
+            <-pos += 2i64;
+            int64:ahead = <-pos;
+            while (ahead < stop && (<-toks)[ahead].kind != TokKind.LBracket && (<-toks)[ahead].kind != TokKind.Comma) decreases stop - ahead { ahead += 1i64; }
+            if ((raw peek(toks, ahead, stop)).kind == TokKind.LBracket) { break; }
+            drop parse_address(s, toks, pos, stop, NO_EXPR, s.reg_terms.count, false, @op);
+            drop trailing_decorations(s, toks, pos, stop, which, true, insn);
+            drop put_operand(s, op, insn);
+            pass NIL;
+        }
+        int64:kw = raw keyword(s, t);
+        if (kw >= KW_BYTE && kw <= KW_ZWORD) { op.size = raw width_of(kw); }
+        else if (kw == KW_STRICT) { op.strict = true; }
+        else if (kw == KW_SHORT) { op.hint = Hint.Short; }
+        else if (kw == KW_NEAR) { op.hint = Hint.Near; }
+        else if (kw == KW_FAR) { op.hint = Hint.Far; }
+        else if (kw == KW_TO) { op.hint = Hint.To; }
+        else if (kw == KW_ABS) { said_abs = true; }     // it changes something only inside the brackets
+        else if (kw != KW_PTR) { break; }
+        <-pos += 1i64;
+    }
+    // &foo+4 is [foo+4], and so is &[foo+4].
+    bool:ampersand = (raw peek(toks, <-pos, stop)).kind == TokKind.Amp;
+    if (ampersand) { <-pos += 1i64; }
+    bool:closed = (raw peek(toks, <-pos, stop)).kind == TokKind.LBracket;
+    if (closed || ampersand) {
+        drop parse_address(s, toks, pos, stop, NO_EXPR, s.reg_terms.count, closed, @op);
+        drop trailing_decorations(s, toks, pos, stop, which, true, insn);
+        drop put_operand(s, op, insn);
+        pass NIL;
+    }
+    int64:regs = s.reg_terms.count;
+    s.hint = HINT_NONE;
+    Part:p = raw parse_part(s, toks, pos, stop, 0i64);
+    int64:nregs = s.reg_terms.count - regs;
+    if ((raw peek(toks, <-pos, stop)).kind == TokKind.LBracket) {
+        drop parse_address(s, toks, pos, stop, is (p.known && p.bits == 0u64) : NO_EXPR : raw part_node(s, p), regs, true, @op);
+        drop trailing_decorations(s, toks, pos, stop, which, true, insn);
+        drop put_operand(s, op, insn);
+        pass NIL;
+    }
+    if (nregs > 0i64) {
+        RegTerm:t = s.reg_terms[regs];
+        drop list_truncate(@s.reg_terms, regs);
+        if (nregs > 1i64 || t.times != 1i64 || !p.known || (p.bits != 0u64 && !(raw register_run(s, insn.mnem, p.bits)))) {
+            drop err(s, op.loc, EA_SHAPE, "a register can't stand in this value");
+            pass NIL;
+        }
+        op.kind = OperandKind.RegOp;
+        op.reg = t.reg;
+        bool:plain = (raw reg_class(t.reg)) <= REG_GPR64 || (raw reg_class(t.reg)) == REG_SEG;
+        if ((op.size != 0i64 && op.size != raw reg_size(t.reg)) || (plain && (said_abs || op.hint == Hint.Short))) {
+            drop err(s, op.loc, ENC_REG_SIZE, "");
+        }
+        if (op.hint == Hint.Short) { op.hint = Hint.Auto; }
+        op.size = raw reg_size(t.reg);
+        if ((raw peek(toks, <-pos, stop)).kind == TokKind.Colon && (raw paired(insn.mnem)).i != 0i64) {
+            insn.mnem = raw paired(insn.mnem);
+            <-pos += 1i64;
+            drop put_operand(s, op, insn);
+            drop parse_operand(s, toks, pos, stop, insn);
+            pass NIL;
+        }
+        drop trailing_decorations(s, toks, pos, stop, which, false, insn);
+        drop put_operand(s, op, insn);
+        pass NIL;
+    }
+    ExprId:e = raw part_node(s, p);
+    Tok:next = raw peek(toks, <-pos, stop);
+    if (next.kind == TokKind.Colon) {
+        <-pos += 1i64;
+        op.kind = OperandKind.FarOp;
+        op.ea.disp = e;
+        op.imm = raw parse_expr(s, toks, pos, stop, 0i64);
+    } else {
+        op.kind = OperandKind.ImmOp;
+        op.imm = e;
+        op.ea.wrt = raw parse_wrt(s, toks, pos, stop);
+        // jmp abs target is APX's jump to an address, not over a distance.
+        if (said_abs && insn.mnem.i == MNEM_JMP.i && s.bits == 64i64 && (op.size == 0i64 || op.size == 8i64) &&
+            (op.hint == Hint.Auto || op.hint == Hint.Near) && (insn.prefixes & PFX_BND) == 0i32) {
+            insn.mnem = MNEM_JMPABS;
+            op.hint = Hint.Auto;
+        }
+    }
+    drop put_operand(s, op, insn);
+    pass NIL;
+};
+
+// Whether the size in front of lea's bare number is its register's, as it has to be.
+func:bare_address = bool(Insn->:insn) never fails {
+    int64:size = insn.ops[1i64].size;
+    if (insn.ops[1i64].hint == Hint.Far || insn.ops[1i64].hint == Hint.To) { pass false; }
+    if (size == 0i64 || insn.ops[0i64].kind != OperandKind.RegOp) { pass size != 1i64; }
+    int64:own = raw reg_size(insn.ops[0i64].reg);
+    pass size == own || (size == 4i64 && own == 8i64);
+};
+
+// Two spellings of an address that aren't one yet: lea takes it without its
+// brackets, and MPX's tables take the index as an operand of its own.
+pub func:reshape = NIL(Session->:s, Insn->:insn) never fails {
+    if (insn.mnem.i == MNEM_LEA.i && insn.op_count == 2i64 && insn.ops[1i64].kind == OperandKind.ImmOp && raw bare_address(insn)) {
+        insn.ops[1i64].kind = OperandKind.MemOp;
+        insn.ops[1i64].ea.disp = insn.ops[1i64].imm;
+        insn.ops[1i64].ea.addr_size = s.bits / 8i64;
+        insn.ops[1i64].ea.rel = s.bits == 64i64 && s.default_rel;
+        insn.ops[1i64].imm = NO_EXPR;
+        insn.ops[1i64].size = 0i64;
+        insn.ops[1i64].hint = Hint.Auto;
+    }
+    // Where base and index mean two different things, reg*2 isn't reg+reg*1.
+    string[5]:tables = ["bndmk", "bndldx", "bndstx", "tileload", "tilestore"];
+    for (int64:i in 0i64...5i64) {
+        if (!(raw insn_starts(insn.mnem, tables[i]))) { continue; }
+        for (int64:k in 0i64...insn.op_count) {
+            if (insn.ops[k].kind != OperandKind.MemOp || insn.ops[k].ea.alone == 0i64) { continue; }
+            // rsp can only be a base.
+            if (insn.ops[k].ea.alone == 1i64 && raw is_stack(insn.ops[k].ea.base)) { continue; }
+            if (insn.ops[k].ea.index.v == NO_REG.v) { insn.ops[k].ea.index = insn.ops[k].ea.base; }
+            insn.ops[k].ea.base = NO_REG;
+            insn.ops[k].ea.scale = insn.ops[k].ea.alone;
+            drop check_registers(s, insn.ops[k].loc, @insn.ops[k].ea);
+        }
+    }
+    if (insn.op_count != 3i64 || (insn.mnem.i != MNEM_BNDLDX.i && insn.mnem.i != MNEM_BNDSTX.i)) { pass NIL; }
+    int64:table = is (insn.mnem.i == MNEM_BNDLDX.i) : 1i64 : 0i64;
+    int64:index = is (table == 1i64 || raw is_bound(insn.ops[1i64].reg)) : 2i64 : 1i64;
+    if (insn.ops[table].kind != OperandKind.MemOp || insn.ops[index].kind != OperandKind.RegOp ||
+        (raw addr_size_of(insn.ops[index].reg)) != s.bits / 8i64) { pass NIL; }
+    insn.ops[table].ea.index = insn.ops[index].reg;
+    insn.ops[table].ea.scale = 1i64;
+    insn.ops[table].ea.rel = false;
+    drop check_registers(s, insn.ops[table].loc, @insn.ops[table].ea);
+    if (index == 1i64) { insn.ops[1i64] = insn.ops[2i64]; }
+    insn.op_count = 2i64;
+    pass NIL;
+};
+
+func:is_bound = bool(Reg:r) never fails { pass (raw reg_class(r)) == REG_BND; };

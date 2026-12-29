@@ -55,10 +55,9 @@ func:seed_checks_hold = bool() never fails {
     if (!(raw reg_needs_rex(raw make_reg(REG_GPR8, 4i64)))) { pass false; }
     if (!(raw rex_reg_conflict(true, raw make_reg(REG_GPR8HI, 4i64)))) { pass false; }
     if (raw rex_reg_conflict(false, raw make_reg(REG_GPR8HI, 4i64))) { pass false; }
-    // Relocation numbers and slash digits.
+    // Relocation numbers.
     if ((raw reloc_elf_type(AsmRelocKind.Pc32)) != 2i64) { pass false; }
     if ((raw reloc_elf_type(AsmRelocKind.TpOff32)) != 23i64) { pass false; }
-    if ((raw slash_digit(ModRmKind.Slash5)) != 5i64) { pass false; }
     pass true;
 };
 

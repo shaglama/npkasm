@@ -1,0 +1,1236 @@
+=== rax*1
+foo: nop
+ mov ecx, [rax*1]
+bar:
+=== rax*1+rbx
+foo: nop
+ mov ecx, [rax*1+rbx]
+bar:
+=== rbx+rax*1
+foo: nop
+ mov ecx, [rbx+rax*1]
+bar:
+=== rax*2+rbx*1
+foo: nop
+ mov ecx, [rax*2+rbx*1]
+bar:
+=== rbp*1+rax
+foo: nop
+ mov ecx, [rbp*1+rax]
+bar:
+=== rax+rbp
+foo: nop
+ mov ecx, [rax+rbp]
+bar:
+=== rbp+rax
+foo: nop
+ mov ecx, [rbp+rax]
+bar:
+=== rax+rbp*1
+foo: nop
+ mov ecx, [rax+rbp*1]
+bar:
+=== rbp*2
+foo: nop
+ mov ecx, [rbp*2]
+bar:
+=== rbp*1
+foo: nop
+ mov ecx, [rbp*1]
+bar:
+=== r13*1
+foo: nop
+ mov ecx, [r13*1]
+bar:
+=== rsp*1
+foo: nop
+ mov ecx, [rsp*1]
+bar:
+=== rsp*1+rax
+foo: nop
+ mov ecx, [rsp*1+rax]
+bar:
+=== rax+rsp*1
+foo: nop
+ mov ecx, [rax+rsp*1]
+bar:
+=== rsp+rsp
+foo: nop
+ mov ecx, [rsp+rsp]
+bar:
+=== rsp*2
+foo: nop
+ mov ecx, [rsp*2]
+bar:
+=== nosplit rax*1
+foo: nop
+ mov ecx, [nosplit rax*1]
+bar:
+=== nosplit rax+rbx
+foo: nop
+ mov ecx, [nosplit rax+rbx]
+bar:
+=== nosplit rax*2
+foo: nop
+ mov ecx, [nosplit rax*2]
+bar:
+=== nosplit rax*3
+foo: nop
+ mov ecx, [nosplit rax*3]
+bar:
+=== nosplit rax+rax
+foo: nop
+ mov ecx, [nosplit rax+rax]
+bar:
+=== nosplit rbx+rax
+foo: nop
+ mov ecx, [nosplit rbx+rax]
+bar:
+=== rax+rax*2
+foo: nop
+ mov ecx, [rax+rax*2]
+bar:
+=== rax+rax*4
+foo: nop
+ mov ecx, [rax+rax*4]
+bar:
+=== rax*8+rax
+foo: nop
+ mov ecx, [rax*8+rax]
+bar:
+=== rax*9
+foo: nop
+ mov ecx, [rax*9]
+bar:
+=== rax*3+rbx
+foo: nop
+ mov ecx, [rax*3+rbx]
+bar:
+=== rax*5+rbx
+foo: nop
+ mov ecx, [rax*5+rbx]
+bar:
+=== rax*3+4
+foo: nop
+ mov ecx, [rax*3+4]
+bar:
+=== rax+rbx*3
+foo: nop
+ mov ecx, [rax+rbx*3]
+bar:
+=== rax*2+rbx*2
+foo: nop
+ mov ecx, [rax*2+rbx*2]
+bar:
+=== rax*0+rbx
+foo: nop
+ mov ecx, [rax*0+rbx]
+bar:
+=== rax-rbx
+;differs: nasm-crashes
+foo: nop
+ mov ecx, [rax-rbx]
+bar:
+=== -rax
+;differs: nasm-crashes
+foo: nop
+ mov ecx, [-rax]
+bar:
+=== rbx-2*rax+4*rax
+foo: nop
+ mov ecx, [rbx-2*rax+4*rax]
+bar:
+=== rax*2-rax
+foo: nop
+ mov ecx, [rax*2-rax]
+bar:
+=== (rax+rbx)*1
+foo: nop
+ mov ecx, [(rax+rbx)*1]
+bar:
+=== (rax+rbx)*2
+foo: nop
+ mov ecx, [(rax+rbx)*2]
+bar:
+=== 2*(rax+4)+rbx
+foo: nop
+ mov ecx, [2*(rax+4)+rbx]
+bar:
+=== rax+4+rbx*2-8
+foo: nop
+ mov ecx, [rax+4+rbx*2-8]
+bar:
+=== rax+(4)
+foo: nop
+ mov ecx, [rax+(4)]
+bar:
+=== rax+foo-bar
+foo: nop
+ mov ecx, [rax+foo-bar]
+bar:
+=== rax+foo-$$
+foo: nop
+ mov ecx, [rax+foo-$$]
+bar:
+=== rax+$-foo
+foo: nop
+ mov ecx, [rax+$-foo]
+bar:
+=== byte rax
+foo: nop
+ mov ecx, [byte rax]
+bar:
+=== byte rax+4
+foo: nop
+ mov ecx, [byte rax+4]
+bar:
+=== dword rax+4
+foo: nop
+ mov ecx, [dword rax+4]
+bar:
+=== word rax+4
+foo: nop
+ mov ecx, [word rax+4]
+bar:
+=== qword rax+4
+foo: nop
+ mov ecx, [qword rax+4]
+bar:
+=== byte rax+400
+foo: nop
+ mov ecx, [byte rax+400]
+bar:
+=== byte foo
+foo: nop
+ mov ecx, [byte foo]
+bar:
+=== dword rax
+foo: nop
+ mov ecx, [dword rax]
+bar:
+=== byte rbp
+foo: nop
+ mov ecx, [byte rbp]
+bar:
+=== dword rbp
+foo: nop
+ mov ecx, [dword rbp]
+bar:
+=== rel rax+foo
+foo: nop
+ mov ecx, [rel rax+foo]
+bar:
+=== abs foo
+foo: nop
+ mov ecx, [abs foo]
+bar:
+=== rel foo
+foo: nop
+ mov ecx, [rel foo]
+bar:
+=== rel foo+4
+foo: nop
+ mov ecx, [rel foo+4]
+bar:
+=== rel 4
+foo: nop
+ mov ecx, [rel 4]
+bar:
+=== fs:foo
+foo: nop
+ mov ecx, [fs:foo]
+bar:
+=== rel fs:foo
+foo: nop
+ mov ecx, [rel fs:foo]
+bar:
+=== fs:rel foo
+foo: nop
+ mov ecx, [fs:rel foo]
+bar:
+=== abs fs:foo
+foo: nop
+ mov ecx, [abs fs:foo]
+bar:
+=== fs:abs foo
+foo: nop
+ mov ecx, [fs:abs foo]
+bar:
+=== es:foo
+foo: nop
+ mov ecx, [es:foo]
+bar:
+=== gs:rax+rbx
+foo: nop
+ mov ecx, [gs:rax+rbx]
+bar:
+=== dword foo
+foo: nop
+ mov ecx, [dword foo]
+bar:
+=== qword foo
+foo: nop
+ mov ecx, [qword foo]
+bar:
+=== rel dword foo
+foo: nop
+ mov ecx, [rel dword foo]
+bar:
+=== dword rel foo
+foo: nop
+ mov ecx, [dword rel foo]
+bar:
+=== eax
+foo: nop
+ mov ecx, [eax]
+bar:
+=== eax+ebx*4
+foo: nop
+ mov ecx, [eax+ebx*4]
+bar:
+=== eax*2
+foo: nop
+ mov ecx, [eax*2]
+bar:
+=== eax+rax
+foo: nop
+ mov ecx, [eax+rax]
+bar:
+=== ax
+foo: nop
+ mov ecx, [ax]
+bar:
+=== bx+si
+foo: nop
+ mov ecx, [bx+si]
+bar:
+=== xmm0
+foo: nop
+ mov ecx, [xmm0]
+bar:
+=== rax+xmm1
+foo: nop
+ mov ecx, [rax+xmm1]
+bar:
+=== r8+r9*8
+foo: nop
+ mov ecx, [r8+r9*8]
+bar:
+=== r12+4
+foo: nop
+ mov ecx, [r12+4]
+bar:
+=== r13+0
+foo: nop
+ mov ecx, [r13+0]
+bar:
+=== rax+r12
+foo: nop
+ mov ecx, [rax+r12]
+bar:
+=== rax+r12*2
+foo: nop
+ mov ecx, [rax+r12*2]
+bar:
+=== rsp+4*rbx
+foo: nop
+ mov ecx, [rsp+4*rbx]
+bar:
+=== esp
+foo: nop
+ mov ecx, [esp]
+bar:
+=== esp+eax
+foo: nop
+ mov ecx, [esp+eax]
+bar:
+=== eax+esp
+foo: nop
+ mov ecx, [eax+esp]
+bar:
+=== esp*1+eax
+foo: nop
+ mov ecx, [esp*1+eax]
+bar:
+=== rip
+foo: nop
+ mov ecx, [rip]
+bar:
+=== rip+4
+foo: nop
+ mov ecx, [rip+4]
+bar:
+=== rip+foo
+foo: nop
+ mov ecx, [rip+foo]
+bar:
+=== rel rip+foo
+foo: nop
+ mov ecx, [rel rip+foo]
+bar:
+=== 0
+foo: nop
+ mov ecx, [0]
+bar:
+=== 4
+foo: nop
+ mov ecx, [4]
+bar:
+=== -4
+foo: nop
+ mov ecx, [-4]
+bar:
+=== 0xffffffff
+foo: nop
+ mov ecx, [0xffffffff]
+bar:
+=== 0x80000000
+foo: nop
+ mov ecx, [0x80000000]
+bar:
+=== 0xffffffff80000000
+foo: nop
+ mov ecx, [0xffffffff80000000]
+bar:
+=== 0x100000000
+foo: nop
+ mov ecx, [0x100000000]
+bar:
+=== rax+0x7fffffff
+foo: nop
+ mov ecx, [rax+0x7fffffff]
+bar:
+=== rax+0x80000000
+foo: nop
+ mov ecx, [rax+0x80000000]
+bar:
+=== rax+0xffffffff
+;warnings differ
+foo: nop
+ mov ecx, [rax+0xffffffff]
+bar:
+=== rax-0x80000000
+foo: nop
+ mov ecx, [rax-0x80000000]
+bar:
+=== rax-0x80000001
+foo: nop
+ mov ecx, [rax-0x80000001]
+bar:
+=== rax+0xffffffffffffffff
+foo: nop
+ mov ecx, [rax+0xffffffffffffffff]
+bar:
+=== eax+0xffffffff
+foo: nop
+ mov ecx, [eax+0xffffffff]
+bar:
+=== eax+0x80000000
+foo: nop
+ mov ecx, [eax+0x80000000]
+bar:
+=== eax+0x100000000
+foo: nop
+ mov ecx, [eax+0x100000000]
+bar:
+=== rax+128
+foo: nop
+ mov ecx, [rax+128]
+bar:
+=== rax-128
+foo: nop
+ mov ecx, [rax-128]
+bar:
+=== rax-129
+foo: nop
+ mov ecx, [rax-129]
+bar:
+=== rax+127
+foo: nop
+ mov ecx, [rax+127]
+bar:
+=== rax+rbx+rcx
+foo: nop
+ mov ecx, [rax+rbx+rcx]
+bar:
+=== rax+rbx*2+rbx
+foo: nop
+ mov ecx, [rax+rbx*2+rbx]
+bar:
+=== rax*2+rbx+rax
+foo: nop
+ mov ecx, [rax*2+rbx+rax]
+bar:
+=== rax,rbx
+foo: nop
+ mov ecx, [rax,rbx]
+bar:
+=== rax,rbx*4
+foo: nop
+ mov ecx, [rax,rbx*4]
+bar:
+=== rax+4,rbx
+foo: nop
+ mov ecx, [rax+4,rbx]
+bar:
+=== rax,rbx+rcx
+foo: nop
+ mov ecx, [rax,rbx+rcx]
+bar:
+=== rax+rbx,rcx
+foo: nop
+ mov ecx, [rax+rbx,rcx]
+bar:
+=== rax*2,rbx
+foo: nop
+ mov ecx, [rax*2,rbx]
+bar:
+=== ,rbx
+foo: nop
+ mov ecx, [,rbx]
+bar:
+=== rax,
+foo: nop
+ mov ecx, [rax,]
+bar:
+=== al
+foo: nop
+ mov ecx, [al]
+bar:
+=== ah
+foo: nop
+ mov ecx, [ah]
+bar:
+=== 1:rax
+foo: nop
+ mov ecx, [1:rax]
+bar:
+=== fs:gs:rax
+foo: nop
+ mov ecx, [fs:gs:rax]
+bar:
+=== fs+rax
+foo: nop
+ mov ecx, [fs+rax]
+bar:
+=== foo+bar
+foo: nop
+ mov ecx, [foo+bar]
+bar:
+=== foo-bar
+foo: nop
+ mov ecx, [foo-bar]
+bar:
+=== $
+foo: nop
+ mov ecx, [$]
+bar:
+=== $$
+foo: nop
+ mov ecx, [$$]
+bar:
+=== $-$$
+foo: nop
+ mov ecx, [$-$$]
+bar:
+=== $+4
+foo: nop
+ mov ecx, [$+4]
+bar:
+=== rel $
+foo: nop
+ mov ecx, [rel $]
+bar:
+=== rax+$
+foo: nop
+ mov ecx, [rax+$]
+bar:
+=== rax+"a"
+foo: nop
+ mov ecx, [rax+"a"]
+bar:
+=== rax+1.5
+foo: nop
+ mov ecx, [rax+1.5]
+bar:
+=== rax^4
+foo: nop
+ mov ecx, [rax^4]
+bar:
+=== rax/2
+foo: nop
+ mov ecx, [rax/2]
+bar:
+=== rax<<1
+foo: nop
+ mov ecx, [rax<<1]
+bar:
+=== rax*foo
+foo: nop
+ mov ecx, [rax*foo]
+bar:
+=== rax*(4/2)
+foo: nop
+ mov ecx, [rax*(4/2)]
+bar:
+=== (rax)
+foo: nop
+ mov ecx, [(rax)]
+bar:
+=== ((rax)+(rbx*(2)))
+foo: nop
+ mov ecx, [((rax)+(rbx*(2)))]
+bar:
+=== rax*4+rbx*4
+foo: nop
+ mov ecx, [rax*4+rbx*4]
+bar:
+=== rbx*4+rbx*4
+foo: nop
+ mov ecx, [rbx*4+rbx*4]
+bar:
+=== rbx*4+rbx*4+rbx
+foo: nop
+ mov ecx, [rbx*4+rbx*4+rbx]
+bar:
+=== rbp+rbp
+foo: nop
+ mov ecx, [rbp+rbp]
+bar:
+=== r13+r13
+foo: nop
+ mov ecx, [r13+r13]
+bar:
+=== rbp+rbp*2
+foo: nop
+ mov ecx, [rbp+rbp*2]
+bar:
+=== r13+rbx
+foo: nop
+ mov ecx, [r13+rbx]
+bar:
+=== rbx+r13
+foo: nop
+ mov ecx, [rbx+r13]
+bar:
+=== r12+r12
+foo: nop
+ mov ecx, [r12+r12]
+bar:
+=== rsp+r12
+foo: nop
+ mov ecx, [rsp+r12]
+bar:
+=== r12+rsp
+foo: nop
+ mov ecx, [r12+rsp]
+bar:
+=== nosplit rbp+rbx
+foo: nop
+ mov ecx, [nosplit rbp+rbx]
+bar:
+=== nosplit rbx*1+rbp
+foo: nop
+ mov ecx, [nosplit rbx*1+rbp]
+bar:
+=== nosplit rax*1+rbx
+foo: nop
+ mov ecx, [nosplit rax*1+rbx]
+bar:
+=== nosplit byte rax
+foo: nop
+ mov ecx, [nosplit byte rax]
+bar:
+=== byte nosplit rax
+foo: nop
+ mov ecx, [byte nosplit rax]
+bar:
+=== strict rax
+foo: nop
+ mov ecx, [strict rax]
+bar:
+=== call foo wrt ..got
+extern foo
+ call foo wrt ..got
+=== jmp foo wrt ..got
+extern foo
+ jmp foo wrt ..got
+=== jz foo wrt ..got
+extern foo
+ jz foo wrt ..got
+=== mov rax,[rel foo wrt ..got]
+extern foo
+ mov rax,[rel foo wrt ..got]
+=== mov rax,[foo wrt ..got]
+extern foo
+ mov rax,[foo wrt ..got]
+=== mov eax,[foo wrt ..got]
+extern foo
+ mov eax,[foo wrt ..got]
+=== mov rax,[rbx+foo wrt ..got]
+extern foo
+ mov rax,[rbx+foo wrt ..got]
+=== mov rax, foo wrt ..got
+extern foo
+ mov rax, foo wrt ..got
+=== mov eax, foo wrt ..got
+extern foo
+ mov eax, foo wrt ..got
+=== lea rax,[rel foo wrt ..got]
+extern foo
+ lea rax,[rel foo wrt ..got]
+=== dq foo wrt ..got
+extern foo
+ dq foo wrt ..got
+=== dd foo wrt ..got
+extern foo
+ dd foo wrt ..got
+=== dw foo wrt ..got
+extern foo
+ dw foo wrt ..got
+=== db foo wrt ..got
+extern foo
+ db foo wrt ..got
+=== mov rax,[rel foo+4 wrt ..got]
+extern foo
+ mov rax,[rel foo+4 wrt ..got]
+=== mov rax,[rel foo wrt ..got + 4]
+extern foo
+ mov rax,[rel foo wrt ..got + 4]
+=== add rax,[rel foo wrt ..got]
+extern foo
+ add rax,[rel foo wrt ..got]
+=== push qword foo wrt ..got
+extern foo
+ push qword foo wrt ..got
+=== call [rel foo wrt ..got]
+extern foo
+ call [rel foo wrt ..got]
+=== call foo wrt ..gotpcrel
+extern foo
+ call foo wrt ..gotpcrel
+=== jmp foo wrt ..gotpcrel
+extern foo
+ jmp foo wrt ..gotpcrel
+=== jz foo wrt ..gotpcrel
+extern foo
+ jz foo wrt ..gotpcrel
+=== mov rax,[rel foo wrt ..gotpcrel]
+extern foo
+ mov rax,[rel foo wrt ..gotpcrel]
+=== mov rax,[foo wrt ..gotpcrel]
+extern foo
+ mov rax,[foo wrt ..gotpcrel]
+=== mov eax,[foo wrt ..gotpcrel]
+extern foo
+ mov eax,[foo wrt ..gotpcrel]
+=== mov rax,[rbx+foo wrt ..gotpcrel]
+extern foo
+ mov rax,[rbx+foo wrt ..gotpcrel]
+=== mov rax, foo wrt ..gotpcrel
+extern foo
+ mov rax, foo wrt ..gotpcrel
+=== mov eax, foo wrt ..gotpcrel
+extern foo
+ mov eax, foo wrt ..gotpcrel
+=== lea rax,[rel foo wrt ..gotpcrel]
+extern foo
+ lea rax,[rel foo wrt ..gotpcrel]
+=== dq foo wrt ..gotpcrel
+extern foo
+ dq foo wrt ..gotpcrel
+=== dd foo wrt ..gotpcrel
+extern foo
+ dd foo wrt ..gotpcrel
+=== dw foo wrt ..gotpcrel
+extern foo
+ dw foo wrt ..gotpcrel
+=== db foo wrt ..gotpcrel
+extern foo
+ db foo wrt ..gotpcrel
+=== mov rax,[rel foo+4 wrt ..gotpcrel]
+extern foo
+ mov rax,[rel foo+4 wrt ..gotpcrel]
+=== mov rax,[rel foo wrt ..gotpcrel + 4]
+extern foo
+ mov rax,[rel foo wrt ..gotpcrel + 4]
+=== add rax,[rel foo wrt ..gotpcrel]
+extern foo
+ add rax,[rel foo wrt ..gotpcrel]
+=== push qword foo wrt ..gotpcrel
+extern foo
+ push qword foo wrt ..gotpcrel
+=== call [rel foo wrt ..gotpcrel]
+extern foo
+ call [rel foo wrt ..gotpcrel]
+=== call foo wrt ..gotpc
+extern foo
+ call foo wrt ..gotpc
+=== jmp foo wrt ..gotpc
+extern foo
+ jmp foo wrt ..gotpc
+=== jz foo wrt ..gotpc
+extern foo
+ jz foo wrt ..gotpc
+=== mov rax,[rel foo wrt ..gotpc]
+extern foo
+ mov rax,[rel foo wrt ..gotpc]
+=== mov rax,[foo wrt ..gotpc]
+extern foo
+ mov rax,[foo wrt ..gotpc]
+=== mov eax,[foo wrt ..gotpc]
+extern foo
+ mov eax,[foo wrt ..gotpc]
+=== mov rax,[rbx+foo wrt ..gotpc]
+extern foo
+ mov rax,[rbx+foo wrt ..gotpc]
+=== mov rax, foo wrt ..gotpc
+extern foo
+ mov rax, foo wrt ..gotpc
+=== mov eax, foo wrt ..gotpc
+extern foo
+ mov eax, foo wrt ..gotpc
+=== lea rax,[rel foo wrt ..gotpc]
+extern foo
+ lea rax,[rel foo wrt ..gotpc]
+=== dq foo wrt ..gotpc
+extern foo
+ dq foo wrt ..gotpc
+=== dd foo wrt ..gotpc
+extern foo
+ dd foo wrt ..gotpc
+=== dw foo wrt ..gotpc
+;differs: wrt-narrow
+extern foo
+ dw foo wrt ..gotpc
+=== db foo wrt ..gotpc
+;differs: wrt-narrow
+extern foo
+ db foo wrt ..gotpc
+=== mov rax,[rel foo+4 wrt ..gotpc]
+extern foo
+ mov rax,[rel foo+4 wrt ..gotpc]
+=== mov rax,[rel foo wrt ..gotpc + 4]
+extern foo
+ mov rax,[rel foo wrt ..gotpc + 4]
+=== add rax,[rel foo wrt ..gotpc]
+extern foo
+ add rax,[rel foo wrt ..gotpc]
+=== push qword foo wrt ..gotpc
+extern foo
+ push qword foo wrt ..gotpc
+=== call [rel foo wrt ..gotpc]
+extern foo
+ call [rel foo wrt ..gotpc]
+=== call foo wrt ..gotoff
+extern foo
+ call foo wrt ..gotoff
+=== jmp foo wrt ..gotoff
+extern foo
+ jmp foo wrt ..gotoff
+=== jz foo wrt ..gotoff
+extern foo
+ jz foo wrt ..gotoff
+=== mov rax,[rel foo wrt ..gotoff]
+extern foo
+ mov rax,[rel foo wrt ..gotoff]
+=== mov rax,[foo wrt ..gotoff]
+extern foo
+ mov rax,[foo wrt ..gotoff]
+=== mov eax,[foo wrt ..gotoff]
+extern foo
+ mov eax,[foo wrt ..gotoff]
+=== mov rax,[rbx+foo wrt ..gotoff]
+extern foo
+ mov rax,[rbx+foo wrt ..gotoff]
+=== mov rax, foo wrt ..gotoff
+extern foo
+ mov rax, foo wrt ..gotoff
+=== mov eax, foo wrt ..gotoff
+extern foo
+ mov eax, foo wrt ..gotoff
+=== lea rax,[rel foo wrt ..gotoff]
+extern foo
+ lea rax,[rel foo wrt ..gotoff]
+=== dq foo wrt ..gotoff
+extern foo
+ dq foo wrt ..gotoff
+=== dd foo wrt ..gotoff
+extern foo
+ dd foo wrt ..gotoff
+=== dw foo wrt ..gotoff
+extern foo
+ dw foo wrt ..gotoff
+=== db foo wrt ..gotoff
+extern foo
+ db foo wrt ..gotoff
+=== mov rax,[rel foo+4 wrt ..gotoff]
+extern foo
+ mov rax,[rel foo+4 wrt ..gotoff]
+=== mov rax,[rel foo wrt ..gotoff + 4]
+extern foo
+ mov rax,[rel foo wrt ..gotoff + 4]
+=== add rax,[rel foo wrt ..gotoff]
+extern foo
+ add rax,[rel foo wrt ..gotoff]
+=== push qword foo wrt ..gotoff
+extern foo
+ push qword foo wrt ..gotoff
+=== call [rel foo wrt ..gotoff]
+extern foo
+ call [rel foo wrt ..gotoff]
+=== call foo wrt ..plt
+extern foo
+ call foo wrt ..plt
+=== jmp foo wrt ..plt
+extern foo
+ jmp foo wrt ..plt
+=== jz foo wrt ..plt
+extern foo
+ jz foo wrt ..plt
+=== mov rax,[rel foo wrt ..plt]
+extern foo
+ mov rax,[rel foo wrt ..plt]
+=== mov rax,[foo wrt ..plt]
+extern foo
+ mov rax,[foo wrt ..plt]
+=== mov eax,[foo wrt ..plt]
+extern foo
+ mov eax,[foo wrt ..plt]
+=== mov rax,[rbx+foo wrt ..plt]
+extern foo
+ mov rax,[rbx+foo wrt ..plt]
+=== mov rax, foo wrt ..plt
+extern foo
+ mov rax, foo wrt ..plt
+=== mov eax, foo wrt ..plt
+extern foo
+ mov eax, foo wrt ..plt
+=== lea rax,[rel foo wrt ..plt]
+extern foo
+ lea rax,[rel foo wrt ..plt]
+=== dq foo wrt ..plt
+extern foo
+ dq foo wrt ..plt
+=== dd foo wrt ..plt
+extern foo
+ dd foo wrt ..plt
+=== dw foo wrt ..plt
+extern foo
+ dw foo wrt ..plt
+=== db foo wrt ..plt
+extern foo
+ db foo wrt ..plt
+=== mov rax,[rel foo+4 wrt ..plt]
+extern foo
+ mov rax,[rel foo+4 wrt ..plt]
+=== mov rax,[rel foo wrt ..plt + 4]
+extern foo
+ mov rax,[rel foo wrt ..plt + 4]
+=== add rax,[rel foo wrt ..plt]
+extern foo
+ add rax,[rel foo wrt ..plt]
+=== push qword foo wrt ..plt
+extern foo
+ push qword foo wrt ..plt
+=== call [rel foo wrt ..plt]
+extern foo
+ call [rel foo wrt ..plt]
+=== call foo wrt ..sym
+extern foo
+ call foo wrt ..sym
+=== jmp foo wrt ..sym
+extern foo
+ jmp foo wrt ..sym
+=== jz foo wrt ..sym
+extern foo
+ jz foo wrt ..sym
+=== mov rax,[rel foo wrt ..sym]
+extern foo
+ mov rax,[rel foo wrt ..sym]
+=== mov rax,[foo wrt ..sym]
+extern foo
+ mov rax,[foo wrt ..sym]
+=== mov eax,[foo wrt ..sym]
+extern foo
+ mov eax,[foo wrt ..sym]
+=== mov rax,[rbx+foo wrt ..sym]
+extern foo
+ mov rax,[rbx+foo wrt ..sym]
+=== mov rax, foo wrt ..sym
+extern foo
+ mov rax, foo wrt ..sym
+=== mov eax, foo wrt ..sym
+extern foo
+ mov eax, foo wrt ..sym
+=== lea rax,[rel foo wrt ..sym]
+extern foo
+ lea rax,[rel foo wrt ..sym]
+=== dq foo wrt ..sym
+extern foo
+ dq foo wrt ..sym
+=== dd foo wrt ..sym
+extern foo
+ dd foo wrt ..sym
+=== dw foo wrt ..sym
+extern foo
+ dw foo wrt ..sym
+=== db foo wrt ..sym
+extern foo
+ db foo wrt ..sym
+=== mov rax,[rel foo+4 wrt ..sym]
+extern foo
+ mov rax,[rel foo+4 wrt ..sym]
+=== mov rax,[rel foo wrt ..sym + 4]
+extern foo
+ mov rax,[rel foo wrt ..sym + 4]
+=== add rax,[rel foo wrt ..sym]
+extern foo
+ add rax,[rel foo wrt ..sym]
+=== push qword foo wrt ..sym
+extern foo
+ push qword foo wrt ..sym
+=== call [rel foo wrt ..sym]
+extern foo
+ call [rel foo wrt ..sym]
+=== call foo wrt ..gottpoff
+;differs: tls-type
+extern foo
+ call foo wrt ..gottpoff
+=== jmp foo wrt ..gottpoff
+;differs: tls-type
+extern foo
+ jmp foo wrt ..gottpoff
+=== jz foo wrt ..gottpoff
+;differs: tls-type
+extern foo
+ jz foo wrt ..gottpoff
+=== mov rax,[rel foo wrt ..gottpoff]
+;differs: tls-type
+extern foo
+ mov rax,[rel foo wrt ..gottpoff]
+=== mov rax,[foo wrt ..gottpoff]
+extern foo
+ mov rax,[foo wrt ..gottpoff]
+=== mov eax,[foo wrt ..gottpoff]
+extern foo
+ mov eax,[foo wrt ..gottpoff]
+=== mov rax,[rbx+foo wrt ..gottpoff]
+extern foo
+ mov rax,[rbx+foo wrt ..gottpoff]
+=== mov rax, foo wrt ..gottpoff
+extern foo
+ mov rax, foo wrt ..gottpoff
+=== mov eax, foo wrt ..gottpoff
+extern foo
+ mov eax, foo wrt ..gottpoff
+=== lea rax,[rel foo wrt ..gottpoff]
+;differs: tls-type
+extern foo
+ lea rax,[rel foo wrt ..gottpoff]
+=== dq foo wrt ..gottpoff
+extern foo
+ dq foo wrt ..gottpoff
+=== dd foo wrt ..gottpoff
+extern foo
+ dd foo wrt ..gottpoff
+=== dw foo wrt ..gottpoff
+extern foo
+ dw foo wrt ..gottpoff
+=== db foo wrt ..gottpoff
+extern foo
+ db foo wrt ..gottpoff
+=== mov rax,[rel foo+4 wrt ..gottpoff]
+extern foo
+ mov rax,[rel foo+4 wrt ..gottpoff]
+=== mov rax,[rel foo wrt ..gottpoff + 4]
+extern foo
+ mov rax,[rel foo wrt ..gottpoff + 4]
+=== add rax,[rel foo wrt ..gottpoff]
+;differs: tls-type
+extern foo
+ add rax,[rel foo wrt ..gottpoff]
+=== push qword foo wrt ..gottpoff
+extern foo
+ push qword foo wrt ..gottpoff
+=== call [rel foo wrt ..gottpoff]
+;differs: tls-type
+extern foo
+ call [rel foo wrt ..gottpoff]
+=== call foo wrt ..tlsie
+extern foo
+ call foo wrt ..tlsie
+=== jmp foo wrt ..tlsie
+extern foo
+ jmp foo wrt ..tlsie
+=== jz foo wrt ..tlsie
+extern foo
+ jz foo wrt ..tlsie
+=== mov rax,[rel foo wrt ..tlsie]
+extern foo
+ mov rax,[rel foo wrt ..tlsie]
+=== mov rax,[foo wrt ..tlsie]
+extern foo
+ mov rax,[foo wrt ..tlsie]
+=== mov eax,[foo wrt ..tlsie]
+extern foo
+ mov eax,[foo wrt ..tlsie]
+=== mov rax,[rbx+foo wrt ..tlsie]
+extern foo
+ mov rax,[rbx+foo wrt ..tlsie]
+=== mov rax, foo wrt ..tlsie
+extern foo
+ mov rax, foo wrt ..tlsie
+=== mov eax, foo wrt ..tlsie
+extern foo
+ mov eax, foo wrt ..tlsie
+=== lea rax,[rel foo wrt ..tlsie]
+extern foo
+ lea rax,[rel foo wrt ..tlsie]
+=== dq foo wrt ..tlsie
+extern foo
+ dq foo wrt ..tlsie
+=== dd foo wrt ..tlsie
+extern foo
+ dd foo wrt ..tlsie
+=== dw foo wrt ..tlsie
+extern foo
+ dw foo wrt ..tlsie
+=== db foo wrt ..tlsie
+extern foo
+ db foo wrt ..tlsie
+=== mov rax,[rel foo+4 wrt ..tlsie]
+extern foo
+ mov rax,[rel foo+4 wrt ..tlsie]
+=== mov rax,[rel foo wrt ..tlsie + 4]
+extern foo
+ mov rax,[rel foo wrt ..tlsie + 4]
+=== add rax,[rel foo wrt ..tlsie]
+extern foo
+ add rax,[rel foo wrt ..tlsie]
+=== push qword foo wrt ..tlsie
+extern foo
+ push qword foo wrt ..tlsie
+=== call [rel foo wrt ..tlsie]
+extern foo
+ call [rel foo wrt ..tlsie]
+=== call foo wrt ..tpoff
+extern foo
+ call foo wrt ..tpoff
+=== jmp foo wrt ..tpoff
+extern foo
+ jmp foo wrt ..tpoff
+=== jz foo wrt ..tpoff
+extern foo
+ jz foo wrt ..tpoff
+=== mov rax,[rel foo wrt ..tpoff]
+extern foo
+ mov rax,[rel foo wrt ..tpoff]
+=== mov rax,[foo wrt ..tpoff]
+;differs: wrt-tpoff
+extern foo
+ mov rax,[foo wrt ..tpoff]
+=== mov eax,[foo wrt ..tpoff]
+;differs: wrt-tpoff
+extern foo
+ mov eax,[foo wrt ..tpoff]
+=== mov rax,[rbx+foo wrt ..tpoff]
+;differs: wrt-tpoff
+extern foo
+ mov rax,[rbx+foo wrt ..tpoff]
+=== mov rax, foo wrt ..tpoff
+extern foo
+ mov rax, foo wrt ..tpoff
+=== mov eax, foo wrt ..tpoff
+;differs: wrt-tpoff
+extern foo
+ mov eax, foo wrt ..tpoff
+=== lea rax,[rel foo wrt ..tpoff]
+extern foo
+ lea rax,[rel foo wrt ..tpoff]
+=== dq foo wrt ..tpoff
+extern foo
+ dq foo wrt ..tpoff
+=== dd foo wrt ..tpoff
+;differs: wrt-tpoff
+extern foo
+ dd foo wrt ..tpoff
+=== dw foo wrt ..tpoff
+extern foo
+ dw foo wrt ..tpoff
+=== db foo wrt ..tpoff
+extern foo
+ db foo wrt ..tpoff
+=== mov rax,[rel foo+4 wrt ..tpoff]
+extern foo
+ mov rax,[rel foo+4 wrt ..tpoff]
+=== mov rax,[rel foo wrt ..tpoff + 4]
+extern foo
+ mov rax,[rel foo wrt ..tpoff + 4]
+=== add rax,[rel foo wrt ..tpoff]
+extern foo
+ add rax,[rel foo wrt ..tpoff]
+=== push qword foo wrt ..tpoff
+;differs: wrt-tpoff
+extern foo
+ push qword foo wrt ..tpoff
+=== call [rel foo wrt ..tpoff]
+extern foo
+ call [rel foo wrt ..tpoff]
+=== call foo wrt ..bogus
+extern foo
+ call foo wrt ..bogus
+=== jmp foo wrt ..bogus
+extern foo
+ jmp foo wrt ..bogus
+=== jz foo wrt ..bogus
+extern foo
+ jz foo wrt ..bogus
+=== mov rax,[rel foo wrt ..bogus]
+extern foo
+ mov rax,[rel foo wrt ..bogus]
+=== mov rax,[foo wrt ..bogus]
+extern foo
+ mov rax,[foo wrt ..bogus]
+=== mov eax,[foo wrt ..bogus]
+extern foo
+ mov eax,[foo wrt ..bogus]
+=== mov rax,[rbx+foo wrt ..bogus]
+extern foo
+ mov rax,[rbx+foo wrt ..bogus]
+=== mov rax, foo wrt ..bogus
+extern foo
+ mov rax, foo wrt ..bogus
+=== mov eax, foo wrt ..bogus
+extern foo
+ mov eax, foo wrt ..bogus
+=== lea rax,[rel foo wrt ..bogus]
+extern foo
+ lea rax,[rel foo wrt ..bogus]
+=== dq foo wrt ..bogus
+extern foo
+ dq foo wrt ..bogus
+=== dd foo wrt ..bogus
+extern foo
+ dd foo wrt ..bogus
+=== dw foo wrt ..bogus
+extern foo
+ dw foo wrt ..bogus
+=== db foo wrt ..bogus
+extern foo
+ db foo wrt ..bogus
+=== mov rax,[rel foo+4 wrt ..bogus]
+extern foo
+ mov rax,[rel foo+4 wrt ..bogus]
+=== mov rax,[rel foo wrt ..bogus + 4]
+extern foo
+ mov rax,[rel foo wrt ..bogus + 4]
+=== add rax,[rel foo wrt ..bogus]
+extern foo
+ add rax,[rel foo wrt ..bogus]
+=== push qword foo wrt ..bogus
+extern foo
+ push qword foo wrt ..bogus
+=== call [rel foo wrt ..bogus]
+extern foo
+ call [rel foo wrt ..bogus]

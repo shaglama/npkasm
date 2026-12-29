@@ -1,0 +1,82 @@
+// What -E prints: each line as the preprocessor left it, with NASM's %line
+// in front where the source's lines don't follow on, so that messages about
+// the result name the source.
+
+mod:printed;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/tokens.npk".*;
+use "../contracts/session.npk".*;
+use "../source/intern.npk".*;
+use "../source/pool.npk".*;
+use "../source/deps.npk".*;
+use "../source/include_search.npk".*;
+use "../lex/keywords.npk".*;
+use "./expand.npk".*;
+
+func:put = NIL(Session->:s, string:text) never fails {
+    for (int64:i in 0i64...text.len) { drop list_push(@s.expanded, text.ptr[i]); }
+    pass NIL;
+};
+
+// Lines that say nothing are printed empty up to this many in a row.
+fixed int64:EMPTY_LINES = 3i64;
+
+func:put_place = NIL(Session->:s, Loc:loc) never fails {
+    Place:p = raw place_of(s, raw written_loc(s, loc));
+    if (p.file.i == 0i64) { pass NIL; }
+    int64:gap = p.line - s.printed_line;
+    if (p.name.i == s.printed_name.i && gap >= 0i64 && gap <= EMPTY_LINES) {
+        for (int64:i in 0i64...gap) { drop list_push(@s.expanded, 10u8); }
+    } else { drop put(s, `%line &{p.line}+1 &{raw name_of(s, p.name)}` + "\n"); }
+    s.printed_name = p.name;
+    s.printed_line = p.line + 1i64;
+    pass NIL;
+};
+
+// The file an incbin line reads, which is all -M wants of the lines
+// themselves.
+func:note_incbin = NIL(Session->:s, List<Tok>->:line) never fails {
+    for (int64:i in 1i64...(<-line).count) {
+        if ((<-line)[i].kind != TokKind.Str || (raw keyword(s, (<-line)[i - 1i64])) != KW_INCBIN) { continue; }
+        Tok:t = (<-line)[i];
+        string:wanted = raw text_of(s, t.text_off, t.text_len);
+        string:content = "";
+        string:opened = "";
+        bool:there = raw find_and_read(s, raw folder_of(s, t.loc), wanted, @content, @opened);
+        drop depends_on(s, is (there) : opened + "" : wanted + "");
+    }
+    pass NIL;
+};
+
+pub func:print_line = NIL(Session->:s, List<Tok>->:line) never fails {
+    if (s.opt.deps_only) { drop note_incbin(s, line); pass NIL; }
+    int64:n = (<-line).count;
+    if (n == 0i64 || (<-line)[0i64].kind == TokKind.Newline) { pass NIL; }
+    drop put_place(s, (<-line)[0i64].loc);
+    int64:keep = s.text.count;
+    int64:at = raw push_text_of(s, line, 0i64, n);
+    // Directives have their brackets, as NASM's have once its macros of
+    // those names are done with them.
+    int64:kw = raw keyword(s, (<-line)[0i64]);
+    bool:bare = kw >= KW_SECTION && kw < KW_ALIGNMODE && kw != KW_ALIGN && kw != KW_ALIGNB &&
+                (n < 2i64 || (<-line)[1i64].kind != TokKind.Colon);
+    if (bare) { drop list_push(@s.expanded, 91u8); }
+    else if ((<-line)[0i64].space_before) { drop list_push(@s.expanded, 32u8); }
+    for (int64:i in at...s.text.count) { drop list_push(@s.expanded, s.text[i]); }
+    if (bare) { drop list_push(@s.expanded, 93u8); }
+    drop list_push(@s.expanded, 10u8);
+    drop list_truncate(@s.text, keep);
+    pass NIL;
+};
+
+pub func:print_pragma = NIL(Session->:s, List<Tok>->:said, Loc:loc) never fails {
+    if (s.opt.deps_only) { pass NIL; }
+    drop put_place(s, loc);
+    int64:keep = s.text.count;
+    int64:at = raw push_text_of(s, said, 0i64, (<-said).count);
+    drop put(s, "[pragma " + raw text_of(s, at, s.text.count - at) + "]\n");
+    drop list_truncate(@s.text, keep);
+    pass NIL;
+};

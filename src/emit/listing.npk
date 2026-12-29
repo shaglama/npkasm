@@ -1,0 +1,338 @@
+// Assembly listings (-l, doc 03 section 6; WP-28).
+//
+// Each source or expanded line is formatted in NASM's column layout: the
+// line number in 6 columns, the offset in its section in 8 hex digits, the
+// bytes in 18 (`-` says there's more), `<n>` for how deep in macros it is,
+// and the source text. Fields the linker or -f bin fills in are in [ ] when
+// they're absolute and in ( ) when they're distances.
+
+mod:listing;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../source/intern.npk".*;
+use "../source/diag.npk".*;
+use "../source/warnings.npk".*;
+use "../pp/expr_eval.npk".*;
+
+// --- hex formatting helpers -------------------------------------------------
+
+func:hex_digit = uint8(uint64:d) pure never fails {
+    uint64:n = d & 0Fhexu64;
+    pass is (n < 10u64) : ((48u64 + n) =>! uint8) : ((55u64 + n) =>! uint8);
+};
+
+func:push_hex_u8 = NIL(List<uint8>->:dst, uint8:b) never fails {
+    drop list_push(dst, raw hex_digit((b => uint64) >> 4u64));
+    drop list_push(dst, raw hex_digit(b => uint64));
+    pass NIL;
+};
+
+func:hex_minimal = string(uint64:v) never fails {
+    if (v == 0u64) { pass "0"; }
+    uint8[16]:buf = [];
+    int64:n = 0i64;
+    uint64:x = v;
+    while (x != 0u64 && n < 16i64) decreases 16i64 - n {
+        buf[n] = raw hex_digit(x);
+        x = x >> 4u64;
+        n += 1i64;
+    }
+    wild int8->:wbuf = alloc(n);
+    for (int64:i in 0i64...n) { wbuf[i] = buf[n - 1i64 - i] =>! int8; }
+    string:out = string_concat(string_from_bytes(wbuf, n), "");
+    dalloc(wbuf =>! wild int8->);
+    pass out;
+};
+
+func:hex8_str = string(uint64:v) never fails {
+    wild int8->:wbuf = alloc(8i64);
+    for (int64:i in 0i64...8i64) {
+        wbuf[i] = (raw hex_digit(v >> (((7i64 - i) * 4i64) =>! uint64))) =>! int8;
+    }
+    string:out = string_concat(string_from_bytes(wbuf, 8i64), "");
+    dalloc(wbuf =>! wild int8->);
+    pass out;
+};
+
+// --- listing chunk recorders (called during materialize when -l is set) -----
+
+func:push_chunk = NIL(Session->:s, int64:stmt, uint64:off, int64:text_off, int64:text_len, int64:byte_len) never fails {
+    drop list_push(@s.list_chunks, ListChunk{
+        stmt: stmt, off: off, text_off: text_off, text_len: text_len, byte_len: byte_len });
+    pass NIL;
+};
+
+pub func:list_add_byte = NIL(Session->:s, int64:stmt, uint64:off, uint8:b) never fails {
+    int64:at = s.text.count;
+    drop push_hex_u8(@s.text, b);
+    drop push_chunk(s, stmt, off, at, 2i64, 1i64);
+    pass NIL;
+};
+
+pub func:list_add_field = NIL(Session->:s, int64:stmt, uint64:off, int64:width, uint64:bits, bool:is_rel) never fails {
+    int64:at = s.text.count;
+    drop list_push(@s.text, is (is_rel) : 40u8 : 91u8);       // '(' or '['
+    for (int64:i in 0i64...width) {
+        uint8:b = is (i >= 8i64) : 0u8 : ((bits >> ((i * 8i64) =>! uint64)) =>! uint8);
+        drop push_hex_u8(@s.text, b);
+    }
+    drop list_push(@s.text, is (is_rel) : 41u8 : 93u8);       // ')' or ']'
+    drop push_chunk(s, stmt, off, at, s.text.count - at, width);
+    pass NIL;
+};
+
+// How many times or bytes, as <rep 1Ch> or, with -Ld, as <rep 28>.
+func:counted = string(Session->:s, string:what, int64:count) never fails {
+    if (s.opt.list_decimal) { pass "<" + what + ` &{count}>`; }
+    pass "<" + what + " " + raw hex_minimal(count =>! uint64) + "h>";
+};
+
+pub func:list_add_rep = NIL(Session->:s, int64:stmt, uint64:off, int64:count) never fails {
+    string:t = raw counted(s, "rep", count);
+    int64:at = raw add_text(s, t);
+    drop push_chunk(s, stmt, off, at, t.len, 0i64);
+    pass NIL;
+};
+
+pub func:list_add_res = NIL(Session->:s, int64:stmt, uint64:off, int64:count) never fails {
+    if (count <= 0i64) { pass NIL; }
+    if (count <= 8i64) {
+        int64:at = s.text.count;
+        for (int64:i in 0i64...count) {
+            drop list_push(@s.text, 63u8);
+            drop list_push(@s.text, 63u8);
+        }
+        drop push_chunk(s, stmt, off, at, count * 2i64, count);
+        pass NIL;
+    }
+    string:t = raw counted(s, "res", count);
+    int64:at = raw add_text(s, t);
+    drop push_chunk(s, stmt, off, at, t.len, 0i64);
+    pass NIL;
+};
+
+pub func:list_add_bin = NIL(Session->:s, int64:stmt, uint64:off, int64:count) never fails {
+    string:t = raw counted(s, "bin", count);
+    int64:at = raw add_text(s, t);
+    drop push_chunk(s, stmt, off, at, t.len, 0i64);
+    pass NIL;
+};
+
+// --- assembly listing emitter (-l) ------------------------------------------
+
+func:append_str = NIL(List<uint8>->:dst, string:t) never fails {
+    for (int64:i in 0i64...t.len) { drop list_push(dst, t.ptr[i]); }
+    pass NIL;
+};
+
+func:append_spaces = NIL(List<uint8>->:dst, int64:n) never fails {
+    for (int64:i in 0i64...n) { drop list_push(dst, 32u8); }
+    pass NIL;
+};
+
+func:append_line_no = NIL(List<uint8>->:dst, int64:n) never fails {
+    string:d = `&{n}`;
+    if (d.len < 6i64) { drop append_spaces(dst, 6i64 - d.len); }
+    drop append_str(dst, d);
+    pass NIL;
+};
+
+// Formats a line's source text into `dst`: top-level and %include lines
+// keep their exact text (minus any trailing CR); macro and %rep body
+// lines are what's left of them once they were read, as in NASM: no comment,
+// no spaces at the end, and one space for each run of them outside strings.
+func:append_source_text = NIL(Session->:s, List<uint8>->:dst, ListLine:ll) never fails {
+    int64:start = ll.text_off;
+    int64:stop = ll.text_off + ll.text_len;
+    if (stop > start && s.text[stop - 1i64] == 13u8) { stop -= 1i64; }
+    if (!ll.trim_indent) {
+        for (int64:i in start...stop) { drop list_push(dst, s.text[i]); }
+        pass NIL;
+    }
+    // Strip comment outside quotes.
+    int64:code_end = start;
+    uint8:quote = 0u8;
+    bool:esc = false;
+    while (code_end < stop) decreases stop - code_end {
+        uint8:c = s.text[code_end];
+        if (quote != 0u8) {
+            if (quote == 96u8 && esc) { esc = false; }
+            else if (quote == 96u8 && c == 92u8) { esc = true; }
+            else if (c == quote) { quote = 0u8; }
+        } else {
+            if (c == 39u8 || c == 34u8 || c == 96u8) { quote = c; }
+            else if (c == 59u8) { break; }
+        }
+        code_end += 1i64;
+    }
+    // Trim trailing spaces and tabs.
+    while (code_end > start && (s.text[code_end - 1i64] == 32u8 || s.text[code_end - 1i64] == 9u8)) decreases code_end - start {
+        code_end -= 1i64;
+    }
+    bool:spaced = false;
+    quote = 0u8;
+    esc = false;
+    for (int64:i in start...code_end) {
+        uint8:c = s.text[i];
+        if (quote == 0u8 && (c == 32u8 || c == 9u8)) { spaced = true; continue; }
+        if (spaced) { drop list_push(dst, 32u8); spaced = false; }
+        drop list_push(dst, c);
+        if (quote == 0u8) { if (c == 39u8 || c == 34u8 || c == 96u8) { quote = c; } }
+        else if (esc) { esc = false; }
+        else if (quote == 96u8 && c == 92u8) { esc = true; }
+        else if (c == quote) { quote = 0u8; }
+    }
+    pass NIL;
+};
+
+func:append_depth_col = NIL(List<uint8>->:dst, int64:depth) never fails {
+    if (depth <= 0i64) {
+        drop append_spaces(dst, 4i64);
+    } else {
+        string:tag = `<&{depth}> `;
+        drop append_str(dst, tag);
+    }
+    pass NIL;
+};
+
+func:emit_list_row = NIL(Session->:s, List<uint8>->:dst, ListLine:ll, bool:has_bytes,
+                         uint64:off, List<uint8>->:hex_buf, bool:with_dash, bool:first_out) never fails {
+    drop append_line_no(dst, ll.line_no);
+    drop list_push(dst, 32u8);
+    if (has_bytes) {
+        drop append_str(dst, raw hex8_str(off));
+    } else {
+        drop append_spaces(dst, 8i64);
+    }
+    drop list_push(dst, 32u8);
+    int64:hlen = (<-hex_buf).count;
+    for (int64:i in 0i64...hlen) { drop list_push(dst, (<-hex_buf)[i]); }
+    if (with_dash) { drop list_push(dst, 45u8); hlen += 1i64; }
+    if (hlen < 19i64) { drop append_spaces(dst, 19i64 - hlen); }
+    if (first_out) {
+        drop list_push(dst, 32u8);
+        drop append_depth_col(dst, ll.depth);
+        drop append_source_text(s, dst, ll);
+    }
+    drop list_push(dst, 10u8);
+    pass NIL;
+};
+
+// One line's rows: its bytes 18 digits at a time, the first with its text.
+func:emit_line = NIL(Session->:s, ListLine:ll, List<int64>->:cfirst, List<int64>->:ccount, List<uint8>->:hex) never fails {
+    // Count total chunks across this line's statements.
+    int64:total_chunks = 0i64;
+    uint64:first_off = 0u64;
+    uint64:from = 0u64;
+    for (int64:st in ll.first_stmt...ll.last_stmt) {
+        if (st > 0i64 && st < s.stmts.count && (<-ccount)[st] > 0i64) {
+            if (total_chunks == 0i64) {
+                // Absolute space counts from where it was said to be.
+                ExprId:base = s.sections[s.stmts[st].sec.i].base;
+                if (base.i != 0i64) { from = (raw eval_expr(s, base, NO_SEC, 0u64)).bits; }
+                first_off = s.list_chunks[(<-cfirst)[st]].off;
+            }
+            total_chunks += (<-ccount)[st];
+        }
+    }
+    drop list_clear(hex);
+    if (total_chunks == 0i64) {
+        drop emit_list_row(s, @s.list_bytes, ll, false, 0u64, hex, false, true);
+        pass NIL;
+    }
+    uint64:line_off = first_off;
+    bool:first_out = true;
+    for (int64:st in ll.first_stmt...ll.last_stmt) {
+        if (st <= 0i64 || st >= s.stmts.count) { continue; }
+        int64:cf = (<-cfirst)[st];
+        int64:cc = (<-ccount)[st];
+        for (int64:k in 0i64...cc) {
+            ListChunk:ck = s.list_chunks[cf + k];
+            if ((<-hex).count > 0i64 && (<-hex).count + ck.text_len > 18i64) {
+                drop emit_list_row(s, @s.list_bytes, ll, true, from +% line_off, hex, true, first_out);
+                drop list_clear(hex);
+                first_out = false;
+                if (ck.byte_len > 0i64) { line_off = ck.off; }
+            }
+            for (int64:j in 0i64...ck.text_len) {
+                drop list_push(hex, s.text[ck.text_off + j]);
+            }
+        }
+    }
+    drop emit_list_row(s, @s.list_bytes, ll, true, from +% line_off, hex, false, first_out);
+    pass NIL;
+};
+
+// The warnings by the row they go under: each row's first one, and each
+// one's next, or -1. One said while a statement was written belongs to the
+// row that made the statement.
+func:place_warnings = NIL(Session->:s, List<int64>->:first, List<int64>->:next) never fails {
+    List<int64>:row_of = raw list_init::<int64>(16i64);
+    for (int64:i in 0i64...s.stmts.count) { drop list_push(@row_of, 0i64 - 1i64); }
+    for (int64:li in 0i64...s.list_lines.count) {
+        drop list_push(first, 0i64 - 1i64);
+        for (int64:st in s.list_lines[li].first_stmt...s.list_lines[li].last_stmt) { row_of[st] = li; }
+    }
+    for (int64:d in 0i64...s.diag_records.count) { drop list_push(next, 0i64 - 1i64); }
+    int64:d = s.diag_records.count;
+    while (d > 0i64) decreases d {      // from the last on, so the first comes out first
+        d -= 1i64;
+        DiagRecord:r = s.diag_records[d];
+        int64:row = is (r.stmt > 0i64 && r.stmt < row_of.count) : row_of[r.stmt] : r.row;
+        if (r.severity != DiagSeverity.Warning || row < 0i64) { continue; }
+        (<-next)[d] = (<-first)[row];
+        (<-first)[row] = d;
+    }
+    pass NIL;
+};
+
+func:emit_warning_row = NIL(Session->:s, List<uint8>->:dst, ListLine:ll, DiagRecord:r) never fails {
+    drop append_line_no(dst, ll.line_no);
+    drop append_spaces(dst, 10i64);
+    for (int64:i in 0i64...18i64) { drop list_push(dst, 42u8); }
+    drop append_spaces(dst, 2i64);
+    drop append_depth_col(dst, ll.depth);
+    drop append_str(dst, " warning: ");
+    for (int64:i in 0i64...r.msg_len) { drop list_push(dst, s.text[r.msg_off + i]); }
+    string:class = raw warning_name(r.code);
+    if (class.len > 0i64) { drop append_str(dst, ` [-w+&{class}]`); }
+    drop list_push(dst, 10u8);
+    pass NIL;
+};
+
+pub func:emit_listing = NIL(Session->:s) never fails {
+    drop list_clear(@s.list_bytes);
+    List<int64>:warned = raw list_init::<int64>(64i64);
+    List<int64>:next_warning = raw list_init::<int64>(16i64);
+    drop place_warnings(s, @warned, @next_warning);
+    // Index list_chunks by statement id (chunks were appended in stmt order).
+    int64:nstmts = s.stmts.count;
+    List<int64>:cfirst = raw list_init::<int64>(nstmts);
+    List<int64>:ccount = raw list_init::<int64>(nstmts);
+    for (int64:i in 0i64...nstmts) {
+        drop list_push(@cfirst, 0i64);
+        drop list_push(@ccount, 0i64);
+    }
+    for (int64:i in 0i64...s.list_chunks.count) {
+        int64:st = s.list_chunks[i].stmt;
+        if (st > 0i64 && st < nstmts) {
+            if (ccount[st] == 0i64) { cfirst[st] = i; }
+            ccount[st] += 1i64;
+        }
+    }
+    List<uint8>:hex_buf = raw list_init::<uint8>(32i64);
+    for (int64:li in 0i64...s.list_lines.count) {
+        drop emit_line(s, s.list_lines[li], @cfirst, @ccount, @hex_buf);
+        int64:w = warned[li];
+        while (w >= 0i64) unbounded {       // one step along the row's warnings
+            drop emit_warning_row(s, @s.list_bytes, s.list_lines[li], s.diag_records[w]);
+            w = next_warning[w];
+        }
+    }
+    pass NIL;
+};

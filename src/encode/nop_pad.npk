@@ -1,51 +1,76 @@
-// The canonical multi-byte NOPs (WP-24): Intel SDM's table of 1..9
-// byte no-operations, used for `align` under `%use smartalign`.
-// A long pad is written as 9-byte NOPs and a last short one, so the
-// processor skips it in as few instructions as the table allows
-// instead of one 0x90 at a time.
+// What `align` writes under %use smartalign: instructions that do nothing,
+// long ones so that there are few of them, in the five styles `alignmode`
+// names. The bytes are the ones NASM's package writes (its manual, section
+// 6.2), and tests/nasm holds them to that.
 
 mod:nop_pad;
 
 use "../contracts/session.npk".*;
 
-// Appends n bytes of canonical NOPs to `out`.
-pub func:write_nops = NIL(List<uint8>->:out, int64:n) never fails {
+// The styles, as alignmode counts them.
+pub fixed int64:NOPS_GENERIC = 0i64;
+pub fixed int64:NOPS_PLAIN   = 1i64;
+pub fixed int64:NOPS_K7      = 2i64;
+pub fixed int64:NOPS_K8      = 3i64;
+pub fixed int64:NOPS_P6      = 4i64;
+
+// 1 to 8 bytes of padding, a space between them. A longer pad repeats the
+// last one and ends with one of the others.
+func:nop_table = string(int64:mode, int64:bits) never fails {
+    if (mode == NOPS_PLAIN) { pass "90"; }
+    if (mode == NOPS_K8 || (bits == 64i64 && mode != NOPS_P6)) { pass "90 6690 666690 66666690"; }
+    if (mode == NOPS_P6) {
+        if (bits == 16i64) { pass "90 6690 0f1f00 0f1f4000"; }
+        pass "90 6690 0f1f00 0f1f4000 0f1f440000 660f1f440000 0f1f8000000000 0f1f840000000000";
+    }
+    if (mode == NOPS_K7) {
+        if (bits == 16i64) { pass "90 6690 666690 66666690 8db4000090 8db4000089ff 8db400008d7d00 8db400008dbd0000"; }
+        pass "90 8bc0 8d0420 8d442000 8d44200090 8d8000000000 8d040500000000";
+    }
+    if (bits == 16i64) { pass "90 89f6 8d7400 8db40000 8db4000090 8db4000089ff 8db400008d7d00 8db400008dbd0000"; }
+    pass "90 89f6 8d7600 8d742600 908d742600 8db600000000 8db42600000000 8db4260000000090";
+};
+
+func:nibble = uint8(uint8:c) pure never fails { pass is (c >= 97u8) : c - 87u8 : c - 48u8; };
+
+// The n-th entry of a table, or its last when it hasn't that many, to `out`.
+func:write_entry = int64(List<uint8>->:out, string:table, int64:n) never fails {
+    int64:from = 0i64;
+    int64:which = 1i64;
+    for (int64:i in 0i64...table.len) {
+        if (which == n) { break; }
+        if (table.ptr[i] == 32u8) { from = i + 1i64; which += 1i64; }
+    }
+    int64:at = from;
+    while (at + 1i64 < table.len && table.ptr[at] != 32u8) decreases table.len - at {
+        drop list_push(out, ((raw nibble(table.ptr[at])) << 4u8) | (raw nibble(table.ptr[at + 1i64])));
+        at += 2i64;
+    }
+    pass (at - from) / 2i64;
+};
+
+// Appends n bytes of padding. When there are more than `jump` it jumps over
+// them; -1 for never. The jump is a short one only when `optimize` lets it.
+pub func:write_nops = NIL(List<uint8>->:out, int64:mode, int64:bits, int64:n, int64:jump, bool:optimize) never fails {
+    int64:fin = (<-out).count + n;
+    if (n > jump && jump >= 0i64 && n >= 2i64) {
+        int64:near = is (bits == 16i64) : 3i64 : 5i64;
+        if (n <= 129i64 && (optimize || n < near)) {
+            drop list_push(out, 0EBhexu8);
+            drop list_push(out, (n - 2i64) =>! uint8);
+        } else {
+            drop list_push(out, 0E9hexu8);
+            for (int64:i in 1i64...near) { drop list_push(out, ((n - near) >> (8i64 * (i - 1i64))) =>! uint8); }
+        }
+        for (int64:i in (<-out).count...fin) { drop list_push(out, 090hexu8); }
+        pass NIL;
+    }
+    string:table = raw nop_table(mode, bits);
     int64:left = n;
     while (left > 0i64) decreases left {
-        int64:take = is (left > 9i64) : 9i64 : left;
-        if (take == 1i64) { drop list_push(out, 090hexu8); }
-        else if (take == 2i64) { drop list_push(out, 066hexu8); drop list_push(out, 090hexu8); }
-        else if (take == 3i64) {
-            drop list_push(out, 00Fhexu8); drop list_push(out, 01Fhexu8); drop list_push(out, 000hexu8);
-        }
-        else if (take == 4i64) {
-            drop list_push(out, 00Fhexu8); drop list_push(out, 01Fhexu8);
-            drop list_push(out, 040hexu8); drop list_push(out, 000hexu8);
-        }
-        else if (take == 5i64) {
-            drop list_push(out, 00Fhexu8); drop list_push(out, 01Fhexu8);
-            drop list_push(out, 044hexu8); drop list_push(out, 000hexu8); drop list_push(out, 000hexu8);
-        }
-        else if (take == 6i64) {
-            drop list_push(out, 066hexu8); drop list_push(out, 00Fhexu8); drop list_push(out, 01Fhexu8);
-            drop list_push(out, 044hexu8); drop list_push(out, 000hexu8); drop list_push(out, 000hexu8);
-        }
-        else if (take == 7i64) {
-            drop list_push(out, 00Fhexu8); drop list_push(out, 01Fhexu8);
-            drop list_push(out, 080hexu8); drop list_push(out, 000hexu8); drop list_push(out, 000hexu8);
-            drop list_push(out, 000hexu8); drop list_push(out, 000hexu8);
-        }
-        else if (take == 8i64) {
-            drop list_push(out, 00Fhexu8); drop list_push(out, 01Fhexu8);
-            drop list_push(out, 084hexu8); drop list_push(out, 000hexu8); drop list_push(out, 000hexu8);
-            drop list_push(out, 000hexu8); drop list_push(out, 000hexu8); drop list_push(out, 000hexu8);
-        }
-        else {
-            drop list_push(out, 066hexu8); drop list_push(out, 00Fhexu8); drop list_push(out, 01Fhexu8);
-            drop list_push(out, 084hexu8); drop list_push(out, 000hexu8); drop list_push(out, 000hexu8);
-            drop list_push(out, 000hexu8); drop list_push(out, 000hexu8); drop list_push(out, 000hexu8);
-        }
-        left -= take;
+        int64:wrote = raw write_entry(out, table, left);
+        if (wrote <= 0i64) { break; }
+        left -= wrote;
     }
     pass NIL;
 };

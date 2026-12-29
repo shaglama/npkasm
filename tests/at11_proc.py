@@ -59,7 +59,7 @@ def run(tmp, source, args=()):
     src = os.path.join(tmp, "t.asm")
     with open(src, "w") as f:
         f.write(source)
-    return subprocess.run([NPKASM, src, "-o", os.path.join(tmp, "t.o"), *args],
+    return subprocess.run([NPKASM, "-felf64", src, "-o", os.path.join(tmp, "t.o"), *args],
                           capture_output=True, text=True)
 
 

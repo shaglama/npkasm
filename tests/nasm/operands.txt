@@ -1,0 +1,1927 @@
+;lines bin
+;; Operands, prefixes, sizes and addresses.
+bits 32|mov ecx,[x]|x: nop
+^nop [5]
+jmp [5]
+~nasm-crashes %pragma x|times 3 mov rcx,[5]
+%if 0|mov rcx,[5]|%endif
+absolute 5|mov rcx,[5]
+bits 32|cpu x64|repne mov cr8, esi
+bits 32|repne mov cr8, esi
+bits 32|rep mov cr8, esi
+bits 32|cs mov cr8, esi
+bits 32|o16 mov cr8, esi
+bits 32|a16 mov cr8, esi
+bits 32|lock mov cr8, esi
+bits 32|repne mov cr0, esi
+bits 32|repne lock add [eax], ebx
+bits 32|repne fs a16 lock add [bx], cx
+bits 32|repne o16 lock add [bx], ecx
+bits 32|rep o16 mov cr8, eax
+bits 32|repne cs mov cr8, esi
+bits 32|cs repne a16 o16 mov cr8, esi
+bits 32|wait repne mov cr8, esi
+bits 32|xacquire lock add [eax], ebx
+bits 32|xrelease mov cr8, eax
+bits 16|repne mov cr8, esi
+bits 16|repne mov esi, cr8
+bits 32|repne mov esi, cr8
+bits 32|repne lock mov cr8, esi
+bits 32|repne lock mov cr0, esi
+bits 32|mov eax,[byte 5]
+bits 32|mov eax,[word 5]
+bits 32|mov eax,[dword 5]
+bits 32|mov [byte 5],eax
+bits 32|mov [dword 5],al
+bits 32|mov al,[byte 5]
+bits 32|mov ecx,[byte 5]
+bits 16|mov ax,[byte 5]
+bits 16|mov ax,[word 5]
+bits 16|mov ax,[dword 5]
+bits 32|mov eax,[rel byte 5]
+bits 32|mov eax,[rel dword 5]
+bits 64|mov eax,[byte 5]
+bits 64|mov eax,[dword 5]
+bits 64|mov eax,[qword 5]
+bits 64|mov eax,[abs byte 5]
+bits 64|mov rax,[abs dword 5]
+bits 32|x: mov eax,[byte x]
+bits 32|x: mov eax,[dword x]
+bits 16|mov ax,[a32 5]
+bits 16|a32 mov ax,[byte 5]
+bits 32|a16 mov ax,[byte 5]
+bits 32|a16 mov ax,[word 5]
+bits 32|a16 mov ax,[5]
+bits 32|mov eax,[fs:byte 5]
+bits 32|mov eax,[byte fs:5]
+~o16-branch bits 64|o16 call dword $
+bits 64|o16 call $
+~o16-branch bits 64|o16 jz word $
+~o16-branch bits 64|o16 jz $
+~o16-branch bits 64|o16 jz near $
+~o16-branch bits 64|o16 jz short $
+bits 64|o16 jmp $
+bits 64|o16 jmp short $
+bits 64|o16 jmp near $
+~o16-branch bits 64|o64 jz short dword $
+bits 64|o64 jz dword $
+bits 64|o64 jz short $
+~o16-branch bits 64|o16 loop qword $, ecx
+bits 64|o16 loop $
+bits 64|o16 loop $, ecx
+bits 64|o16 loop word $
+bits 64|o16 jrcxz $
+~o16-branch bits 64|o16 call qword $
+~o16-branch bits 64|o16 jmp dword $
+~o16-branch bits 64|o16 jmp qword $
+~far-register bits 64|jmp far rax
+org 0x100|nop|x: dd -x
+org 0x100|nop|x: dd -x+5, 3-x, -$, 5-$$
+org 0x100|nop|x: dq -x|mov eax,-x|push word -x
+org 0x100|nop|x: dd -(x+3)
+org 0x100|nop|x: dd ~x
+org 0x100|nop|x: dd x*2
+org 0x100|nop|x: dd x+x
+org 0x100|nop|x: dd -x+x
+~negated-label org 0x100|nop|x: mov eax,[bx-x]
+~takes-more org 0x100|nop|x: y equ -x|dd y
+{pt} jz $
+{pn} jz $
+{pt} jmp $
+{pt} nop
+{pt} mov eax,1
+{pt} call $
+{pt} ret
+^notrack jz $
+^notrack mov eax,1
+^notrack ret
+~notrack bits 32|notrack jmp eax
+~notrack bits 32|notrack call eax
+~notrack bits 32|notrack jmp [eax]
+~notrack bits 64|notrack jmp rax
+~notrack bits 64|notrack call rax
+~notrack bits 64|notrack bnd jmp rax
+bits 64|bnd jmp rax
+~notrack bits 64|bnd notrack jmp rax
+bits 64|ds jmp rax
+{pt} {pn} jz $
+~takes-more {pt} notrack jz $
+{pt} rep movsb
+{pt} jcxz $
+{pt} jecxz $
+{pn} loopz $
+{pt} xbegin $
+{pt}
+~half-line {pt} db 5
+add al,#
+add bl,#
+add bx,#
+add ax,#
+add ebx,#
+add eax,#
+add rbx,#
+add rax,#
+add byte [rbx],#
+add word [rbx],#
+add dword [rbx],#
+add qword [rbx],#
+add bx,byte #
+add ebx,byte #
+add bx,word #
+add ebx,dword #
+add rbx,dword #
+mov bl,#
+mov bx,#
+mov ebx,#
+mov rbx,#
+mov rbx,dword #
+mov byte [rbx],#
+mov word [rbx],#
+mov dword [rbx],#
+mov qword [rbx],#
+test bl,#
+test bx,#
+test ebx,#
+test rbx,#
+push #
+push byte #
+push word #
+push dword #
+push qword #
+imul bx,cx,#
+imul ebx,ecx,#
+imul rbx,rcx,#
+shl bl,#
+shl bx,#
+shl ebx,#
+sar rbx,#
+shld ebx,ecx,#
+bt ebx,#
+bt rbx,#
+int #
+ret #
+retf #
+enter #,1
+enter 1,#
+in al,#
+out #,al
+aam #
+pshufd xmm1,xmm2,#
+palignr xmm1,xmm2,#
+pinsrw xmm1,eax,#
+pextrb eax,xmm1,#
+psrldq xmm1,#
+vpsrld xmm1,xmm2,#
+vpslldq xmm1,xmm2,#
+vpternlogd zmm1,zmm2,zmm3,#
+kshiftlq k1,k2,#
+extrq xmm1,#,5
+extrq xmm1,5,#
+xabort #
+rorx eax,ebx,#
+ccmpna {dfv=},cl,#
+ccmpna {dfv=},cx,#
+ccmpna {dfv=},ecx,#
+ctestnb {dfv=},cx,#
+sbb cx,word #
+sbb rcx,strict dword #
+movabs rax,#
+xor r8d,#
+cmp r9b,#
+bextr eax,ebx,#
+loadiwkey xmm1,xmm2
+hreset #
+shiftrq k1,k2,strict #
+{evex} add ebx,#
+{evex} add bx,#
+add r16d,ebx,#
+add r16w,bx,#
+imul r16w,bx,#
+rep popcnt eax,ebx
+repne popcnt eax,ebx
+rep crc32 eax,ebx
+repne crc32 eax,ebx
+rep addss xmm1,xmm2
+repne addss xmm1,xmm2
+rep addsd xmm1,xmm2
+repne addsd xmm1,xmm2
+rep addpd xmm1,xmm2
+repne addpd xmm1,xmm2
+rep tzcnt eax,ebx
+repne tzcnt eax,ebx
+rep bsf eax,ebx
+repne bsf eax,ebx
+rep pause
+repne pause
+rep movdqa xmm1,xmm2
+repne movdqa xmm1,xmm2
+rep movq xmm1,xmm2
+repne movq xmm1,xmm2
+rep endbr64
+repne endbr64
+rep sfence
+repne sfence
+rep mulx eax,ebx,ecx
+repne mulx eax,ebx,ecx
+rep rdtsc
+repne rdtsc
+rep rdrand eax
+repne rdrand eax
+rep wrmsr
+repne wrmsr
+rep monitor
+repne monitor
+rep paddb mm1,mm2
+repne paddb mm1,mm2
+rep movups xmm1,xmm2
+repne movups xmm1,xmm2
+rep bswap eax
+repne bswap eax
+bits 32|lea dx, qword 0xc
+bits 32|lea edx, qword 0xc
+bits 32|lea dx, qword 0x12345678
+bits 32|lea dx, dword 0xc
+bits 32|lea dx, word 0xc
+bits 32|lea edx, word 0xc
+bits 32|lea dx, byte 0xc
+bits 32|lea edx, byte 0xc
+bits 16|lea dx, qword 0xc
+bits 16|lea edx, qword 0xc
+bits 16|lea edx, dword 0xc
+bits 16|lea dx, dword 0xc
+bits 64|lea dx, qword 0xc
+bits 64|lea edx, qword 0xc
+bits 64|lea rdx, qword 0xc
+bits 64|lea rdx, dword 0xc
+bits 64|lea dx, dword 0xc
+bits 64|lea dx, word 0xc
+bits 32|x:|lea dx, qword x
+bits 32|x:|lea edx, qword x
+bits 16|x:|lea dx, qword x
+bits 32|lea dx, tword 0xc
+bits 32|lea edx, tword 0xc
+bits 32|lea edx, oword 0xc
+bits 32|lea dx, qword [0xc]
+bits 16|lea dx, byte 0xc
+bits 16|lea dx, strict byte 0xc
+bits 32|lea dx, strict byte 0xc
+bits 64|lea dx, byte 0xc
+bits 64|lea dx, strict byte 0xc
+bits 16|lea dx, word 0xc
+bits 16|lea dx, strict word 0xc
+bits 32|lea dx, strict word 0xc
+bits 64|lea dx, strict word 0xc
+bits 16|lea dx, strict dword 0xc
+bits 32|lea dx, strict dword 0xc
+bits 64|lea dx, strict dword 0xc
+bits 16|lea dx, strict qword 0xc
+bits 32|lea dx, strict qword 0xc
+bits 64|lea dx, strict qword 0xc
+bits 16|lea dx, tword 0xc
+bits 16|lea dx, strict tword 0xc
+bits 32|lea dx, strict tword 0xc
+bits 64|lea dx, tword 0xc
+bits 64|lea dx, strict tword 0xc
+bits 16|lea dx, oword 0xc
+bits 16|lea dx, strict oword 0xc
+bits 32|lea dx, oword 0xc
+bits 32|lea dx, strict oword 0xc
+bits 64|lea dx, oword 0xc
+bits 64|lea dx, strict oword 0xc
+bits 16|lea edx, byte 0xc
+bits 16|lea edx, strict byte 0xc
+bits 32|lea edx, strict byte 0xc
+bits 64|lea edx, byte 0xc
+bits 64|lea edx, strict byte 0xc
+bits 16|lea edx, word 0xc
+bits 16|lea edx, strict word 0xc
+bits 32|lea edx, strict word 0xc
+bits 64|lea edx, word 0xc
+bits 64|lea edx, strict word 0xc
+bits 16|lea edx, strict dword 0xc
+bits 32|lea edx, dword 0xc
+bits 32|lea edx, strict dword 0xc
+bits 64|lea edx, dword 0xc
+bits 64|lea edx, strict dword 0xc
+bits 16|lea edx, strict qword 0xc
+bits 32|lea edx, strict qword 0xc
+bits 64|lea edx, strict qword 0xc
+bits 16|lea edx, tword 0xc
+bits 16|lea edx, strict tword 0xc
+bits 32|lea edx, strict tword 0xc
+bits 64|lea edx, tword 0xc
+bits 64|lea edx, strict tword 0xc
+bits 16|lea edx, oword 0xc
+bits 16|lea edx, strict oword 0xc
+bits 32|lea edx, strict oword 0xc
+bits 64|lea edx, oword 0xc
+bits 64|lea edx, strict oword 0xc
+bits 16|lea rdx, byte 0xc
+bits 16|lea rdx, strict byte 0xc
+bits 32|lea rdx, byte 0xc
+bits 32|lea rdx, strict byte 0xc
+bits 64|lea rdx, byte 0xc
+bits 64|lea rdx, strict byte 0xc
+bits 16|lea rdx, word 0xc
+bits 16|lea rdx, strict word 0xc
+bits 32|lea rdx, word 0xc
+bits 32|lea rdx, strict word 0xc
+bits 64|lea rdx, word 0xc
+bits 64|lea rdx, strict word 0xc
+bits 16|lea rdx, dword 0xc
+bits 16|lea rdx, strict dword 0xc
+bits 32|lea rdx, dword 0xc
+bits 32|lea rdx, strict dword 0xc
+bits 64|lea rdx, strict dword 0xc
+bits 16|lea rdx, qword 0xc
+bits 16|lea rdx, strict qword 0xc
+bits 32|lea rdx, qword 0xc
+bits 32|lea rdx, strict qword 0xc
+bits 64|lea rdx, strict qword 0xc
+bits 16|lea rdx, tword 0xc
+bits 16|lea rdx, strict tword 0xc
+bits 32|lea rdx, tword 0xc
+bits 32|lea rdx, strict tword 0xc
+bits 64|lea rdx, tword 0xc
+bits 64|lea rdx, strict tword 0xc
+bits 16|lea rdx, oword 0xc
+bits 16|lea rdx, strict oword 0xc
+bits 32|lea rdx, oword 0xc
+bits 32|lea rdx, strict oword 0xc
+bits 64|lea rdx, oword 0xc
+bits 64|lea rdx, strict oword 0xc
+bits 64|lea rdx, byte 0x1234
+bits 64|lea rdx, byte [0x1234]
+bits 64|lea rdx, qword 0x123456789a
+bits 64|lea ecx, [byte 5]
+bits 64|lea cl, 5
+bits 64|lea cl, byte 5
+bits 64|lea [rax], 5
+bits 64|lea eax, 5, 6
+bits 64|lea rdx, dword [rax]
+bits 64|lea dx, dword [rax]
+bits 64|lea dx, tword [rax]
+bits 64|{rex} lea dx, word 5
+bits 64|lea rdx, strict 5
+bits 64|default rel|lea rdx, 5
+bits 64|lea r8w, word 5
+bits 64|lea r16d, dword 5
+bits 64|lea eax, yword 5
+bits 64|lea xmm0, dword 5
+bits 64|lea eax, short 5
+bits 64|lea eax, near 5
+bits 64|lea eax, near dword 5
+bits 64|lea eax, far 5
+bits 64|lea eax, to 5
+bits 64|lea ax, near dword 5
+mov rax,rel [x]|x:
+mov rax,rel rbx
+jmp abs x|x:
+call abs 5
+push abs 4
+db abs 4
+mov eax,abs
+mov eax,abs abs 4
+mov eax,-abs 4
+mov eax,4 + abs 4
+push short x|x:
+ret short 4
+int short 3
+loop short x|x:
+jecxz short x|x:
+jmp short [rax]
+call short x|x:
+call short [rax]
+jne short rax
+xbegin short x|x:
+movaps xmm0,short xmm1
+vaddps ymm0,ymm1,short ymm2
+fadd short st1
+in al,short dx
+mov ax,short ds
+enter short 5,short 6
+mov short ptr rax,rbx
+mov rax,to [rbx]
+mov rax,to 5
+mov rax,to rbx
+fadd to st1,st0
+fadd st1,to st0
+fadd to st1
+fmul to st3
+push to 5
+jmp to x|x:
+movaps to xmm0,xmm1
+mov rax,far rbx
+add rax,far 5
+jmp abs 5
+jmp abs dword 5
+jmp strict abs 5
+jmp abs strict 5
+^jmp abs 0x123456789abcdef0
+bits 32|jmp abs 5
+cpu x64|jmp abs 5
+jmp far abs 5
+jmp short abs 5
+jmp abs near 5
+jmp near abs 5
+bnd jmp abs 5
+^notrack jmp abs 5
+a32 jmp abs 5
+o16 jmp abs 5
+jmp abs $
+jmp abs x-$|x:
+cpu 8086|jmpabs 5
+cpu 8086|jmpabs near 5
+cpu 8086|jmpabs qword 5
+cpu 386|jmpabs 5
+cpu 386|jmpabs near 5
+cpu 386|jmpabs qword 5
+cpu 686|jmpabs 5
+cpu 686|jmpabs near 5
+cpu 686|jmpabs qword 5
+cpu p4|jmpabs 5
+cpu p4|jmpabs near 5
+cpu p4|jmpabs qword 5
+mov eax,2[ebx]
+mov eax,2[ebx+1]
+mov eax,2+3[ebx]
+mov eax,-2[ebx]
+mov eax,2*2[ebx]
+mov eax,[ebx]2
+mov eax,2[4]
+lea ax,2[rel m]|m:
+mov eax,m[ebx]|m:
+mov eax,m+2[ebx]|m:
+mov eax,2[ebx][ecx]
+mov eax,[ebx][ecx]
+mov eax,[ebx][4]
+mov eax,ebx[4]
+mov eax,ebx[ecx]
+mov eax,dword 2[ebx]
+mov eax,ds:2[ebx]
+mov eax,es:2[ebx]
+mov eax,2[es:ebx]
+mov 2[ebx],eax
+inc byte 2[ebx]
+jmp 2[ebx]
+db 2[3]
+mov eax,2 [ebx]
+mov gs:,al
+sub gs:,al
+mov ax,gs:
+mov gs:ax,al
+mov ax,gs:5
+mov ax,gs:[5]
+mov ax,gs:bx
+%+
+%+ nop
+nop %+
+a%+: nop
+a %+ : nop
+a%+
+a %+ b:
+%define x|x%+
+~takes-more %define x|x%+x
+%define x|x%+x nop
+db 5 %+
+db 5 %+ 6
+db %+ 6
+mov eax, %+ 5
+^struc a|.x: resd 1
+struc a|.x: resd 1|nop
+^struc a|.x: resd 1|section .text|nop
+^struc a|.x: resd 1|endstruc|istruc a|at .x|dd 5
+^struc a|.x: resd 1|.y: resd 1|endstruc|istruc a|at .x|dd 5
+^struc a|.x: resd 1|.y: resd 1|endstruc|istruc a|at .x|dd 5|nop
+^struc a|.x: resd 1|.y: resd 1|endstruc|istruc a|at .x|dd 5|section .data|nop
+~struc-in-struc struc a|.x: resd 1|struc b|.y: resd 1|endstruc|nop
+~struc-in-struc struc a|.x: resd 1|struc b|.y: resd 1|endstruc|endstruc|nop
+endstruc
+iend
+struc a|iend
+struc a|endstruc|istruc a|endstruc
+~struc-in-struc struc a|%push|endstruc
+struc a|%push|%pop|endstruc
+~struc-in-struc struc a|%pop
+nopnop
+nop|nop |nop
+nop;c
+nop
+a:|dw a
+db 12
+; a|nop
+db "ab"
+nopnop
+nopnop
+nopnop
+nopnop
+nop nop
+mov eax,gs:x|x:
+mov eax,gs:[x]|x:
+mov eax,gs:rel x|x:
+mov rax,gs:5+[rbx]
+mov rax,x[y]|x:|y:
+mov rax,rbx[a32 4]
+mov rax,rbx[]
+mov rax,x[]|x:
+mov rax,5[]
+mov rax,[]
+mov rax,2[rbx+byte 3]
+jmp gs:5
+jmp gs:rbx
+call fs:5
+mov gs:5,al
+push gs:5
+mov rax,gs:fs:5
+mov rax,gs:fs:[5]
+mov rax,gs:[fs:5]
+mov rax,gs:fs
+mov rax,gs:cs:rbx
+mov eax,2[rbx][rcx]
+mov eax,2[rbx]+4
+mov eax,5 dword[rbx]
+mov rax,gs:5, 6
+bits 64|jmp qword gs:5
+bits 64|jmp near gs:5
+bits 64|jmp far gs:5
+bits 64|jmp gs:5[rbx]
+bits 64|jmp gs:qword 5
+bits 64|jmp gs:[5]
+bits 64|jz gs:5
+bits 64|loop gs:5
+bits 64|jmp gs:(rbx)
+bits 16|jmp ds:5
+bits 16|jmp ds:bx
+bits 16|jmp word ds:bx
+bits 16|jmp far ds:bx
+bits 16|call ds:foo|foo:
+bits 16|jmp ds:foo[bx]|foo:
+bits 16|mov ax,ds:foo[bx]|foo:
+bits 16|mov ax,word ptr ds:5
+bits 16|%use masm|mov ax,word ptr ds:5
+bits 16|%use masm|mov ax,word ptr ds:foo[bx]|foo:
+bits 16|cmp byte ds:5,3
+^bits 16|cmp ds:5,byte 3
+bits 16|mov ax,cs:5+3
+bits 16|mov ax,bx[si]
+bits 16|mov ax,si[bx]
+bits 32|mov eax,ebp[eax]
+bits 32|mov eax,eax[ebp]
+bits 32|mov eax,eax[ebp*1]
+bits 32|mov eax,ebp*1[eax]
+bits 32|mov eax,eax*1[4]
+bits 32|mov eax,eax*2[4]
+bits 32|mov eax,nosplit eax*2[4]
+bits 32|mov eax,4[nosplit eax*2]
+bits 32|mov eax,ds:nosplit eax*2
+bits 64|mov eax,&foo|foo:
+bits 64|lea rax,&foo|foo:
+bits 64|mov eax,&5
+bits 64|mov eax,dword &5
+bits 64|mov eax,&rbx
+bits 64|mov eax,&rbx+4
+bits 64|add ax,&7
+bits 64|call &foo|foo:
+bits 64|jmp &rbx
+bits 64|push &foo|foo:
+bits 64|mov &foo,eax|foo:
+bits 64|mov dword &foo,5|foo:
+bits 64|mov eax,& foo|foo:
+bits 64|mov eax,&&foo|foo:
+bits 64|mov eax,&[foo]|foo:
+bits 64|mov eax,&foo+4|foo:
+bits 64|mov eax,&(foo+4)|foo:
+bits 64|mov eax,&rel foo|foo:
+bits 64|mov eax,rel foo|foo:
+bits 64|mov eax,&foo,|foo:
+bits 64|dd &foo|foo:
+bits 64|dq &5
+bits 64|mov eax,5+&foo|foo:
+bits 64|vaddps ymm1,ymm2,&foo|foo:
+bits 64|vaddps zmm1,zmm2,&foo{1to16}|foo:
+bits 64|shl eax,&5
+bits 16|mov ax,&bx
+bits 16|mov ax,&foo|foo:
+bits 16|mov ax,&bx+si
+bits 32|mov eax,&ebx+4*ecx
+bits 32|mov eax,&fs:ebx
+bits 64|section .bss|mov eax
+bits 64|section .bss|mov eax,ebx,ecx
+bits 64|section .bss|mov eax,foo
+bits 64|section .bss|pmovmskb ax
+^bits 64|section .bss|add [rax],5
+bits 64|section .bss|jmp nope
+absolute 5|mov eax
+absolute 5|nop
+bits 64|mov eax,&
+bits 64|mov eax,&,5
+bits 64|mov eax,&a32 rbx
+bits 64|mov eax,&dword rbx
+bits 64|mov eax,&rbx,5
+bits 64|imul eax,&rbx,5
+bits 64|mov eax,fs:&rbx
+~half-line bits 64|mov eax,&2[rbx]
+bits 64|mov eax,&[rbx]+2
+bits 64|mov eax,&ebx+ecx*3
+bits 64|mov eax,near &foo|foo:
+bits 64|call far &foo|foo:
+bits 64|vmovaps zmm1{k1},&rbx
+bits 64|vmovaps &rbx{k1},zmm1
+bits 64|mov al,&rbx - 5
+bits 64|bndmk bnd0,&rax,rbx
+bits 64|default rel|mov eax,&foo|foo:
+bits 64|mov eax,&"ab"
+bits 64|mov eax,- &foo|foo:
+bits 64|lea eax,& rbx * 2
+bits 64|mov eax,&nope
+bits 64|mov eax,&byte rbx+1
+bits 64|o32 push byte 5
+bits 64|o32 push 5
+bits 64|o32 push dword 5
+bits 64|o32 push word 5
+bits 64|o16 push byte 5
+bits 64|o32 push rax
+bits 64|o32 push word [rax]
+bits 64|o32 push qword [rax]
+bits 64|o32 pop rax
+bits 64|o32 push fs
+bits 64|o32 pop fs
+bits 64|o32 ret
+bits 64|o32 call x|x:
+bits 64|o32 jmp x|x:
+bits 64|o32 jmp rax
+bits 64|o32 leave
+bits 64|o32 enter 1,2
+bits 64|o32 pushf
+bits 64|o32 pushfq
+bits 64|o32 popfq
+bits 64|o32 pushfw
+bits 32|o32 push byte 5
+bits 16|o32 push byte 5
+bits 64|o32 push -5
+bits 64|o64 push byte 5
+bits 64|o32 push 0x12345
+bits 64|o32 push qword 5
+bits 16|o32 jmp dword $
+bits 16|o32 jmp $
+bits 16|o32 jmp near $
+bits 16|o32 jmp near word $
+bits 16|o32 jmp short $
+bits 16|o32 jmp short dword $
+bits 16|jmp short dword $
+bits 16|jmp dword $
+bits 16|o16 jmp dword $
+bits 16|o16 jmp short dword $
+bits 32|o32 jmp dword $
+bits 32|o32 jmp word $
+bits 32|o32 jmp word near $
+bits 32|o16 jmp word $
+bits 32|o16 jmp near $
+bits 32|o16 jmp dword $
+bits 32|o16 jmp near dword $
+bits 32|o16 jmp short dword $
+bits 32|o16 jmp short word $
+bits 32|o16 jmp short $
+bits 64|o32 jmp short $
+bits 64|o32 jmp near $
+bits 64|o32 jmp dword $
+bits 64|o32 jmp qword $
+bits 64|o32 jmp near qword $
+bits 64|o32 jmp near dword $
+bits 64|o32 jmp word $
+bits 64|o64 jmp $
+bits 64|o64 jmp short $
+bits 64|o64 jmp near $
+bits 64|o64 jmp dword $
+bits 64|o64 jmp word $
+bits 64|o64 call dword $
+bits 64|o64 call $
+bits 64|o32 call $
+bits 64|o32 call dword $
+bits 64|o16 call word $
+bits 64|call dword $
+bits 64|o16 loop byte $
+bits 64|o32 loop $
+bits 64|o64 loop $
+bits 64|o64 loop dword $
+bits 64|o64 loop word $
+bits 64|o32 jz $
+bits 64|o32 jz dword $
+bits 64|o32 jz near $
+bits 64|o16 jecxz word $
+bits 64|o32 jecxz dword $
+bits 64|o16 jmp word $
+bits 16|o32 call word 5:6
+bits 16|o32 call dword 5:6
+bits 16|o32 call 5:6
+bits 32|o16 call word 5:6
+bits 32|o16 call dword 5:6
+bits 32|o16 call 5:6
+bits 32|o32 call word 5:6
+bits 32|o32 jmp word 5:6
+~branch-size bits 16|o32 xbegin $
+bits 16|o32 xbegin word $
+bits 32|o16 xbegin dword $
+bits 64|o16 xbegin $
+bits 64|o32 xbegin $
+~branch-size bits 16|o32 jmpe $
+bits 32|o16 jmpe dword $
+bits 64|o32 push 500
+bits 64|o32 push strict byte 5
+bits 64|o32 push strict dword 5
+bits 64|o32 pop qword [rax]
+bits 64|o32 pop gs
+bits 64|o32 ret 5
+bits 64|o32 call rax
+bits 64|o32 call qword [rax]
+bits 64|o32 push2 rax, rcx
+bits 64|o16 push 5
+bits 64|o16 push dword 5
+bits 64|o64 push 5
+bits 64|o64 push word 5
+bits 32|o16 push byte 5
+bits 64|o32 push byte -3
+bits 64|o32 push byte x|x equ 5
+bits 64|o32 push byte 200
+add eax, 1
+add eax, byte 1
+add eax, dword 1
+add eax, 300
+add ax, 1
+add ecx, 1
+add ecx, 300
+add al, 1
+sub esp, 8
+push 1
+push 300
+push byte 1
+push dword 1
+push word 1
+imul eax, ecx, 3
+imul eax, 3
+imul eax, ecx, 300
+mov eax, 1
+shl eax, 1
+shl eax, 2
+mov eax, [0]
+jmp a|nop|a:
+jmp short a|nop|a:
+jmp near a|nop|a:
+jz a|nop|a:
+jz near a|nop|a:
+a: nop|jmp a
+a: nop|jz a
+jz a|times 200 nop|a:
+jmp a|times 200 nop|a:
+a: times 200 nop|jz a
+a: times 200 nop|jmp a
+loop a|nop|a:
+jecxz a|nop|a:
+a: times 200 nop|loop a
+call a|a:
+xbegin a|a:
+add eax, a|a:
+add eax, a-b|b: nop|a:
+add eax, b-a|a: nop|b:
+push a|a:
+push b-a|a: nop|b:
+test eax, 1
+and eax, 0xffffffff
+and eax, 0xfffffff0
+cmp ax, 0xfff0
+mov ax, [1234h]
+16 mov ax, [bx+1]
+16 mov ax, [1234h]
+16 mov ax, [bp]
+16 jz a|times 200 nop|a:
+16 jz a|nop|a:
+16 cpu 286|jz a|times 200 nop|a:
+16 cpu 286|jz a|nop|a:
+16 add ax, 1
+16 push 1
+16 push 300
+16 add eax, 1
+32 push 1
+32 add eax, 1
+32 inc eax
+32 mov eax, [ebx+0]
+enter 1, 1
+bt eax, 1
+sbb ecx, -128
+xchg eax, eax
+align 16|db 1
+times 3 jmp a|a:
+bits 64|push byte 215
+bits 64|push byte 127
+bits 64|push byte 128
+bits 64|push byte -129
+bits 64|push byte 256
+bits 32|push byte 215
+bits 16|push byte 215
+bits 64|push strict byte 215
+bits 64|push word 70000
+bits 64|push qword 0x80000000
+bits 64|push dword 0x80000000
+bits 64|push 0x80000000
+bits 64|push 215
+bits 64|o16 push byte 215
+bits 64|add rax,byte 215
+bits 64|add eax,byte 215
+bits 64|add ax,byte 215
+bits 32|add eax,byte 215
+bits 64|imul eax,ebx,byte 215
+bits 64|push byte 0xffffffffffffff80
+bits 64|push byte 0xffffff80
+bits 32|push byte 0xffffff80
+bits 64|push byte 0xff80
+bits 16|push byte 0xff80
+bits 32|o16 push byte 215
+bits 32|o16 push byte 0xff80
+bits 32|o16 push byte 0xffffff80
+bits 16|o32 push byte 0xffffff80
+bits 16|o32 push byte 0xff80
+bits 64|o16 push byte 0xff80
+bits 64|o16 push byte 0xffffffffffffff80
+bits 64|o32 push byte 0xffffff80
+lock rep jz $
+lock repe jz $
+~repne-jcc lock repne jz $
+lock bnd jz $
+lock nobnd jz $
+lock xacquire jz $
+lock xrelease jz $
+lock a16 jz $
+lock a32 jz $
+lock o16 jz $
+lock o32 jz $
+lock wait jz $
+lock es jz $
+lock cs jz $
+lock {pt} jz $
+lock {pn} jz $
+~takes-more lock notrack jz $
+lock strict jz $
+rep lock jz $
+rep repe jz $
+rep repne jz $
+rep bnd jz $
+rep nobnd jz $
+rep xacquire jz $
+rep xrelease jz $
+rep a16 jz $
+rep a32 jz $
+rep o16 jz $
+rep o32 jz $
+rep wait jz $
+rep es jz $
+rep cs jz $
+rep {pt} jz $
+rep {pn} jz $
+~takes-more rep notrack jz $
+rep strict jz $
+repe lock jz $
+repe rep jz $
+repe repne jz $
+repe bnd jz $
+repe nobnd jz $
+repe xacquire jz $
+repe xrelease jz $
+repe a16 jz $
+repe a32 jz $
+repe o16 jz $
+repe o32 jz $
+repe wait jz $
+repe es jz $
+repe cs jz $
+repe {pt} jz $
+repe {pn} jz $
+~takes-more repe notrack jz $
+repe strict jz $
+~repne-jcc repne lock jz $
+repne rep jz $
+repne repe jz $
+repne bnd jz $
+repne nobnd jz $
+repne xacquire jz $
+repne xrelease jz $
+~repne-jcc repne a16 jz $
+~repne-jcc repne a32 jz $
+~repne-jcc repne o16 jz $
+~repne-jcc repne o32 jz $
+~repne-jcc repne wait jz $
+~repne-jcc repne es jz $
+~repne-jcc repne cs jz $
+~repne-jcc repne {pt} jz $
+~repne-jcc repne {pn} jz $
+repne notrack jz $
+~repne-jcc repne strict jz $
+bnd lock jz $
+bnd rep jz $
+bnd repe jz $
+bnd repne jz $
+bnd nobnd jz $
+bnd xacquire jz $
+bnd xrelease jz $
+bnd a16 jz $
+bnd a32 jz $
+bnd o16 jz $
+bnd o32 jz $
+bnd wait jz $
+bnd es jz $
+bnd cs jz $
+bnd {pt} jz $
+bnd {pn} jz $
+~notrack bnd notrack jz $
+bnd strict jz $
+nobnd lock jz $
+nobnd rep jz $
+nobnd repe jz $
+nobnd repne jz $
+nobnd bnd jz $
+nobnd xacquire jz $
+nobnd xrelease jz $
+nobnd a16 jz $
+nobnd a32 jz $
+nobnd o16 jz $
+nobnd o32 jz $
+nobnd wait jz $
+nobnd es jz $
+nobnd cs jz $
+nobnd {pt} jz $
+nobnd {pn} jz $
+~notrack nobnd notrack jz $
+nobnd strict jz $
+xacquire lock jz $
+xacquire rep jz $
+xacquire repe jz $
+xacquire repne jz $
+xacquire bnd jz $
+xacquire nobnd jz $
+xacquire xrelease jz $
+xacquire a16 jz $
+xacquire a32 jz $
+xacquire o16 jz $
+xacquire o32 jz $
+xacquire wait jz $
+xacquire es jz $
+xacquire cs jz $
+xacquire {pt} jz $
+xacquire {pn} jz $
+~takes-more xacquire notrack jz $
+xacquire strict jz $
+xrelease lock jz $
+xrelease rep jz $
+xrelease repe jz $
+xrelease repne jz $
+xrelease bnd jz $
+xrelease nobnd jz $
+xrelease xacquire jz $
+xrelease a16 jz $
+xrelease a32 jz $
+xrelease o16 jz $
+xrelease o32 jz $
+xrelease wait jz $
+xrelease es jz $
+xrelease cs jz $
+xrelease {pt} jz $
+xrelease {pn} jz $
+~takes-more xrelease notrack jz $
+xrelease strict jz $
+a16 lock jz $
+a16 rep jz $
+a16 repe jz $
+~repne-jcc a16 repne jz $
+a16 bnd jz $
+a16 nobnd jz $
+a16 xacquire jz $
+a16 xrelease jz $
+a16 a32 jz $
+a16 o16 jz $
+a16 o32 jz $
+a16 o64 jz $
+a16 wait jz $
+a16 es jz $
+a16 cs jz $
+a16 {pt} jz $
+a16 {pn} jz $
+~takes-more a16 notrack jz $
+a16 strict jz $
+a32 lock jz $
+a32 rep jz $
+a32 repe jz $
+~repne-jcc a32 repne jz $
+a32 bnd jz $
+a32 nobnd jz $
+a32 xacquire jz $
+a32 xrelease jz $
+a32 a16 jz $
+a32 o16 jz $
+a32 o32 jz $
+a32 wait jz $
+a32 es jz $
+a32 cs jz $
+a32 {pt} jz $
+a32 {pn} jz $
+~takes-more a32 notrack jz $
+a32 strict jz $
+o16 lock jz $
+o16 rep jz $
+o16 repe jz $
+~repne-jcc o16 repne jz $
+o16 bnd jz $
+o16 nobnd jz $
+o16 xacquire jz $
+o16 xrelease jz $
+o16 a16 jz $
+o16 a32 jz $
+o16 o32 jz $
+o16 o64 jz $
+o16 wait jz $
+o16 es jz $
+o16 cs jz $
+o16 {pt} jz $
+o16 {pn} jz $
+~takes-more o16 notrack jz $
+o16 strict jz $
+o32 lock jz $
+o32 rep jz $
+o32 repe jz $
+~repne-jcc o32 repne jz $
+o32 bnd jz $
+o32 nobnd jz $
+o32 xacquire jz $
+o32 xrelease jz $
+o32 a16 jz $
+o32 a32 jz $
+o32 o16 jz $
+o32 o64 jz $
+o32 wait jz $
+o32 es jz $
+o32 cs jz $
+o32 {pt} jz $
+o32 {pn} jz $
+~takes-more o32 notrack jz $
+o32 strict jz $
+o64 a16 jz $
+o64 o16 jz $
+o64 o32 jz $
+o64 notrack jz $
+wait lock jz $
+wait rep jz $
+wait repe jz $
+~repne-jcc wait repne jz $
+wait bnd jz $
+wait nobnd jz $
+wait xacquire jz $
+wait xrelease jz $
+wait a16 jz $
+wait a32 jz $
+wait o16 jz $
+wait o32 jz $
+wait es jz $
+wait cs jz $
+wait {pt} jz $
+wait {pn} jz $
+~takes-more wait notrack jz $
+wait strict jz $
+es lock jz $
+es rep jz $
+es repe jz $
+~repne-jcc es repne jz $
+es bnd jz $
+es nobnd jz $
+es xacquire jz $
+es xrelease jz $
+es a16 jz $
+es a32 jz $
+es o16 jz $
+es o32 jz $
+es wait jz $
+es cs jz $
+es {pt} jz $
+es {pn} jz $
+~takes-more es notrack jz $
+es strict jz $
+cs lock jz $
+cs rep jz $
+cs repe jz $
+~repne-jcc cs repne jz $
+cs bnd jz $
+cs nobnd jz $
+cs xacquire jz $
+cs xrelease jz $
+cs a16 jz $
+cs a32 jz $
+cs o16 jz $
+cs o32 jz $
+cs wait jz $
+cs es jz $
+cs {pt} jz $
+cs {pn} jz $
+~takes-more cs notrack jz $
+cs strict jz $
+{pt} lock jz $
+{pt} rep jz $
+{pt} repe jz $
+~repne-jcc {pt} repne jz $
+{pt} bnd jz $
+{pt} nobnd jz $
+{pt} xacquire jz $
+{pt} xrelease jz $
+{pt} a16 jz $
+{pt} a32 jz $
+{pt} o16 jz $
+{pt} o32 jz $
+{pt} wait jz $
+{pt} es jz $
+{pt} cs jz $
+{pt} strict jz $
+{pn} lock jz $
+{pn} rep jz $
+{pn} repe jz $
+~repne-jcc {pn} repne jz $
+{pn} bnd jz $
+{pn} nobnd jz $
+{pn} xacquire jz $
+{pn} xrelease jz $
+{pn} a16 jz $
+{pn} a32 jz $
+{pn} o16 jz $
+{pn} o32 jz $
+{pn} wait jz $
+{pn} es jz $
+{pn} cs jz $
+{pn} {pt} jz $
+~takes-more {pn} notrack jz $
+{pn} strict jz $
+^notrack lock jz $
+^notrack rep jz $
+^notrack repe jz $
+~repne-jcc notrack repne jz $
+^notrack bnd jz $
+^notrack nobnd jz $
+^notrack xacquire jz $
+^notrack xrelease jz $
+^notrack a16 jz $
+^notrack a32 jz $
+^notrack o16 jz $
+^notrack o32 jz $
+^notrack wait jz $
+^notrack es jz $
+^notrack cs jz $
+^notrack {pt} jz $
+^notrack {pn} jz $
+^notrack strict jz $
+strict lock jz $
+strict rep jz $
+strict repe jz $
+~repne-jcc strict repne jz $
+strict bnd jz $
+strict nobnd jz $
+strict xacquire jz $
+strict xrelease jz $
+strict a16 jz $
+strict a32 jz $
+strict o16 jz $
+strict o32 jz $
+strict wait jz $
+strict es jz $
+strict cs jz $
+strict {pt} jz $
+strict {pn} jz $
+~takes-more strict notrack jz $
+mov cr8, ecx
+mov cr0, ecx
+mov eax, cr8
+mov cr9, ecx
+mov cr15, ecx
+mov dr8, ecx
+mov cr12, edx
+lock mov cr0, ecx
+lock mov cr8, ecx
+pinsrb xmm4, ch, 5
+pinsrb xmm4, cl, 5
+pinsrb xmm4, ecx, 5
+vpinsrb xmm4, xmm5, ch, 5
+vpinsrb xmm4, xmm5, cl, 5
+mov al, ch
+a16 mov eax, [dword 5]
+a16 mov eax, [word 5]
+a32 mov eax, [word 5]
+movabs eax, [5]
+movabs eax, [abs 5]
+movabs [5], eax
+movabs [abs 127], ax
+movabs [dword 5], eax
+movabs [dword abs 5], eax
+xacquire movabs [abs 127], ax
+xacquire mov [abs 127], ax
+xacquire mov [127], eax
+xacquire mov [127], ebx
+xacquire mov [ebx], eax
+xacquire xchg [ebx], eax
+push word 158
+bits 64|push strict dword 1
+bits 32|push strict dword 1
+bits 16|push strict dword 1
+bits 64|push dword 1
+bits 32|push dword 1
+bits 16|push dword 1
+bits 64|push dword [rax]
+bits 32|push dword [rax]
+bits 16|push dword [rax]
+bits 64|push dword 1000
+bits 32|push dword 1000
+bits 16|push dword 1000
+bits 64|push strict word 1
+bits 32|push strict word 1
+bits 16|push strict word 1
+bits 64|push word 1
+bits 32|push word 1
+bits 16|push word 1
+bits 64|push qword 1
+bits 32|push qword 1
+bits 16|push qword 1
+bits 64|push strict qword 1
+bits 32|push strict qword 1
+bits 16|push strict qword 1
+bits 64|push byte 1
+bits 32|push byte 1
+bits 16|push byte 1
+bits 64|push strict byte 1
+bits 32|push strict byte 1
+bits 16|push strict byte 1
+bits 64|push 1
+bits 32|push 1
+bits 16|push 1
+bits 64|push strict 1
+bits 32|push strict 1
+bits 16|push strict 1
+bits 64|push dword a|a:
+bits 32|push dword a|a:
+bits 16|push dword a|a:
+bits 64|push a|a:
+bits 32|push a|a:
+bits 16|push a|a:
+bits 64|push word a|a:
+bits 32|push word a|a:
+bits 16|push word a|a:
+bits 64|push qword a|a:
+bits 32|push qword a|a:
+bits 16|push qword a|a:
+bits 64|o32 push 1
+bits 32|o32 push 1
+bits 16|o32 push 1
+bits 64|o16 push 1
+bits 32|o16 push 1
+bits 16|o16 push 1
+bits 64|o16 push dword 1
+bits 32|o16 push dword 1
+bits 16|o16 push dword 1
+bits 64|o32 push dword 1
+bits 32|o32 push dword 1
+bits 16|o32 push dword 1
+bits 64|push eax
+bits 32|push eax
+bits 16|push eax
+bits 64|push fs
+bits 32|push fs
+bits 16|push fs
+bits 64|o16 push fs
+bits 32|o16 push fs
+bits 16|o16 push fs
+bits 64|push dword fs
+bits 32|push dword fs
+bits 16|push dword fs
+bits 64|pop dword [eax]
+bits 32|pop dword [eax]
+bits 16|pop dword [eax]
+bits 64|push strict dword a|a:
+bits 32|push strict dword a|a:
+bits 16|push strict dword a|a:
+bits 64|push byte a|a:
+bits 32|push byte a|a:
+bits 16|push byte a|a:
+bits 64|push -1
+bits 32|push -1
+bits 16|push -1
+bits 32|push 0x80000000
+bits 16|push 0x80000000
+bits 64|push 0xffffffff
+bits 32|push 0xffffffff
+bits 16|push 0xffffffff
+bits 64|push 0xffffffffffffffff
+bits 32|push 0xffffffffffffffff
+bits 16|push 0xffffffffffffffff
+bits 64|push qword 0x100000000
+bits 32|push qword 0x100000000
+bits 16|push qword 0x100000000
+bits 64|push word -1
+bits 32|push word -1
+bits 16|push word -1
+bits 64|push word 0xffff
+bits 32|push word 0xffff
+bits 16|push word 0xffff
+bits 64|push word 0xff80
+bits 32|push word 0xff80
+bits 16|push word 0xff80
+bits 64|push word 0x80
+bits 32|push word 0x80
+bits 16|push word 0x80
+x: mov eax,[rel dword x]
+x: mov eax,[rel byte x]
+bits 32|x: mov eax,[rel x]
+times 3 mov eax,$
+times 2 dd $-$$
+times 3 mov eax,[rel x]|x:
+times 2 db 1, $-$$
+times 2 dw $$
+times 3 jmp $+4
+bits 64|movzx rax,eax
+bits 64|lock mov rax,rbx
+bits 64|rep nop
+bits 64|add rax, strict byte 200
+bits 16|nop|cell: mov eax,[rel cell]
+vmovq xmm1, [ebx]
+vmovq xmm1, qword [ebx]
+vmovq [ebx], xmm1
+vmovq qword [ebx], xmm1
+vmovq xmm1, xmm2
+~evex-vmovq {evex} vmovq xmm1, [ebx]
+{evex} vmovq [ebx], xmm1
+{evex} vmovq xmm1, xmm3
+vcvtsi2sd xmm1, xmm2, [ebx]
+vcvtsi2sd xmm1, xmm2, dword [ebx]
+~mode-64 vcvtsi2sd xmm1, xmm2, qword [ebx]
+vcvtusi2sd xmm1, xmm2, [ebx]
+~mode-64 vcvtusi2sd xmm1, xmm2, qword [ebx]
+~mode-64 vpextrq [ebx], xmm1, 1
+~mode-64 vpinsrq xmm1, xmm2, [ebx], 1
+vpextrd [ebx], xmm1, 1
+bits 64|pushp rcx
+bits 64|o16 pushp rcx
+bits 64|o32 pushp rcx
+bits 64|o64 pushp rcx
+bits 64|o16 popp rcx
+bits 64|o32 popp r20
+bits 64|o16 pushp r20
+bits 64|o16 push rcx
+bits 64|o16 push r20
+bits 64|o16 push2 rax, rcx
+bits 64|o16 push2p rax, rcx
+bits 64|ltr r26
+bits 64|o16 ltr r26
+bits 64|o32 ltr r26
+bits 64|o64 ltr r26
+bits 64|ltr rcx
+bits 64|o16 ltr rcx
+bits 64|o32 ltr rcx
+bits 64|lldt r26
+bits 64|o16 lldt r26
+bits 64|o32 lldt r26
+bits 64|o16 lldt rcx
+bits 64|o16 verr rcx
+bits 64|o16 verw r26
+bits 64|o16 str r26
+bits 64|o16 sldt r26
+bits 64|o32 str r26
+bits 64|o32 str rcx
+bits 64|o16 str rcx
+bits 64|o16 smsw rcx
+bits 64|o32 smsw rcx
+bits 64|o16 lmsw rcx
+bits 64|o32 lmsw r26
+bits 64|lar rbx, bp
+bits 64|o32 lar rbx, bp
+bits 64|o16 lar rbx, bp
+bits 64|o32 lsl rbx, bp
+bits 64|o16 lsl rbx, bp
+bits 64|o32 lar rbx, rbp
+bits 64|o32 lar rbx, ebp
+bits 64|o32 lar rbx, [rax]
+bits 64|o32 lar rbx, word [rax]
+bits 64|o32 lar ebx, bp
+bits 64|o32 lar bx, bp
+bits 64|o32 lar r25, bp
+bits 64|o16 lar r25, bp
+bits 64|o32 movsx rbx, bp
+bits 64|o32 movzx rbx, bp
+bits 64|o32 movzx rbx, bl
+bits 64|o32 movsx rbx, bl
+bits 64|o32 movsxd rbx, ebp
+bits 64|o32 mov rbx, ds
+bits 64|o32 mov ds, rbx
+bits 64|o16 mov ds, rbx
+bits 64|o32 lss rbx, [rax]
+bits 64|o32 lea rbx, [rax]
+bits 64|o32 bswap rbx
+bits 64|o32 add rbx, rax
+bits 32|bndstx zword [esp*1], bnd2
+bits 32|bndstx [esp*1], bnd2
+bits 64|bndstx [rsp*1], bnd2
+bits 64|bndldx bnd2, [rsp*1]
+bits 32|bndldx bnd2, [esp*1]
+bits 32|bndldx bnd2, [esp*1+eax]
+bits 32|bndldx bnd2, [esp*1+4]
+bits 32|bndmk bnd2, [esp*1]
+bits 32|bndmk bnd2, [esp*2]
+bits 64|tileloadd tmm1, [rsp*1]
+bits 64|tileloadd tmm1, [rsp*1+rax]
+bits 32|lea eax, [esp*1]
+bits 32|bndstx [esp*1], eax, bnd2
+es movsb
+ds movsb
+ds nop
+ds jz $
+cs jz $
+lock add eax,ebx
+bnd jmp short $
+bnd jz $
+default bnd|jmp short $
+rep nop
+rep add eax,ebx
+repne add eax,ebx
+rep movsb
+repne movsb
+^notrack nop
+^notrack jmp $
+bits 32|{pt} jz $
+wait add eax,ebx
+o16 nop
+o32 nop
+a32 nop
+bits 32|o64 nop
+bits 32|mov eax,[ds:5]
+bits 32|mov eax,[ds:ebx]
+rep ret
+mov eax,[dword 5]
+default rel|mov eax,[dword 5]
+default abs|mov eax,[byte 5]
+default abs|mov eax,[word 5]
+mov ecx,[rel 5]
+mov ecx,[rel $+5]
+absolute 5|y:|section .text|mov ecx,[rel y]
+mov eax,$0ff
+db $0ff
+mov eax,dword ptr [rbx]
+lea rax, offset x|x: nop
+dd 1e40
+dd 1e-40
+dd 1e-60
+^dq 1.00000000000000000000000000000000000000000000000000000000000000000001
+dd 1.00000000000000000000000000000000000000001
+db 1e10
+dw 1e10
+bits 32|mov ecx,[word 5]
+bits 32|mov ecx,[dword 5]
+bits 16|mov cx,[dword 5]
+default abs|mov ecx,[word 5]
+default abs|x: mov ecx,[byte x]
+default rel|x: mov ecx,[byte x]
+x: mov ecx,[byte rel x]
+x: mov ecx,[dword rel x]
+default rel|mov ecx,[fs:5]
+^default rel fs|mov ecx,[fs:5]
+mov ecx,[rel fs:5]
+bits 32|mov ecx,[rel 5]
+bits 32|x: mov ecx,[rel x]
+times 3 mov ecx,[rel 5]
+%rep 2|mov ecx,[rel 5]|%endrep
+{pn} call $
+{pt} loop $
+{pn} ret
+xacquire xchg eax,ebx
+xacquire nop
+xacquire lock nop
+lock nop
+lock xchg eax,ebx
+lock cmpxchg eax,ebx
+dd 1.2e-45|dd 1e-45|dd 1e-46
+default rel, fs:rel|x: mov ecx,[fs:x]|mov ecx,[gs:x]|mov ecx,[x]
+default rel, gs:rel, fs:abs|x: mov ecx,[fs:x]|mov ecx,[gs:x]
+default fs:rel|x: mov ecx,[fs:x]|mov ecx,[gs:x]|mov ecx,[x]
+default rel|%defstr d __?DEFAULT?__|db d
+default bnd|%defstr d __?DEFAULT?__|db d
+%defstr d __?DEFAULT?__|db d
+default rel,bnd|jmp $
+default rel bnd|jmp $
+default|jmp $
+default foo|jmp $
+default rel,foo|x: mov ecx,[x]
+mov ecx,[5]
+x: mov ecx,[fs:x]|mov ecx,[x]
+x: mov ecx,[ds:x]
+x: mov ecx,[dword x]
+x: mov ecx,[a32 x]
+x: mov ecx,[abs x]
+bits 32|x: mov ecx,[x]|bits 64|mov ecx,[x]
+x: jmp [x]
+x: nop|%macro m 0|mov eax,[x]|%endmacro|m
+default fs:rel|x: mov ecx,[x]
+default bnd|x: mov ecx,[x]
+default nobnd|x: mov ecx,[x]
+bits 64|x: mov ecx,[x]|default abs|mov ecx,[x]
+x: a32 mov ecx,[x]
+es mov ax,[fs:rbx]
+fs mov ax,[es:rbx]
+cs cs nop
+ss nop
+cs call $
+ds jmp $
+cs jmp $
+cs ret
+cs loop $
+ds xlatb
+mov al,[es:abs 5]
+mov eax,$0ff+$0fe|mov eax,$0fd
+%assign x $0ff|db x
+%define x $0ff|db x|db x
+%if $0ff|db 1|%endif
+%define x $0ff
+^dd $0ff.8p0
+mov eax,ptr [rbx]
+mov eax,dword ptr rbx
+mov ptr,eax
+ptr: nop|jmp ptr
+%define ptr 5|db ptr
+db ptr
+mov eax,[ptr rbx]
+es jz $
+ss jz $
+fs jz $
+bits 32|ds jz $
+mov eax,[rel byte $]
+mov eax,[rel word $]
+bits 32|mov eax,[qword 5]
+bits 16|mov ax,[qword 5]
+mov eax,[abs word 5]
+mov eax,[abs byte 5]
+{pn} jmp short $
+{pt} jz near $
+bits 32|{pt} jmp $
+rep vaddps xmm1,xmm2,xmm3
+rep addps xmm1,xmm2
+repne addps xmm1,xmm2
+o16 addps xmm1,xmm2
+lock addps xmm1,xmm2
+rep ud2
+o16 vaddps xmm1,xmm2,xmm3
+lock vaddps xmm1,xmm2,xmm3
+;lines elf64
+mov rcx,[x]|x: nop
+default abs|mov rcx,[x]|x: nop
+default rel|mov rcx,[x]|x: nop
+mov rcx,[abs x]|x: nop
+mov rcx,[rel x]|x: nop
+mov rcx,[fs:x]|x: nop
+mov rcx,[ds:x]|x: nop
+mov rcx,[abs x]|mov rcx,[x]|x: nop|mov rcx,[x]
+mov rcx,[rbx+x]|x: nop
+mov rcx,[a32 5]
+mov eax,[qword 5]
+mov rax,[qword 5]
+lea rcx,[x]|x: nop
+mov rcx,[x]|default abs|x: nop
+[default abs]|mov rcx,[x]|x: nop
+default bnd|mov rcx,[x]|x: nop
+default fs:abs|mov rcx,[x]|x: nop
+~wrt-tpoff extern e|mov rcx,[e wrt ..tpoff]
+extern e|mov rcx,[e wrt ..gottpoff]
+extern e|mov rcx,[e wrt ..got]
+mov rcx,x|x: nop|times 0 mov rcx,[5]
+~notrack notrack jmp rax
+~notrack notrack call rax
+~notrack notrack call [rax]
+~notrack notrack jmp far [rax]
+rdpkru
+senduipi rax
+rep movdir64b rax,[rbx]
+repne movdir64b rax,[rbx]
+rep rdpid rax
+repne rdpid rax
+rep cmpxchg16b [rbx]
+repne cmpxchg16b [rbx]
+rep fxsave [rbx]
+repne fxsave [rbx]
+rep xadd [rbx],eax
+repne xadd [rbx],eax
+bits 64|extern e|lea dx, dword e
+bits 64|extern e|lea edx, dword e
+bits 64|extern e|lea rdx, dword e
+bits 64|extern e|lea rdx, e
+bits 64|extern e|lea rdx, qword e
+bits 64|default rel|extern e|lea rdx, e
+mov rax,abs 4
+mov rax,abs x|x:
+mov rax,abs [x]|x:
+mov rax,abs [rbx]
+mov rax,abs rbx
+mov rax,qword abs 4
+mov rax,abs qword 4
+mov rax,abs qword [4]
+mov rax,short x|x:
+mov rax,short 5
+add rax,short 5
+add rax,short [rbx]
+add short [rbx],rax
+inc short rax
+^inc short [rbx]
+inc short dword [rbx]
+inc dword short [rbx]
+push short rax
+jmp short rax
+call short rax
+lea rax,short [rbx]
+mov rax,short cr0
+imul rax,rbx,short 5
+mov byte short rax,5
+mov rax,near rbx
+mov rax,near [rbx]
+mov rax,far [rbx]
+lea rax,far [rbx]
+lea rax,near [rbx]
+add rax,near 5
+jmp abs qword x|x:
+jmp abs rax
+jmp abs [rax]
+jmp abs qword [rax]
+jmpabs 5
+jmpabs x|x:
+jmpabs qword 5
+{rex2} jmp abs 5
+o64 jmp abs 5
+~wrt-here jmp abs x wrt ..got|x:
+extern y|jmp abs y
+extern y|jmp abs y+5
+cpu x64|jmpabs near 5
+cpu x64|jmpabs qword 5
+cpu nehalem|jmpabs 5
+cpu nehalem|jmpabs near 5
+cpu nehalem|jmpabs qword 5
+cpu sandybridge|jmpabs 5
+cpu sandybridge|jmpabs near 5
+cpu sandybridge|jmpabs qword 5
+cpu default|jmpabs 5
+cpu default|jmpabs near 5
+cpu default|jmpabs qword 5
+cpu any|jmpabs 5
+cpu any|jmpabs near 5
+cpu any|jmpabs qword 5
+cpu all|jmpabs 5
+cpu all|jmpabs near 5
+cpu all|jmpabs qword 5
+~common-size n equ 4|common a n
+mov eax,gs:x[rbx]|x:
+mov eax,gs:qword 5
+mov rax,qword gs:5
+mov rax,gs:qword 5
+mov rax,gs:rbx+rcx*2+8
+mov rax,gs:rbx
+mov rax,gs:(5)
+mov rax,rbx[rcx*4]
+mov rax,rbx*2[rcx]
+mov rax,rbx+rcx[4]
+mov rax,rbx+5[4]
+mov rax,x[rel 5]|x:
+mov rax,x[rel rbx]|x:
+mov rax,5[rel x]|x:
+mov rax,rax[rax]
+mov rax,x[rbx,rcx]|x:
+mov rax,2[rbx,rcx]
+mov rax,2[byte 3]
+mov rax,2[byte rbx]
+mov rax,2[dword rbx]
+mov rax,x wrt ..gotpcrel[rel 0]|x:
+mov gs:rbx,rax
+lea rax,gs:5
+lea rax,2[rbx]
+lea rax,rbx[2]
+lea rax,x[rbx]|x:
+push qword gs:5
+inc dword gs:rbx
+vaddps xmm0,xmm1,gs:rbx
+vaddps xmm0,xmm1,16[rbx]
+vmovaps xmm0{k1},16[rbx]
+vaddps zmm0,zmm1,64[rbx]{1to16}
+vgatherdps xmm0{k1},4[rbx+xmm1]
+mov ds:rbx,rax
+mov rax,ds:5
+mov eax,'a'[rbx]
+mov eax,$[rbx]
+bndmk bnd0,2[rbx]
+bndldx bnd0,2[rbx+rcx]
+mov rax,5 [rbx]
+mov rax,gs : [rbx]
+mov rax,gs :5
+~wrt-here bits 64|mov eax,&foo wrt ..got|foo:
+o64 push rax
+o64 mov eax,ebx
+o64 push 5
+o64 jmp rax
+o64 call $
+o64 pop rbx
+o64 leave
+o64 ret
+o64 enter 1,1
+o64 add al,bl
+o64 inc rax
+o64 lodsb
+o64 push fs
+o64 mov ax,bx
+o64 pushf
+o64 loop $
+o64 jo $
+o64 lgdt [rax]
+o64 retf
+o64 iret
+o64 sysret
+o64 fxsave [rax]
+o64 push qword [rax]
+o64 paddb xmm0,xmm1
+o64 vpaddb xmm0,xmm1,xmm2
+o64 cmpxchg8b [rax]
+o64 mov fs,ax
+o64 int 3
+o64 in al,dx
+o64 movsd
+o64 bswap eax
+add rax, 1
+add rax, 300
+add rcx, 1
+add dword [rbx], 1
+add qword [rbx], 1
+add word [rbx], 1
+mov rax, 1
+mov rax, -1
+mov rax, 0x80000000
+mov rax, 0x123456789
+mov rcx, 1
+mov qword [rbx], 1
+rol byte [rbx], 1
+mov eax, [rbx+0]
+mov eax, [rbx+1]
+mov eax, [rbx+300]
+mov eax, [rbp]
+mov eax, [rbx+rcx*4+1]
+mov eax, [rbx*2]
+mov eax, [rbx*5]
+mov eax, [rsp]
+mov eax, [rbx+b-a]|a: nop|b:
+mov rax, a|a:
+a: nop|mov eax,[rbx+a]
+xor r8d, -1
+lea eax, [rbx+1]
+lea eax, [rbx+4]
+lea rax, [rel a]|a:
+vaddps zmm0, zmm1, [rax+64]
+vaddps xmm0, xmm1, [rax+16]
+adc rcx, 128
+lock o64 jz $
+rep o64 jz $
+repe o64 jz $
+~repne-jcc repne o64 jz $
+bnd o64 jz $
+nobnd o64 jz $
+xacquire o64 jz $
+xrelease o64 jz $
+a32 o64 jz $
+o64 lock jz $
+o64 rep jz $
+o64 repe jz $
+~repne-jcc o64 repne jz $
+o64 bnd jz $
+o64 nobnd jz $
+o64 xacquire jz $
+o64 xrelease jz $
+o64 a32 jz $
+o64 wait jz $
+o64 es jz $
+o64 cs jz $
+o64 {pt} jz $
+o64 {pn} jz $
+o64 strict jz $
+wait o64 jz $
+es o64 jz $
+cs o64 jz $
+{pt} o64 jz $
+{pn} o64 jz $
+~notrack notrack o64 jz $
+strict o64 jz $
+a32 mov eax, [qword 5]
+mov eax, [qword 5]
+extern e|db e
+extern e|dw e
+extern e|dy e
+extern e|mov al, e
+extern e|mov ax, e
+extern e|push byte e
+extern e|mov word [rel e], e
+extern e|jmp short e
+~byte-disp extern e|mov rax, [byte rbx+e]
+extern e|mov rax, [abs e wrt ..got]
+extern e|mov rax, [rbx+e wrt ..got]
+extern e|mov rax, [rel e wrt ..plt]
+extern e|mov rax, [rel e wrt ..got+4]
+extern e|mov rax, [rel e wrt ..tlsgd]
+extern e|mov rax, [rel e wrt ..tlsld]
+extern e|mov rax, [fs:e wrt ..gottpoff]
+extern e|mov rax, [rel e wrt ..tpoff]
+~wrt-tpoff extern e|mov rax, [fs:rbx+e wrt ..tpoff]
+~wrt-number extern e|mov rax, [rel 1 wrt ..got]
+extern e|call e wrt ..got
+~wrt-number extern e|call 0 wrt ..plt
+extern e|mov eax, e wrt ..plt
+extern e|dq e wrt ..got
+extern e|x: dd 0|mov eax, [fs:x wrt ..tpoff]
+extern e|dd e+0x100000000
+extern e|dd e-0x80000001
+extern e|mov rax, dword e+0x80000000
+extern e|call e+0x80000004
+extern e|mov dword [rel e-0x7ffffff9], 0
+^extern e|mov rax, [abs e-0x80000001]
+extern e|dd e-$+0x80000000
+extern e|mov eax, e-$
+extern e|call e-$
+~weak extern e|global w:data weak|w: dd $-w
+~two-sections extern e|delta equ e-$|section .data|dd delta
+~nasm-crashes default rel|nop|here: ret|call here wrt ..plt|mov rax, [here wrt ..got]
+~nasm-crashes default rel|here: ret|mov word [rel here+2 wrt ..got], 3
+extern here|mov word [rel here+2 wrt ..got], 3
+extern here|mov rax, [rel here wrt ..got+4]
+extern here|mov rax, [rel 4+here wrt ..got]
+x: mov eax,[rel qword x]
+x: mov ecx,[rel qword x]
+mov eax,[rel qword 5]
+mov ecx,[rel qword 5]
+default rel|x: mov eax,[qword x]
+default rel|x: mov ecx,[qword x]
+default rel|mov eax,[qword 5]
+default rel|mov ecx,[qword 5]
+default rel|x: lea rax,[qword x]
+extern e|default rel|mov ecx,[qword e]
+extern e|default rel|mov eax,[qword e]
+extern e|mov eax,[rel qword e]
+extern e|default abs|mov ecx,[qword e]
+times 2 lea rax,[rel $]
+default abs|mov rcx,[ds:x]|x: nop
+mov rcx,[ss:rbx]
+mov rcx,[cs:rbp]
+mov rcx,[ds:rbx]
+ds mov rcx,[rbx]
+cs jmp rax
+lock xchg [rbx],eax
+lock xchg eax,[rbx]
+xacquire xchg [rbx],eax
+lock mov [rbx],eax
+lock inc dword [rbx]
+xacquire add [rbx],eax
+xacquire lock add [rbx],eax
+xrelease mov [rbx],eax
+xacquire mov [rbx],eax
+xrelease mov eax,[rbx]
+bnd call rax
+o64 add eax,ebx
+default abs|mov eax,[qword 5]
+default abs|mov ecx,[qword 5]
+mov ecx,[rel rbx+5]
+mov ecx,[abs rbx+5]
+x: mov ecx,[qword rel x]
+default abs|x: mov eax,[qword x]
+default abs|x: mov [qword x],eax
+{pn} jmp rax
+xacquire lock mov [rbx],eax
+xrelease lock mov [rbx],eax
+xrelease xchg [rbx],eax
+xacquire lock cmpxchg16b [rbx]
+xacquire btc dword [rbx],eax
+xrelease mov dword [rbx],5
+lock cmpxchg [rbx],ebx
+mov ecx,[qword 5]
+x: lea rax,[x]
+x: lea rax,[qword x]|mov ecx,[x]
+x: vgatherdps xmm1,[x+xmm2],xmm3
+x: mov rax,[x]|mov rax,[x]
+extern e|mov ecx,[e wrt ..gotpcrel]
+extern e|mov ecx,[e]
+mov ax,[es:rbx]
+es mov ax,[rbx]
+es es mov ax,[rbx]
+ss push rax
+es lea rax,[rbx]
+cs call rax
+ds call rax
+ds jrcxz $
+~notrack notrack jmp [rbx]
+ds jmp [rbx]
+jmp [ds:rbx]
+gs jmp rax
+default rel|mov eax,[rel qword 5]
+{pt} jrcxz $
+rep movnti [rbx],eax
+repne movnti [rbx],eax
+rep aadd [rbx],eax
+o16 movnti [rbx],eax
+lock movnti [rbx],eax
+rep sgdt [rbx]
+rep invept rax,[rbx]
+rep movbe eax,[rbx]

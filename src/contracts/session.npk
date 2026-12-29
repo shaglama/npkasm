@@ -26,22 +26,46 @@ pub struct:Options = {
     string:listing;
     bool:debug;                 // -g
     bool:expand_only;           // -E
+    bool:no_expansion;          // -a
     string:trace_macro;         // --trace-macro <name>, or ""
-    int64:abi_check;            // 0 off, 1 warn, 2 error
+    bool:abi_check;             // look into %proc bodies
     int64:relax_max_passes;
+    int64:optimize;             // -O: 0 long forms, 1 short immediates too, 2 everything
+    bool:show_passes;           // -Ov
     bool:rel_default;           // --rel-default
     bool:no_eh_frame;
+    bool:no_gnu_stack;
     int64:debug_macros;         // 0 the call's line, 1 the body's line
-    bool:allow_absolute_include;
     bool:json_diag;
-    bool:werror;
-    bool:warn_orphan_local;     // -w+orphan-local
-    bool:warn_relax_limit;      // -w+relax-limit
+    int64:messages_to;          // TO_STDERR, TO_STDOUT (-s) or TO_FILE (-Z)
+    string:messages;            // the file of -Z
+    bool:vc_places;             // -Xvc: file(line) and not file:line
+    bool:no_line;               // --no-line
+    bool:keep_all;              // --keep-all
     string:debug_prefix_was;    // --debug-prefix-map=<old>=<new>
     string:debug_prefix_now;
+    string:gprefix;             // --gprefix and its kin
+    string:gpostfix;
+    string:lprefix;
+    string:lpostfix;
+    // -M and its kin: what's read, for make.
+    bool:deps_only;             // -M, -MG
+    bool:deps_too;              // -MD
+    bool:deps_missing;          // -MG: a file that isn't there will be made
+    bool:deps_phony;            // -MP
+    string:deps_file;           // -MF
+    string:deps_target;         // -MT, or -MQ with its quotes in
+    // -L
+    bool:list_decimal;          // d
+    bool:list_expanded;         // e
+    bool:list_nolist;           // f
+    bool:list_always;           // F
+    bool:list_calls;            // m
+    bool:list_defines;          // s
     List<string>:include_dirs;  // -I, in order
-    List<string>:preincludes;   // -p
-    List<string>:defines;       // -D and -U, as "name", "name=value", "-name"
+    // What comes before the source, in order: "D" and -D's text, "U" and a
+    // name, "L" and a line of --before, or "P" and the name of a file.
+    List<string>:openers;
     // The limits of doc 00 section 2; --limit-<name>=<N> changes one.
     int64:limit_include_depth;
     int64:limit_macro_depth;
@@ -52,10 +76,13 @@ pub struct:Options = {
     int64:limit_errors;
 };
 
+pub fixed int64:TO_STDERR = 0i64;
+pub fixed int64:TO_STDOUT = 1i64;
+pub fixed int64:TO_FILE   = 2i64;
+
 #[derive(Copy)]
 pub struct:SourceFile = {
-    StrId:name;         // as messages show it
-    StrId:path;         // as it was opened
+    StrId:path;         // as it was opened, and as messages show it
     StrId:folder;       // %include looks here first
     int64:at;           // its joined text, in the pool
     int64:len;
@@ -64,16 +91,45 @@ pub struct:SourceFile = {
     Loc:included_at;    // the %include that brought it in, or NO_LOC
 };
 
-// An interned spelling. `sym` and `macro_id` say what the name currently
-// stands for; both are "none" until something defines them.
+// One %line: line `from + n` of `file` is called line `line + n * step` of
+// the file called `name`.
+#[derive(Copy)]
+pub struct:LineMap = {
+    FileId:file;
+    int64:from;
+    int64:line;
+    int64:step;
+    StrId:name;
+};
+
+pub fixed int32:NOT_LOOKED_UP = 0i32 - 2i32;
+
+// An interned spelling, and what the name currently stands for; each is
+// "none" until something defines it. Single-line and multi-line macros are
+// two namespaces, as in NASM, and a macro defined without regard to case
+// (%idefine, %imacro) hangs from its name's lower-case spelling.
+//
+// The last six cache what the spelling reads as, so the tables of
+// registers, instructions and directives are searched once per spelling
+// and not once per token.
 #[derive(Copy)]
 pub struct:NameEntry = {
     int64:at;
     int64:len;
     uint64:hash;
     SymId:sym;
-    MacroId:macro_id;
     SecId:sec;
+    MacroId:macro_id;   // the single-line macros of this name, linked by `next`
+    MacroId:multi_id;   // the multi-line ones
+    int32:ci_single;    // the same two for %idefine and %imacro, kept at
+    int32:ci_multi;     // the lower-case spelling's entry
+    int32:fold;         // the name in lower case; 0 not worked out yet
+    int32:fold_first;   // of a lower-case spelling: the first name of the ones that fold to it and have macros,
+    int32:fold_next;    // linked by this; -1 ends the list, 0 isn't in one
+    int32:reg;          // the register it names; NOT_LOOKED_UP at first
+    int32:mnem;         // the instruction it names; NOT_LOOKED_UP at first
+    int32:stmt;         // the word that begins a statement; NOT_LOOKED_UP at first
+    int32:word;         // the preprocessor directive; NOT_LOOKED_UP at first
 };
 
 #[derive(Copy)]
@@ -95,12 +151,39 @@ pub struct:AsmSym = {
     uint8:bind;
     uint8:vis;
     uint8:typ;
+    uint8:said;         // SAID_ bits
+    bool:known;         // `value` means something: a layout pass has been there
     bool:defined;
     Loc:defined_at;
 };
 
-// Each time a macro was expanded. A token's expansion Loc refers to one of
-// these; `first` and `count` are its tokens in `exp_tokens`.
+pub fixed uint8:SAID_GLOBAL   = 1u8;
+pub fixed uint8:SAID_STATIC   = 2u8;
+pub fixed uint8:SAID_EXTERN   = 4u8;
+pub fixed uint8:SAID_REQUIRED = 8u8;
+pub fixed uint8:SAID_USED     = 16u8;   // an expression names it
+pub fixed uint8:SAID_MISSING  = 32u8;   // it has been reported as undefined
+pub fixed uint8:SAID_LISTED   = 64u8;   // it's in sym_order
+
+pub fixed AsmSym:NEW_SYM = AsmSym{
+    name: NO_STR, kind: SymKind.Undef, sec: NO_SEC, value: 0u64, equ: NO_EXPR,
+    size: 0u64, size_expr: NO_EXPR, common_align: 0i64,
+    bind: 0u8, vis: 0u8, typ: 0u8, said: 0u8, known: false, defined: false, defined_at: NO_LOC };
+
+// A symbol defined a second time. That's no mistake when it comes to the
+// same value, which only layout can tell: `equ` is that value ($ for a
+// label), and `stmt` marks the place it stands.
+#[derive(Copy)]
+pub struct:Again = { SymId:sym; StmtId:stmt; ExprId:equ; Loc:loc; };
+
+// One istruc that's open.
+#[derive(Copy)]
+pub struct:Instance = { SymId:name; StrId:size; SymId:start; Loc:loc; };
+
+// One expansion: a use of a single-line macro, or one line that came out of
+// a multi-line one. A token's expansion Loc refers to one of these. For a
+// line, `first` and `count` say where in `exp_origins` its tokens' own
+// places are; a single-line use has no such list (its count is 0).
 #[derive(Copy)]
 pub struct:Expansion = {
     MacroId:which;
@@ -115,11 +198,20 @@ pub enum:MacroKind = { Single; Multi; };
 #[derive(Copy)]
 pub struct:MacroParam = {
     StrId:name;
-    int64:kinds;        // an MPK_* bitmask; 0 when untyped
+    int64:kinds;        // an MPK_* bitmask; 0 when untyped. For a %define's
+                        // parameter, the SPF_* flags
     int64:def_first;    // its default's tokens in `macro_tokens`
     int64:def_count;
     Loc:loc;
 };
+
+// How a %define's parameter takes its argument.
+pub fixed int64:SPF_EVAL  = 1i64;   // =x   worked out to a number first
+pub fixed int64:SPF_STR   = 2i64;   // &x   made a string
+pub fixed int64:SPF_STR_Q = 4i64;   // &&x  the same, but a string stays itself
+pub fixed int64:SPF_KEEP  = 8i64;   // !x   with the spaces and braces around it
+pub fixed int64:SPF_UNSIGNED = 16i64;   // =x/u  negative numbers as those they are the same bits as
+pub fixed int64:SPF_RADIX = 256i64;     // =x/h  the letter that says the radix, this many times over
 
 #[derive(Copy)]
 pub struct:MacroDef = {
@@ -136,7 +228,43 @@ pub struct:MacroDef = {
     int64:params_count;
     bool:active;        // it's being expanded, so its name stays as it is
     Loc:loc;
+    MacroId:next;       // the next definition of this name, by other arity
+    bool:parens;        // a single-line macro that wants its ( )
+    bool:ci;            // letter case doesn't matter
+    bool:rec;           // %rmacro: it may call itself
+    int64:open_calls;   // calls of it still being read
+    bool:asks_name;     // the body says %? or %??
+    bool:uses_label;    // the body says %00, so a call's label is left to it
+    bool:nolist;        // .nolist: its lines stay out of the listing
+    int64:builtin;      // BI_*: worked out on each use, or 0
+    StrId:alias;        // %defalias: the name it stands for, or none
 };
+
+// The single-line macros that aren't tokens but questions.
+pub fixed int64:BI_LINE = 1i64;
+pub fixed int64:BI_FILE = 2i64;
+pub fixed int64:BI_BITS = 3i64;
+pub fixed int64:BI_SECT = 4i64;
+pub fixed int64:BI_DEFAULT = 5i64;
+pub fixed int64:BI_FLOAT = 6i64;
+pub fixed int64:BI_FLOAT_DAZ = 7i64;
+pub fixed int64:BI_FLOAT_ROUND = 8i64;
+pub fixed int64:BI_POSIX_TIME = 9i64;
+// The date and the time, here and then in UTC.
+pub fixed int64:BI_DATE = 10i64;
+pub fixed int64:BI_TIME = 11i64;
+pub fixed int64:BI_DATE_NUM = 12i64;
+pub fixed int64:BI_TIME_NUM = 13i64;
+pub fixed int64:BI_UTC = 4i64;              // plus one of those four
+pub fixed int64:BI_PTR = 18i64;             // the size word of the mode: word, dword or qword
+pub fixed int64:BI_SECTALIGN = 19i64;       // 0 after `sectalign off`
+
+pub fixed MacroDef:NO_MACRO_DEF = MacroDef{
+    name: NO_STR, kind: MacroKind.Single, body_first: 0i64, body_count: 0i64,
+    min_args: 0i64, max_args: 0i64, greedy: false, is_assign: false, assign_value: 0u64,
+    params_first: 0i64 - 1i64, params_count: 0i64, active: false, loc: NO_LOC,
+    next: NO_MACRO, parens: false, ci: false, rec: false, open_calls: 0i64,
+    asks_name: false, uses_label: false, nolist: false, builtin: 0i64, alias: NO_STR };
 
 // One %push. Names made in it are ordinary interned names with the
 // context's mark in them; the stack itself is only here.
@@ -153,6 +281,7 @@ pub struct:CondFrame = {
     bool:active;        // the part being read is kept
     bool:taken;         // one of its parts has been kept
     bool:had_else;
+    int64:include_depth; // how deep the file it stands in is
     Loc:loc;
 };
 
@@ -179,6 +308,8 @@ pub struct:DiagRecord = {
     Loc:loc;
     int64:msg_off;
     int64:msg_len;
+    int64:row;          // the listing's line it goes under, or -1
+    int64:stmt;         // when it came later, the statement it's about, or 0
 };
 
 #[derive(Copy)]
@@ -199,8 +330,10 @@ pub struct:BinPatch = {
     int64:bytes_after;
     Value:value;
     bool:pc_rel;
-    bool:is_signed;
+    bool:is_signed;     // the processor sign-extends it
     bool:is_rel_insn;
+    bool:is_long;       // it's in 64-bit code
+    int32:warn_set;     // how warnings of it are taken
     Loc:loc;
 };
 
@@ -249,6 +382,19 @@ pub struct:AuxSection = {
     List<uint8>:bytes;
 };
 
+// What the last reading of the source had found a name to be: a place, or
+// a plain number.
+#[derive(Copy)]
+pub struct:OldPlace = { bool:known; bool:plain; uint64:value; SecId:sec; };
+
+// Something to warn of, if the line it's on turns out to be read at all.
+#[derive(Copy)]
+pub struct:LexNote = { int64:code; Loc:loc; };
+
+// From statement `stmt` on, the warnings of set `set` (source/warnings.npk).
+#[derive(Copy)]
+pub struct:WarnMark = { int64:stmt; int64:set; };
+
 pub struct:Session = {
     Options:opt;
     NioW:err;
@@ -261,6 +407,40 @@ pub struct:Session = {
     bool:silent;                // layout's sizing passes: say nothing yet,
                                 // so a fault is reported once, on the last pass
 
+    bool:clock_read;            // `clock` holds the time
+    int64:clock;                // in seconds since 1970, UTC
+    int64:clock_shift;          // and how many more the local clock shows
+
+    bool:no_aliases;            // %aliases off
+    List<StrId>:real_names;     // by file; filled in as far as %require has asked
+    bool:no_dollar_hex;         // [dollarhex off]: $0f is a name
+    List<uint8>:warn_sets;      // how each warning is taken, one byte for each,
+    int64:warn_set;             // in the set that holds now
+    List<int64>:warn_stack;     // [warning push]
+    List<WarnMark>:warn_marks;
+    int64:warn_cursor;
+
+    // what the preprocessor was told of layout
+    List<uint64>:early_sizes;   // each section's size as far as it's laid out,
+    int64:early_next;           // which is up to this statement
+    bool:told;                  // it was told something
+    List<OldPlace>:olds;        // by name; from the last reading of the source, if there was one
+    List<OldPlace>:places;      // by symbol; what this one says to the next
+    bool:counts_below;          // a `times`, `dup` or resb goes by names from further down
+    bool:placing;               // a layout pass is under way: a name counts for as much as is known of it,
+    List<Value>:equ_now;        // and an equ, by symbol, for what it came to where it stands
+    bool:as_is;                 // the encoder chooses by what values are now, and asks nothing
+    int64:reshaped;             // how often an instruction has taken another form
+    bool:unsettled;             // which there has to be: something moved
+    bool:last_reading;          // that has been done often enough
+    bool:holding;               // messages wait in `held` till that's known
+    List<uint8>:held;
+    List<uint8>:message_bytes;  // what -Z's file gets
+    List<StrId>:deps;           // each file read, for -M
+    List<uint8>:expanded;       // what -E prints
+    StrId:printed_name;         // where its last line came from
+    int64:printed_line;
+
     // text and names
     List<uint8>:text;
     List<SourceFile>:files;
@@ -268,32 +448,35 @@ pub struct:Session = {
     List<NameEntry>:names;
     List<int32>:name_slots;     // the hash table over them, a power of two long
     List<AsmSym>:syms;
+    List<SymId>:sym_order;      // as they were defined or declared, for the symbol table
 
     // the preprocessor
     List<MacroDef>:macros;
     List<MacroParam>:macro_params;
     List<Tok>:macro_tokens;     // macro bodies and defaults, by slice
-    List<Tok>:exp_tokens;       // what expansions emitted, by expansion
-    List<Loc>:exp_origins;      // where each of those tokens was written
+    bool:ci_singles;            // some %idefine has been seen
+    bool:ci_multis;             // some %imacro has been seen
+    List<LexNote>:lex_notes;    // what the lexer saw in the line it read last
+    bool:reg_macros;            // some %define's name spells a register
+    int64:single_depth;         // single-line macros open inside one another
+    bool:pp_expr;               // the expression being parsed is the preprocessor's
+    int64:sect_at;              // __SECT__: what stood after the last `section`,
+    int64:sect_len;             // in the pool
+    int64:packages;             // the %use packages read, a bit each
+    List<LineMap>:line_maps;    // every %line, in order
+    int64:stack_slot;           // %stacksize: how wide a push is,
+    int64:stack_args;           // where the next %arg is from the frame register,
+    int64:stack_locals;         // and how much the %locals take
+    List<Loc>:exp_origins;      // where each token of a macro's lines was written
     List<Expansion>:exps;
     List<CtxFrame>:ctx_stack;
-    int64:ctx_counter;
     List<CondFrame>:conds;
     List<int64>:scope_marks;   // where each open %scope's shadows begin
     List<StrId>:scope_names;   // the names %let has bound, stacked
     List<MacroId>:scope_saved; // what each was bound to before
-    bool:in_struc;
-    StrId:struc_name;
-    uint64:struc_off;
+    SymId:struc_name;           // the struc being defined, or NO_SYM
     Loc:struc_loc;
-    bool:in_istruc;
-    StrId:istruc_name;
-    uint64:istruc_off;
-    uint64:istruc_size;
-    Loc:istruc_loc;
-    List<StrucDef>:strucs;
-    List<StrucField>:struc_fields;
-    bool:smartalign;
+    List<Instance>:instances;   // the istrucs open, the innermost last
     int64:order_counter;
     ProcId:in_proc;
     List<int64>:align_marks;   // stmt index, alignment: pairs for %callalign
@@ -307,6 +490,15 @@ pub struct:Session = {
 
     // what the parser makes
     List<Section>:sections;
+    int64:cpu;                  // the `cpu` level, as ROW_CPU counts them
+    List<Deco>:decos;           // the {decorations} instructions carry; 0 is none
+    bool:eval_moves;            // the last expression worked out read a label or $
+    bool:gave_up;               // the quick way through an expression led nowhere
+    List<RegTerm>:reg_terms;    // the registers of the address being parsed
+    int64:hint;                 // HINT_x of that address
+    Reg:hint_reg;               // and the register it's about
+    int64:nesting;              // how many ( are open around the expression
+    List<Again>:agains;
     List<Stmt>:stmts;
     List<StoredInsn>:insns;
     List<StoredOp>:operands;
@@ -319,7 +511,24 @@ pub struct:Session = {
     SecId:cur_sec;
     SymId:cur_global;           // the label .locals belong to
     int64:bits;                 // 64, 32 or 16
+    SecId:sect_sec;             // what the last `section` or `absolute` said,
+    ExprId:sect_base;           // which endstruc goes back to
     bool:default_rel;
+    bool:default_rel_fs;        // whether that's so behind fs: and gs: too
+    bool:default_rel_gs;
+    bool:default_bnd;
+    bool:default_told;          // `default rel` or `default abs` was said,
+                                // or that it wasn't
+    bool:no_sectalign;          // `sectalign off`
+    int64:align_mode;           // %use smartalign: a PAD_ kind,
+    int64:align_jump;           // and the padding from which it jumps
+    int64:rounding;             // `float`: 0 nearest, 1 up, 2 down, 3 to zero
+    bool:daz;                   // subnormals are written as 0
+    int64:osabi;
+    StrId:global_prefix;        // for the names in the symbol table
+    StrId:global_suffix;
+    StrId:local_prefix;
+    StrId:local_suffix;
     uint64:org_value;
     bool:has_org;
 
@@ -335,6 +544,8 @@ pub struct:Session = {
     List<uint8>:out_bytes;      // the file being put together
     List<BinPatch>:bin_patches;
     bool:listing_on;
+    bool:list_here;             // the line being worked on is in the listing
+    int64:list_stmt;            // the statement being written
     List<ListLine>:list_lines;
     List<ListChunk>:list_chunks;
     List<uint8>:list_bytes;
@@ -347,29 +558,37 @@ pub func:new_session = Session(move Options:opt) never fails {
         opt: move(opt), err: raw nio_stderr(), out: raw nio_stdout(),
         errors: 0i64, warnings: 0i64, stopped: false, broken_output: false,
         defect: false, silent: false,
+        clock_read: false, clock: 0i64, clock_shift: 0i64, no_aliases: false, real_names: raw list_init::<StrId>(1i64),
+        no_dollar_hex: false,
+        warn_sets: raw list_init::<uint8>(32i64), warn_set: 0i64, warn_stack: raw list_init::<int64>(4i64),
+        warn_marks: raw list_init::<WarnMark>(4i64), warn_cursor: 0i64,
+        early_sizes: raw list_init::<uint64>(8i64), early_next: 1i64,
+        told: false, olds: raw list_init::<OldPlace>(1i64), places: raw list_init::<OldPlace>(1i64),
+        counts_below: false, placing: false, equ_now: raw list_init::<Value>(1i64), as_is: false, reshaped: 0i64,
+        unsettled: false, last_reading: false, holding: false, held: raw list_init::<uint8>(64i64),
+        message_bytes: raw list_init::<uint8>(1i64), deps: raw list_init::<StrId>(4i64), expanded: raw list_init::<uint8>(64i64),
+        printed_name: NO_STR, printed_line: 0i64,
         text: raw list_init::<uint8>(8192i64),
         files: raw list_init::<SourceFile>(8i64),
         lines: raw list_init::<int64>(1024i64),
         names: raw list_init::<NameEntry>(256i64),
         name_slots: raw list_init::<int32>(1024i64),
-        syms: raw list_init::<AsmSym>(256i64),
+        syms: raw list_init::<AsmSym>(256i64), sym_order: raw list_init::<SymId>(256i64),
         macros: raw list_init::<MacroDef>(64i64),
         macro_params: raw list_init::<MacroParam>(64i64),
         macro_tokens: raw list_init::<Tok>(1024i64),
-        exp_tokens: raw list_init::<Tok>(1024i64),
+        ci_singles: false, ci_multis: false, lex_notes: raw list_init::<LexNote>(1i64), reg_macros: false, single_depth: 0i64,
+        pp_expr: false, sect_at: 0i64, sect_len: 0i64, packages: 0i64,
+        line_maps: raw list_init::<LineMap>(4i64),
+        stack_slot: 4i64, stack_args: 8i64, stack_locals: 0i64,
         exp_origins: raw list_init::<Loc>(1024i64),
         exps: raw list_init::<Expansion>(64i64),
         ctx_stack: raw list_init::<CtxFrame>(8i64),
-        ctx_counter: 0i64,
         conds: raw list_init::<CondFrame>(8i64),
         scope_marks: raw list_init::<int64>(4i64),
         scope_names: raw list_init::<StrId>(8i64),
         scope_saved: raw list_init::<MacroId>(8i64),
-        in_struc: false, struc_name: NO_STR, struc_off: 0u64, struc_loc: NO_LOC,
-        in_istruc: false, istruc_name: NO_STR, istruc_off: 0u64, istruc_size: 0u64, istruc_loc: NO_LOC,
-        strucs: raw list_init::<StrucDef>(4i64),
-        struc_fields: raw list_init::<StrucField>(8i64),
-        smartalign: false,
+        struc_name: NO_SYM, struc_loc: NO_LOC, instances: raw list_init::<Instance>(4i64),
         order_counter: 0i64,
         in_proc: NO_PROC,
         align_marks: raw list_init::<int64>(4i64),
@@ -378,6 +597,9 @@ pub func:new_session = Session(move Options:opt) never fails {
         macro_depth: 0i64, include_depth: 0i64, tokens_made: 0i64,
         source_bytes: 0i64, macro_serial: 0i64,
         sections: raw list_init::<Section>(8i64),
+        cpu: CPU_ANY, decos: raw list_init::<Deco>(8i64), eval_moves: false, gave_up: false,
+        reg_terms: raw list_init::<RegTerm>(8i64), hint: HINT_NONE, hint_reg: NO_REG, nesting: 0i64,
+        agains: raw list_init::<Again>(4i64),
         stmts: raw list_init::<Stmt>(1024i64),
         insns: raw list_init::<StoredInsn>(1024i64),
         operands: raw list_init::<StoredOp>(2048i64),
@@ -387,7 +609,11 @@ pub func:new_session = Session(move Options:opt) never fails {
         latches: raw list_init::<Latch>(64i64),
         repeated: raw list_init::<RepeatedInsn>(4i64),
         procs: raw list_init::<Proc>(8i64),
-        cur_sec: NO_SEC, cur_global: NO_SYM, bits: 64i64, default_rel: false,
+        cur_sec: NO_SEC, cur_global: NO_SYM, bits: 64i64,
+        sect_sec: NO_SEC, sect_base: NO_EXPR, default_rel: false, default_rel_fs: false,
+        default_rel_gs: false, default_bnd: false, default_told: false, no_sectalign: false,
+        align_mode: PAD_NOPS, align_jump: 0i64, rounding: 0i64, daz: false, osabi: 0i64,
+        global_prefix: NO_STR, global_suffix: NO_STR, local_prefix: NO_STR, local_suffix: NO_STR,
         org_value: 0u64, has_org: false,
         diag_records: raw list_init::<DiagRecord>(16i64),
         diag_notes: raw list_init::<DiagNote>(16i64),
@@ -397,34 +623,33 @@ pub func:new_session = Session(move Options:opt) never fails {
         aux_fixups: raw list_init::<AuxFixup>(64i64),
         out_bytes: raw list_init::<uint8>(8192i64),
         bin_patches: raw list_init::<BinPatch>(64i64),
-        listing_on: false,
+        listing_on: false, list_here: false, list_stmt: 0i64,
         list_lines: raw list_init::<ListLine>(256i64),
         list_chunks: raw list_init::<ListChunk>(512i64),
         list_bytes: raw list_init::<uint8>(4096i64) };
     for (int64:i in 0i64...1024i64) { drop list_push(@s.name_slots, 0i32); }
     drop list_push(@s.files, SourceFile{
-        name: NO_STR, path: NO_STR, folder: NO_STR, at: 0i64, len: 0i64,
+        path: NO_STR, folder: NO_STR, at: 0i64, len: 0i64,
         first_line: 0i64, line_count: 0i64, included_at: NO_LOC });
-    drop list_push(@s.names, NameEntry{ at: 0i64, len: 0i64, hash: 0u64, sym: NO_SYM, macro_id: NO_MACRO, sec: NO_SEC });
-    drop list_push(@s.syms, AsmSym{
-        name: NO_STR, kind: SymKind.Undef, sec: NO_SEC, value: 0u64, equ: NO_EXPR,
-        size: 0u64, size_expr: NO_EXPR, common_align: 0i64,
-        bind: 0u8, vis: 0u8, typ: 0u8, defined: false, defined_at: NO_LOC });
-    drop list_push(@s.macros, MacroDef{
-        name: NO_STR, kind: MacroKind.Single, body_first: 0i64, body_count: 0i64,
-        min_args: 0i64, max_args: 0i64, greedy: false, is_assign: false, assign_value: 0u64,
-        params_first: 0i64 - 1i64, params_count: 0i64, active: false, loc: NO_LOC });
+    drop list_push(@s.names, NameEntry{
+        at: 0i64, len: 0i64, hash: 0u64, sym: NO_SYM, sec: NO_SEC, macro_id: NO_MACRO,
+        multi_id: NO_MACRO, ci_single: 0i32, ci_multi: 0i32, fold: 0i32, fold_first: 0i32, fold_next: 0i32,
+        reg: 0i32, mnem: 0i32, stmt: 0i32, word: 0i32 });
+    drop list_push(@s.syms, NEW_SYM);
+    drop list_push(@s.macros, NO_MACRO_DEF);
     drop list_push(@s.exps, Expansion{ which: NO_MACRO, loc: NO_LOC, first: 0i64, count: 0i64 });
     List<uint8>:no_bytes = raw list_init::<uint8>(1i64);
     drop list_push(@s.sections, Section{
-        name: NO_STR, named: false, has_attrs: false, order: 0i64 - 1i64, sec_type: 0i64, flags: 0u64, align: 0i64, entsize: 0i64,
-        bytes: move(no_bytes), size: 0u64 });
+        name: NO_STR, base: NO_EXPR, named: false, has_attrs: false, order: 0i64 - 1i64, sec_type: 0i64, flags: 0u64,
+        align: 0i64, entsize: 0i64, bytes: move(no_bytes), size: 0u64, start: NO_EXPR, vstart: NO_EXPR,
+        follows: NO_STR, vfollows: NO_STR, valign: 0i64, has_align: false, asked_align: false, start_of: NO_SEC, loc: NO_LOC, place: 0u64, address: 0u64 });
     drop list_push(@s.stmts, Stmt{
         kind: StmtKind.Empty, sec: NO_SEC, label: NO_SYM, insn: NO_INSN,
         data_first: 0i64, data_count: 0i64, times: NO_EXPR, elem_size: 0i64,
         loc: NO_LOC, bits: 64i64, offset: 0u64, latch: 0i64 - 1i64 });
     drop list_push(@s.insns, StoredInsn{
-        mnem: NO_MNEM, op_first: 0i32, op_count: 0i8, prefixes: 0u8, loc: NO_LOC });
+        mnem: NO_MNEM, op_first: 0i32, deco: 0i32, prefixes: 0i32, op_count: 0i8, cpu: 0i8, loc: NO_LOC });
+    drop list_push(@s.decos, NO_DECO);
     drop list_push(@s.exprs, ExprNode{
         op: ExprOp.Const, lhs: NO_EXPR, rhs: NO_EXPR, third: NO_EXPR,
         value: 0u64, sym: NO_SYM, loc: NO_LOC });
@@ -440,26 +665,32 @@ pub func:push_insn = InsnId(Session->:s, Insn:insn) never fails {
     for (int64:k in 0i64...insn.op_count) {
         Operand:o = insn.ops[k];
         int32:ea_i = 0i32 - 1i32;
-        if (o.kind == OperandKind.MemOp || o.ea.wrt != WrtKind.None) {
+        if (o.kind == OperandKind.MemOp || o.kind == OperandKind.FarOp || o.ea.wrt != WrtKind.None) {
             ea_i = s.eas.count =>! int32;
             drop list_push(@s.eas, o.ea);
         }
         drop list_push(@s.operands, StoredOp{
-            kind: o.kind, branch: o.branch, ea_idx: ea_i,
+            kind: o.kind, hint: o.hint, ea_idx: ea_i,
             size: o.size =>! int8, strict: o.strict,
             reg: o.reg, imm: o.imm, loc: o.loc });
     }
     int64:id = s.insns.count;
+    int32:deco = 0i32;
+    Deco:d = insn.deco;
+    if (d.mask != 0i8 || d.zero || d.bcst != 0i8 || d.round != 0i8 || d.enc != 0i8 || d.nf) {
+        deco = s.decos.count =>! int32;
+        drop list_push(@s.decos, d);
+    }
     drop list_push(@s.insns, StoredInsn{
-        mnem: insn.mnem, op_first: first, op_count: insn.op_count =>! int8,
-        prefixes: insn.prefixes, loc: insn.loc });
+        mnem: insn.mnem, op_first: first, deco: deco, prefixes: insn.prefixes,
+        op_count: insn.op_count =>! int8, cpu: s.cpu =>! int8, loc: insn.loc });
     pass InsnId{ i: id };
 };
 
 // Reconstruct an Insn value from its compact session storage.
 pub func:insn_of = Insn(Session->:s, InsnId:id) never fails {
     StoredInsn:si = s.insns[id.i];
-    Operand[4]:ops = [NO_OPERAND, NO_OPERAND, NO_OPERAND, NO_OPERAND];
+    Operand[5]:ops = [NO_OPERAND, NO_OPERAND, NO_OPERAND, NO_OPERAND, NO_OPERAND];
     int64:n = si.op_count => int64;
     int64:first = si.op_first => int64;
     for (int64:k in 0i64...n) {
@@ -467,7 +698,8 @@ pub func:insn_of = Insn(Session->:s, InsnId:id) never fails {
         EffAddr:ea = is (so.ea_idx >= 0i32) : s.eas[so.ea_idx => int64] : NO_EA;
         ops[k] = Operand{
             kind: so.kind, reg: so.reg, ea: ea, imm: so.imm,
-            size: so.size => int64, strict: so.strict, branch: so.branch, loc: so.loc };
+            size: so.size => int64, strict: so.strict, hint: so.hint, loc: so.loc };
     }
-    pass Insn{ mnem: si.mnem, ops: ops, op_count: n, prefixes: si.prefixes, loc: si.loc };
+    Deco:deco = s.decos[si.deco => int64];
+    pass Insn{ mnem: si.mnem, ops: ops, op_count: n, prefixes: si.prefixes, deco: deco, loc: si.loc };
 };

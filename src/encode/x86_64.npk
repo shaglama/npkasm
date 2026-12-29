@@ -1,14 +1,17 @@
-// Choosing a form and writing its bytes (PORT-09, doc 03 sections 1-2).
+// Choosing an instruction's form and writing its bytes (PORT-09, doc 03
+// sections 1-2).
 //
-// To choose: take the rows for the mnemonic, mode and enabled features
-// whose patterns accept the operands; of those take the shortest
-// encoding, and the first in the table when two have one length. Every
-// candidate is encoded whole, so "shortest" is measured, not guessed.
-// A field whose final value only layout knows (a displacement, an
-// immediate with a symbol in it, a branch's reach) is recorded in the
-// Encoded; a same-section PC-relative field is already patched here,
-// because the statement's offset and the encoding's length are both in
-// hand at the end.
+// The table lists an instruction's forms in the order they are tried, and
+// the first that fits what's written is the one used, as NASM does it. A
+// form fits when it takes each operand's kind and size, and when a value it
+// wants short is short. Whether one that depends on addresses is, layout
+// decides: `grown` holds the choices it has found too short so far, and
+// Encoded.asked those this encoding rests on.
+//
+// A field whose final value only layout knows (a displacement, an immediate
+// with a symbol in it, a branch's reach) is recorded in the Encoded; a
+// same-section PC-relative field is already patched here, because the
+// statement's offset and the encoding's length are both in hand at the end.
 
 mod:x86_64;
 
@@ -20,176 +23,391 @@ use "../contracts/ast.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../source/diag.npk".*;
 use "../pp/expr_eval.npk".*;
+use "./forms.npk".*;
+use "./insn_table.npk".*;
 use "./legacy_16_32.npk".*;
 
-// Size measures a fixed form. Probe also admits every immediate width
-// that could hold an as-yet unknown label difference.
-#[derive(Copy)]
-pub enum:EncodeMode = { Write; Size; Probe; };
-
 pub func:empty_encoded = Encoded() never fails {
-    pass Encoded{ bytes: [], count: 0i64, fields: [NO_FIELD, NO_FIELD],
-                  imm: ImmKind.None, widest: ImmKind.None };
+    pass Encoded{ bytes: [], count: 0i64, fields: [NO_FIELD, NO_FIELD, NO_FIELD], field_count: 0i64, asked: 0u8,
+                  asked_imm: NO_EXPR, asked_disp: NO_EXPR, imm_size: 0i8, disp_shift: 0i8 };
 };
 
-func:imm_width = int64(ImmKind:k) never fails {
-    pick (k) {
-        (ImmKind.Ib) { pass 1i64; }, (ImmKind.IbSigned) { pass 1i64; },
-        (ImmKind.Iw) { pass 2i64; }, (ImmKind.Rel8) { pass 1i64; },
-        (ImmKind.Rel16) { pass 2i64; }, (ImmKind.Id) { pass 4i64; },
-        (ImmKind.IdSigned) { pass 4i64; }, (ImmKind.Rel32) { pass 4i64; },
-        (ImmKind.Iq) { pass 8i64; },
-        (*) { pass 0i64; }
-    }
+// What the operands of one instruction are, worked out once for all the
+// forms it's held against.
+struct:Given = {
+    int64:count;
+    StoredOp[5]:ops;
+    Value[5]:values;    // an immediate's, or a far pointer's offset
+    bool[5]:moves;      // whether it depends on addresses
+    int64:mem;          // the memory operand, or -1
+    EffAddr:ea;
+    Value:disp;
+    bool:disp_moves;
+    int64:top_gpr;      // the highest register number used, by kind
+    int64:top_vector;
+    bool:needs_rex;     // spl, bpl, sil or dil
+    bool:has_hi;        // ah, ch, dh or bh
+    bool:has_long;      // a 64-bit general register
+    int32:prefixes;
+    Deco:deco;
+    int64:bits;
+    int64:cpu;
+    int64:operand_bytes;    // what an operand without a size is, where the mode says
+    bool:cr8_lock;      // the lock that reaches cr8 without REX
 };
 
-func:opsize_bytes = int64(OpSize:sz) never fails {
-    pick (sz) {
-        (OpSize.O16) { pass 2i64; },
-        (OpSize.O32) { pass 4i64; },
-        (OpSize.O64) { pass 8i64; },
-        (OpSize.Default64) { pass 8i64; },
-        (*) { pass 1i64; }
-    }
-};
-
-pub func:imm_fits = bool(ImmKind:k, Value:v) never fails {
-    pick (k) {
-        (ImmKind.Ib) { pass v.class == ValueClass.Abs && (v.bits <= 0FFhexu64 || raw fits_i8(v.bits)); },
-        (ImmKind.IbSigned) { pass v.class == ValueClass.Abs && raw fits_i8(v.bits); },
-        (ImmKind.Iw) { pass v.class == ValueClass.Abs && (v.bits <= 0FFFFhexu64 || v.bits >= (~0u64 - 32767u64)); },
-        (ImmKind.Id) { pass v.class != ValueClass.Abs || raw fits_u32(v.bits); },
-        (ImmKind.IdSigned) { pass v.class != ValueClass.Abs || raw fits_i32s(v.bits); },
-        (ImmKind.IbOne) { pass v.class == ValueClass.Abs && v.bits == 1u64; },
-        (*) { pass true; }
-    }
-};
-
-// Doc 03 s.1: IbSigned accepts values whose 8-bit sign-extension equals
-// the operand's value at the operand's width (e.g. 65535 at O16, 0xFFFFFFFF at O32).
-func:imm_fits_sized = bool(ImmKind:k, OpSize:sz, Value:v) never fails {
-    if (k == ImmKind.IbSigned && v.class == ValueClass.Abs) {
-        if (raw fits_i8(v.bits)) { pass true; }
-        if (sz == OpSize.O16 && v.bits >= 0FF80hexu64 && v.bits <= 0FFFFhexu64) { pass true; }
-        if (sz == OpSize.O32 && v.bits >= 0FFFFFF80hexu64 && v.bits <= 0FFFFFFFFhexu64) { pass true; }
-        pass false;
-    }
-    pass raw imm_fits(k, v);
-};
-
-func:reg_pat_size = int64(OperandPat:p) never fails {
-    pick (p) {
-        (OperandPat.Reg8) { pass 1i64; }, (OperandPat.Rm8) { pass 1i64; }, (OperandPat.Mem8) { pass 1i64; },
-        (OperandPat.Reg16) { pass 2i64; }, (OperandPat.Rm16) { pass 2i64; }, (OperandPat.Mem16) { pass 2i64; },
-        (OperandPat.Reg32) { pass 4i64; }, (OperandPat.Rm32) { pass 4i64; }, (OperandPat.Mem32) { pass 4i64; },
-        (OperandPat.Reg64) { pass 8i64; }, (OperandPat.Rm64) { pass 8i64; }, (OperandPat.Mem64) { pass 8i64; },
-        (*) { pass 0i64; }
-    }
-};
-
-func:pat_matches = bool(OperandPat:p, Operand:o, OpSize:sz, Value:imm_val, ImmKind:ik, bool:probe) never fails {
-    int64:ps = raw reg_pat_size(p);
-    if (p == OperandPat.Reg8 || p == OperandPat.Reg16 || p == OperandPat.Reg32 || p == OperandPat.Reg64) {
-        pass o.kind == OperandKind.RegOp && (raw reg_size(o.reg)) == ps &&
-             ((raw reg_class(o.reg)) == REG_GPR8 || (raw reg_class(o.reg)) == REG_GPR8HI ||
-              (raw reg_class(o.reg)) == REG_GPR16 || (raw reg_class(o.reg)) == REG_GPR32 ||
-              (raw reg_class(o.reg)) == REG_GPR64);
-    }
-    if (p == OperandPat.FixedReg) {
-        pass o.kind == OperandKind.RegOp && (raw reg_index(o.reg)) == 0i64 &&
-             (raw reg_size(o.reg)) == (raw opsize_bytes(sz));
-    }
-    if (p == OperandPat.RegXmm || p == OperandPat.RegYmm) {
-        int64:want = is (p == OperandPat.RegXmm) : REG_XMM : REG_YMM;
-        pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == want;
-    }
-    if (p == OperandPat.RmXmm || p == OperandPat.RmYmm) {
-        int64:want = is (p == OperandPat.RmXmm) : REG_XMM : REG_YMM;
-        int64:ps2 = is (p == OperandPat.RmXmm) : 16i64 : 32i64;
-        if (o.kind == OperandKind.RegOp) { pass (raw reg_class(o.reg)) == want; }
-        if (o.kind == OperandKind.MemOp) { pass o.size == 0i64 || o.size == ps2; }
-        pass false;
-    }
-    if (p == OperandPat.MemXmm || p == OperandPat.MemYmm) {
-        int64:ps2 = is (p == OperandPat.MemXmm) : 16i64 : 32i64;
-        pass o.kind == OperandKind.MemOp && (o.size == 0i64 || o.size == ps2);
-    }
-    if (p == OperandPat.RegCl) {
-        pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_GPR8 && (raw reg_index(o.reg)) == 1i64;
-    }
-    if (p == OperandPat.FixedDx) {
-        pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_GPR16 && (raw reg_index(o.reg)) == 2i64;
-    }
-    if (p == OperandPat.RegSeg) {
-        pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_SEG;
-    }
-    if (p == OperandPat.FixedSegEs) { pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_SEG && (raw reg_index(o.reg)) == 0i64; }
-    if (p == OperandPat.FixedSegCs) { pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_SEG && (raw reg_index(o.reg)) == 1i64; }
-    if (p == OperandPat.FixedSegSs) { pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_SEG && (raw reg_index(o.reg)) == 2i64; }
-    if (p == OperandPat.FixedSegDs) { pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_SEG && (raw reg_index(o.reg)) == 3i64; }
-    if (p == OperandPat.FixedSegFs) { pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_SEG && (raw reg_index(o.reg)) == 4i64; }
-    if (p == OperandPat.FixedSegGs) { pass o.kind == OperandKind.RegOp && (raw reg_class(o.reg)) == REG_SEG && (raw reg_index(o.reg)) == 5i64; }
-    if (p == OperandPat.MemMoffs) {
-        pass o.kind == OperandKind.MemOp && o.ea.base.v == NO_REG.v && o.ea.index.v == NO_REG.v &&
-             !o.ea.rel && (o.size == 0i64 || o.size == (raw opsize_bytes(sz)));
-    }
-    if (p == OperandPat.Rm8 || p == OperandPat.Rm16 || p == OperandPat.Rm32 || p == OperandPat.Rm64) {
-        if (o.kind == OperandKind.RegOp) {
-            int64:rc = raw reg_class(o.reg);
-            pass (rc == REG_GPR8 || rc == REG_GPR8HI || rc == REG_GPR16 ||
-                  rc == REG_GPR32 || rc == REG_GPR64) && (raw reg_size(o.reg)) == ps;
-        }
-        if (o.kind == OperandKind.MemOp) { pass o.size == 0i64 || o.size == ps; }
-        pass false;
-    }
-    if (p == OperandPat.Mem) { pass o.kind == OperandKind.MemOp; }
-    if (p == OperandPat.Mem8 || p == OperandPat.Mem16 || p == OperandPat.Mem32 || p == OperandPat.Mem64) {
-        pass o.kind == OperandKind.MemOp && (o.size == 0i64 || o.size == ps);
-    }
-    if (p == OperandPat.Imm) {
-        if (o.kind != OperandKind.ImmOp) { pass false; }
-        // A size said out loud (dword and kin) fixes the field's width.
-        int64:width = raw imm_width(ik);
-        if (o.size != 0i64 && width != 0i64 && width != o.size) { pass false; }
-        // Let the row match structurally so a narrow symbolic operand
-        // with no wider alternative gets the relocation diagnostic (or
-        // resolves in -f bin). Never let IbSigned steal a bare symbol
-        // from a wider immediate form.
-        if (imm_val.class != ValueClass.Abs && ik == ImmKind.IbSigned && o.size != 1i64) { pass false; }
-        if (imm_val.class != ValueClass.Abs && (width == 1i64 || width == 2i64)) { pass true; }
-        // A full 32-bit operand accepts negative dwords too. The Id row
-        // that clears a 64-bit destination's upper half still needs u32.
-        if (ik == ImmKind.Id && raw fits_i32s(imm_val.bits)) { pass true; }
-        pass (probe && imm_val.class == ValueClass.Abs) || raw imm_fits_sized(ik, sz, imm_val);
-    }
-    pass false;
-};
-
-func:pushb = bool(Encoded->:e, uint8:b) never fails {
-    if (e.count >= 15i64) { pass false; }
-    e.bytes[e.count] = b;
-    e.count += 1i64;
-    pass true;
-};
-
-func:push_le = bool(Encoded->:e, uint64:v, int64:width) never fails {
-    for (int64:i in 0i64...width) {
-        if (!(raw pushb(e, (v >> ((i * 8i64) =>! uint64)) =>! uint8))) { pass false; }
-    }
-    pass true;
-};
-
-func:write_le_at = NIL(Encoded->:e, int64:at, uint64:v, int64:width) never fails {
-    for (int64:i in 0i64...width) {
-        e.bytes[at + i] = (v >> ((i * 8i64) =>! uint64)) =>! uint8;
-    }
+func:note_reg = NIL(Given->:g, Reg:r) never fails {
+    if (r.v == NO_REG.v) { pass NIL; }
+    int64:c = raw reg_class(r);
+    int64:i = raw reg_index(r);
+    if (c <= REG_GPR64) {
+        if (i > g.top_gpr) { g.top_gpr = i; }
+        if (raw reg_needs_rex(r)) { g.needs_rex = true; }
+        if (raw reg_is_hi(r)) { g.has_hi = true; }
+        if ((raw reg_class(r)) == REG_GPR64) { g.has_long = true; }
+    } else if (i > g.top_vector) { g.top_vector = i; }
     pass NIL;
 };
 
-// The operand standing at a route, or -1 when the row has none there.
-func:at_route = int64(InsnDesc->:row, OperandRoute:route, int64:nops) never fails {
-    for (int64:i in 0i64...nops) { if ((<-row).route[i] == route) { pass i; } }
-    pass 0i64 - 1i64;
+func:read_operands = NIL(Session->:s, InsnId:id, SecId:sec, uint64:at, Given->:g) never fails {
+    StoredInsn:insn = s.insns[id.i];
+    g.count = insn.op_count => int64;
+    g.prefixes = insn.prefixes;
+    g.cpu = insn.cpu => int64;
+    g.deco = is (insn.deco == 0i32) : NO_DECO : s.decos[insn.deco => int64];
+    for (int64:i in 0i64...g.count) {
+        StoredOp:o = s.operands[(insn.op_first => int64) + i];
+        // Without REX, AMD reaches cr8 and up with a lock prefix.
+        if (o.kind == OperandKind.RegOp && g.bits != 64i64 && (raw reg_class(o.reg)) == REG_CR && (raw reg_index(o.reg)) > 7i64 &&
+            !g.cr8_lock && (g.prefixes & PFX_LOCK) == 0i32 && g.cpu >= CPU_X64) {
+            o.reg = Reg{ v: o.reg.v - 8i64 };
+            g.cr8_lock = true;
+        }
+        g.ops[i] = o;
+        if (o.kind == OperandKind.RegOp) { drop note_reg(g, o.reg); }
+        else if (o.kind == OperandKind.MemOp) {
+            g.mem = i;
+            g.ea = s.eas[o.ea_idx => int64];
+            drop note_reg(g, g.ea.base);
+            drop note_reg(g, g.ea.index);
+            if (g.ea.disp.i != 0i64) {
+                s.eval_moves = false;
+                g.disp = raw eval_expr(s, g.ea.disp, sec, at);
+                g.disp_moves = s.eval_moves && !s.as_is;
+            }
+        } else if (o.kind != OperandKind.FlagsOp) {
+            s.eval_moves = false;
+            g.values[i] = raw eval_expr(s, o.imm, sec, at);
+            g.moves[i] = s.eval_moves && !s.as_is;
+            // In the first pass a name not seen yet is a number that fits
+            // everywhere, but to a branch it's a place close by.
+            if (raw is_unknown(g.values[i]) && !(raw is_branch(insn.mnem))) { g.values[i] = ABS_ZERO; g.moves[i] = true; }
+            if (o.kind == OperandKind.FarOp) { g.disp = raw eval_expr(s, s.eas[o.ea_idx => int64].disp, sec, at); }
+        }
+    }
+    g.operand_bytes = g.bits / 8i64;
+    if ((g.prefixes & PFX_O16) != 0i32) { g.operand_bytes = 2i64; }
+    else if ((g.prefixes & PFX_O32) != 0i32 && g.bits == 16i64) { g.operand_bytes = 4i64; }
+    pass NIL;
+};
+
+// Whether a value takes a choice's short form. One that depends on
+// addresses does until layout says it can't, and is written down as asked.
+func:short_form = bool(Encoded->:out, uint8:grown, uint8:choice, bool:moves, bool:fits) never fails {
+    if ((grown & choice) != 0u8) { pass false; }
+    if (!moves) { pass fits; }
+    out.asked = out.asked | choice;
+    pass true;
+};
+
+// Whether sign-extending the low byte gives back all of an operand's bytes.
+pub func:fits_signed_byte = bool(uint64:v, int64:size) pure never fails {
+    if (size == 2i64) { pass (v & 0FFFFhexu64) <= 127u64 || (v & 0FFFFhexu64) >= 0FF80hexu64; }
+    pass (v & 0FFFFFFFFhexu64) <= 127u64 || (v & 0FFFFFFFFhexu64) >= 0FFFFFF80hexu64;
+};
+
+// notrack lets a near jump or call through a register or memory go anywhere.
+func:takes_notrack = bool(int64:rows, int64:row) never fails {
+    int64:op = raw cell(rows, row, ROW_OPS);
+    pass (rows + 1i64 == MNEM_CALL.i || rows + 1i64 == MNEM_JMP.i) && op >= OP_RM16 && op <= OP_RM64;
+};
+
+// Only a target that can be patched here can use a short branch by itself:
+// no linker checks whether one byte is enough.
+pub func:local_target = bool(Session->:s, Value:v, SecId:sec) never fails {
+    pass v.class == ValueClass.Sec && v.sec.i == sec.i &&
+         (v.sym.i == 0i64 || s.syms[v.sym.i].bind != 2u8);
+};
+
+// The size of the first general register among the operands.
+func:register_size = int64(Given->:g) never fails {
+    for (int64:i in 0i64...g.count) {
+        if (g.ops[i].kind != OperandKind.RegOp) { continue; }
+        int64:c = raw reg_class(g.ops[i].reg);
+        if (c <= REG_GPR64) { pass is (c == REG_GPR64) : 8i64 : (is (c == REG_GPR32) : 4i64 : (is (c == REG_GPR16) : 2i64 : 1i64)); }
+    }
+    pass 0i64;
+};
+
+// Warns of the prefixes that do nothing, or something else, in front of the
+// form that was chosen, and of the words that do nothing in its address.
+func:say_useless = NIL(Session->:s, InsnId:id, Given->:g, int64:rows, int64:row, Loc:loc) never fails {
+    int32:pfx = g.prefixes;
+    int64:flags = raw cell(rows, row, ROW_FLAGS);
+    int64:name = rows + 1i64;
+    bool:lockable = g.mem >= 0i64 && (flags & FORM_LOCK) != 0i64 && (g.mem == 0i64 || name == MNEM_XCHG.i);
+    if ((pfx & PFX_LOCK) != 0i32) {
+        if (!lockable) { drop err(s, loc, ENC_LOCK, ""); }
+        else if (name == MNEM_XCHG.i) { drop err(s, loc, ENC_LOCK_XCHG, ""); }
+    }
+    if ((pfx & (PFX_XACQUIRE | PFX_XRELEASE)) != 0i32) {
+        bool:moves = name == MNEM_MOV.i && (pfx & PFX_XRELEASE) != 0i32 && g.mem == 0i64 && g.count == 2i64 &&
+                     (g.ops[1i64].kind == OperandKind.ImmOp || g.ops[1i64].kind == OperandKind.RegOp && (raw reg_class(g.ops[1i64].reg)) <= REG_GPR64);
+        bool:never_so = name == MNEM_BTC.i || name == MNEM_BTR.i || name == MNEM_BTS.i || name == MNEM_CMPXCHG16B.i;
+        if (!moves && (!lockable || g.mem != 0i64 || never_so)) { drop err(s, loc, ENC_HLE, ""); }
+        else if (!moves && name != MNEM_XCHG.i && (pfx & PFX_LOCK) == 0i32) { drop err(s, loc, ENC_HLE, "they need a lock with them"); }
+    }
+    if (((raw cell(rows, row, ROW_MARKS)) & MARK_NOREP) != 0i64) {
+        int64:own = (raw cell(rows, row, ROW_PP)) & 3i64;
+        if (((pfx & (PFX_REP | PFX_XRELEASE)) != 0i32 && own != 2i64) || ((pfx & (PFX_REPNE | PFX_XACQUIRE)) != 0i32 && own != 3i64)) {
+            drop err(s, loc, ENC_REP, "");
+        }
+    }
+    int64:gone = (raw cell(rows, row, ROW_TAIL)) / 2i64 % 4i64;
+    if (gone == 1i64) { drop err(s, loc, is (g.cpu < CPU_ANY && g.cpu == (raw cell(rows, row, ROW_CPU))) : ENC_OUTDATED : ENC_REMOVED, ""); }
+    if (gone == 2i64) { drop err(s, loc, ENC_NOW_NOP, ""); }
+    bool:hinted = ((raw cell(rows, row, ROW_MORE)) & FORM2_HINT) != 0i64;
+    if ((pfx & (PFX_TAKEN | PFX_NOTTAKEN)) != 0i32 && !hinted) {
+        drop err(s, loc, ENC_HINT_DROPPED, "a branch hint is for conditional jumps");
+    }
+    if ((pfx & PFX_NOTRACK) != 0i32 && !(raw takes_notrack(rows, row))) {
+        drop err(s, loc, ENC_HINT_DROPPED, "notrack is for near jumps and calls through a register or memory");
+    }
+    int64:seg = is (g.mem >= 0i64 && g.ea.seg >= 0i64) : g.ea.seg : (((pfx / PFX_SEG) & PFX_SEG_MASK) => int64) - 1i64;
+    // cs and ds in front of a conditional jump are its hints.
+    if (g.bits == 64i64 && seg >= 0i64 && seg < 4i64 && !(hinted && (seg == 1i64 || seg == 3i64))) { drop err(s, loc, ENC_SEG_IGNORED, ""); }
+    if (g.mem < 0i64 || g.ea.base.v != NO_REG.v || g.ea.index.v != NO_REG.v || g.bits != 64i64) { pass NIL; }
+    if (g.ea.rel && g.disp.class == ValueClass.Abs && g.ea.wrt == WrtKind.None) { drop err(s, loc, EA_ABSOLUTE, ""); }
+    if (g.ea.width == DispWidth.Qword && (raw cell(rows, row, ROW_OPS + g.mem)) != OP_MOFFS) { drop err(s, loc, EA_DISPSIZE, ""); }
+    pass NIL;
+};
+
+// The reasons a form is passed over, the most telling one the highest.
+fixed int64:FITS      = 0i64;
+fixed int64:NO_KIND   = 1i64;
+fixed int64:NO_SIZE   = 2i64;
+fixed int64:NO_MARK   = 3i64;
+fixed int64:NO_MODE   = 4i64;
+fixed int64:NO_CPU    = 5i64;
+fixed int64:NO_REX    = 6i64;
+fixed int64:NO_BND    = 7i64;
+
+// Whether an immediate can be a form's operand `op`. In the first round a
+// 64-bit mov looks for a form that holds its whole value; if there's none,
+// the second (`loose`) takes one that cuts it.
+func:takes_value = int64(Session->:s, Given->:g, int64:i, int64:op, int64:opsize, SecId:sec, uint8:grown,
+                         bool:loose, Encoded->:out) never fails {
+    StoredOp:o = g.ops[i];
+    Value:v = g.values[i];
+    bool:plain = v.class == ValueClass.Abs;
+    int64:size = o.size => int64;
+    if ((op == OP_SHORT || op == OP_LOOP || (op >= OP_NEAR16 && op <= OP_NEAR64)) && g.bits == 64i64 && (g.prefixes & PFX_O16) != 0i32) { pass NO_MODE; }
+    if (op == OP_SHORT || op == OP_LOOP) {
+        // Here a size word is about the operand size, and `byte` is `short`.
+        if (o.hint == Hint.Far || o.hint == Hint.To) { pass NO_KIND; }
+        // In 64-bit code dword asks for a 32-bit distance, which a byte still replaces.
+        if (g.bits == 64i64 && size == 4i64 && o.hint != Hint.Short && op == OP_SHORT) { size = 8i64; }
+        if (size <= 1i64) { size = is (g.bits == 64i64 && opsize != 1i64) : 8i64 : g.operand_bytes; }
+        if (size != (is (opsize == 1i64) : 2i64 : (is (opsize == 2i64) : 4i64 : 8i64))) { pass NO_SIZE; }
+        if (o.hint == Hint.Short || o.size == 1i8 || op == OP_LOOP) { pass FITS; }
+        if (o.strict || o.ea_idx >= 0i32) { pass NO_KIND; }
+        // Layout knows better about another section, but not before it has seen the name.
+        if (v.class != ValueClass.Sec && !g.moves[i]) { pass NO_KIND; }
+        out.asked_imm = o.imm;
+        pass is (raw short_form(out, grown, CH_SHORT, true, true)) : FITS : NO_KIND;
+    }
+    if (op >= OP_NEAR16 && op <= OP_NEAR64) {
+        if (o.hint == Hint.Short || o.hint == Hint.Far || o.hint == Hint.To) { pass NO_KIND; }
+        pass is (raw takes_size(op, size, false)) : FITS : NO_SIZE;
+    }
+    if (op < OP_UNITY || op > OP_UDWORD64 || o.hint == Hint.Far || o.hint == Hint.To) { pass NO_KIND; }
+    if (!(raw takes_size(op, size, o.strict))) { pass is (op == OP_UNITY) : NO_KIND : NO_SIZE; }
+    if (op == OP_UNITY) {
+        if (s.opt.optimize == 0i64 && size > 0i64) { pass NO_KIND; }
+        if (!plain) { pass NO_KIND; }
+        out.asked_imm = o.imm;
+        pass is (raw short_form(out, grown, CH_ONE, g.moves[i], v.bits == 1u64)) : FITS : NO_KIND;
+    }
+    if (op >= OP_SBYTE16 && op <= OP_SBYTE64) {
+        if (size == 1i64) { pass FITS; }
+        if (!plain) { pass NO_KIND; }
+        int64:bytes = 2i64 << (op - OP_SBYTE16);
+        out.asked_imm = o.imm;
+        out.imm_size = bytes =>! int8;
+        pass is (raw short_form(out, grown, CH_BYTE, g.moves[i], raw fits_signed_byte(v.bits, bytes))) : FITS : NO_KIND;
+    }
+    if (op == OP_UDWORD64) {
+        if (!plain) { pass NO_KIND; }
+        out.asked_imm = o.imm;
+        pass is (raw short_form(out, grown, CH_ZEXT, g.moves[i], raw fits_u32(v.bits))) : FITS : NO_KIND;
+    }
+    if (op == OP_SDWORD64 && !loose && size != 4i64) {
+        if (!plain || o.strict) { pass NO_KIND; }
+        out.asked_imm = o.imm;
+        pass is (raw short_form(out, grown, CH_SEXT, g.moves[i], raw fits_i32s(v.bits))) : FITS : NO_KIND;
+    }
+    pass FITS;
+};
+
+// Whether the memory operand can be a form's operand `op`.
+func:takes_address = int64(Given->:g, int64:rows, StoredOp:o, int64:op, int64:bcst) never fails {
+    int64:whole = raw memory_size(op);
+    if (whole < 0i64) { pass NO_KIND; }
+    // `far` means something only where there are two ways to go.
+    bool:far_op = op >= OP_FARMEM16 && op <= OP_FARMEM64;
+    if (far_op && o.hint != Hint.Far) { pass NO_KIND; }
+    if (!far_op && (o.hint == Hint.Far || o.hint == Hint.Short) && (rows + 1i64 == MNEM_CALL.i || rows + 1i64 == MNEM_JMP.i)) { pass NO_KIND; }
+    if (o.hint == Hint.Far && (op == OP_RMSEL || rows + 1i64 == MNEM_LKGS.i || rows + 1i64 == MNEM_JMPE.i)) { pass NO_KIND; }
+    if (o.hint == Hint.To) { pass NO_KIND; }
+    int64:vector = is (g.ea.index.v == NO_REG.v) : 0i64 : raw reg_class(g.ea.index);
+    if (vector < REG_XMM) { vector = 0i64; }
+    int64:wanted = is (op == OP_XMEM) : REG_XMM : (is (op == OP_YMEM) : REG_YMM : (is (op == OP_ZMEM) : REG_ZMM : 0i64));
+    if (vector != wanted) { pass NO_KIND; }
+    if (op == OP_MOFFS) {
+        if (g.ea.base.v != NO_REG.v || g.ea.index.v != NO_REG.v || g.ea.rel) { pass NO_KIND; }
+        if (g.bits == 64i64 && (g.ea.width == DispWidth.Qword) == (g.ea.addr_size == 4i64)) { pass NO_KIND; }
+        if (g.mem == 0i64 && (g.prefixes & (PFX_XACQUIRE | PFX_XRELEASE)) != 0i32) { pass NO_KIND; }
+        if (g.ea.width == DispWidth.Byte) { pass NO_KIND; }
+        pass FITS;
+    }
+    int64:size = o.size => int64;
+    if (g.deco.bcst != 0i8) {
+        if (bcst == 0i64) { pass NO_MARK; }
+        int64:element = 1i64 << bcst;
+        if (whole != 0i64 && (g.deco.bcst => int64) * element != whole) { pass NO_MARK; }
+        pass is (size == 0i64 || size == element) : FITS : NO_SIZE;
+    }
+    pass is (size == 0i64 || whole == 0i64 || size == whole) : FITS : NO_SIZE;
+};
+
+// Which of the written operands stands at a form's operand `k`, when the
+// form's `star` operand (one more than its place, or 0) was left out: the
+// one before it, or -1 for a destination that isn't there.
+func:written = int64(int64:k, int64:star) never fails {
+    if (star == 0i64 || k < star - 1i64) { pass k; }
+    pass k - 1i64;
+};
+
+// Whether the form at `row` takes what's written.
+func:fits = int64(Session->:s, Given->:g, int64:rows, int64:row, SecId:sec, uint8:grown, bool:loose,
+                  Encoded->:out) never fails {
+    int64:n = raw cell(rows, row, ROW_NOPS);
+    int64:star = 0i64;
+    if (n != g.count) {
+        star = raw cell(rows, row, ROW_STAR);
+        if (star == 0i64 || n != g.count + 1i64) { pass NO_KIND; }
+    }
+    int64:why = FITS;
+    int64:bcst = raw cell(rows, row, ROW_BCST);
+    int64:flags = raw cell(rows, row, ROW_FLAGS);
+    int64:opsize = raw cell(rows, row, ROW_OPSIZE);
+    for (int64:k in 0i64...n) {
+        int64:i = raw written(k, star);
+        if (i < 0i64) { continue; }
+        int64:op = raw cell(rows, row, ROW_OPS + k);
+        StoredOp:o = g.ops[i];
+        int64:this = NO_KIND;
+        pick (o.kind) {
+            (OperandKind.RegOp) {
+                if ((o.hint == Hint.To) == (op == OP_STTO) && (o.hint == Hint.Auto || o.hint == Hint.To || o.hint == Hint.Near) &&
+                    raw takes_reg(op, o.reg)) { this = FITS; }
+            },
+            (OperandKind.MemOp) { this = raw takes_address(g, rows, o, op, bcst); },
+            (OperandKind.ImmOp) {
+                if (op == OP_DFV) {
+                    bool:sized = o.size == 0i8 || (!o.strict && s.opt.optimize > 0i64);
+                    if (sized && g.values[i].class == ValueClass.Abs && g.values[i].bits <= 15u64) { this = FITS; }
+                }
+                // o32 is allowed in front of a push that comes to a byte, but not of `push byte`.
+                else if (o.size == 1i8 && g.bits == 64i64 && (g.prefixes & PFX_O32) != 0i32 && rows + 1i64 == MNEM_PUSH.i) { this = NO_MODE; }
+                else { this = raw takes_value(s, g, i, op, opsize, sec, grown, loose, out); }
+            },
+            (OperandKind.FarOp) {
+                if (op == OP_FAR16 || op == OP_FAR32) { this = is (raw takes_size(op, o.size => int64, false)) : FITS : NO_SIZE; }
+            },
+            (OperandKind.FlagsOp) { if (op == OP_DFV) { this = FITS; } }
+        }
+        if (this == FITS && (flags & FORM_OSIZE) != 0i64 && o.size == 4i8 && op == OP_SDWORD64) { this = NO_SIZE; }
+        if (this == FITS && (flags & FORM_OSIZE) != 0i64 && o.size == 0i8 && o.kind != OperandKind.RegOp) {
+            int64:own = raw mode_sized(op);
+            if (own != 0i64 && own != g.operand_bytes) { this = NO_SIZE; }
+        }
+        if (this == NO_KIND) { pass NO_KIND; }
+        if (this > why) { why = this; }
+    }
+    if (why != FITS) { pass why; }
+    // A register that is an address itself wants the other one as wide.
+    int64:asize = raw cell(rows, row, ROW_ASIZE);
+    if ((asize & 8i64) != 0i64 && s.opt.optimize < 2i64) { pass NO_KIND; }
+    asize = asize & 3i64;
+    if (asize != 0i64 && g.mem >= 0i64 && (g.ea.base.v != NO_REG.v || g.ea.index.v != NO_REG.v) && g.ea.addr_size != (1i64 << asize)) {
+        pass NO_SIZE;
+    }
+
+    // The {decorations}, and the kind of prefix they and the registers want.
+    int64:enc = raw cell(rows, row, ROW_ENC);
+    int64:marks = raw cell(rows, row, ROW_MARKS);
+    int64:more = raw cell(rows, row, ROW_MORE);
+    int8:want = g.deco.enc;
+    if (g.deco.mask != 0i8 && (marks & MARK_MASK) == 0i64) { pass NO_MARK; }
+    if (g.deco.zero && (marks & MARK_ZERO) == 0i64) { pass NO_MARK; }
+    if (g.deco.bcst != 0i8 && (g.mem < 0i64 || bcst == 0i64)) { pass NO_MARK; }
+    if (g.deco.round != 0i8 && (g.mem >= 0i64 || (marks & (is (g.deco.round == 1i8) : MARK_SAE : MARK_ROUND)) == 0i64)) {
+        pass NO_MARK;
+    }
+    if ((g.prefixes & PFX_BND) != 0i32 && (flags & FORM_BND) == 0i64) { pass NO_BND; }
+    // F2 in front of these is bnd, and has to be called that.
+    if ((g.prefixes & PFX_REPNE) != 0i32 && (flags & FORM_BND) != 0i64) { pass NO_BND; }
+    if (g.deco.nf && (more & FORM2_FLAGS) != 0i64 && (more & FORM2_CAN_NF) == 0i64) { pass NO_MARK; }
+    if (g.deco.nf && s.opt.optimize < 2i64 && (more & FORM2_CAN_NF) == 0i64 && (flags & FORM_NF) == 0i64) { pass NO_MARK; }
+    if (g.deco.nf && enc == ENC_LEGACY && (more & (FORM2_FLAGS | FORM2_CAN_NF)) != 0i64) { pass NO_MARK; }
+    if (!g.deco.nf && (flags & FORM_NF) != 0i64) { pass NO_MARK; }
+    if (want >= WANT_VEX && want <= WANT_VEX3 && enc != ENC_VEX && enc != ENC_XOP) { pass NO_MARK; }
+    if (want == WANT_EVEX && enc != ENC_EVEX) { pass NO_MARK; }
+    if (want >= WANT_REX && enc != ENC_LEGACY && enc != ENC_REX2) { pass NO_MARK; }
+    if ((flags & FORM_LATE) != 0i64 && (want < WANT_VEX || want > WANT_VEX3)) { pass NO_MARK; }
+    if (g.mem >= 0i64 && g.ops[g.mem].size == 0i8 && g.deco.bcst == 0i8 && (more & FORM2_SIZED) != 0i64) { pass NO_SIZE; }
+
+    int64:mode = is (g.bits == 64i64) : 4i64 : (is (g.bits == 32i64) : 2i64 : 1i64);
+    if ((raw cell(rows, row, ROW_MODES) & mode) == 0i64) { pass NO_MODE; }
+    if ((raw cell(rows, row, ROW_CPU)) > g.cpu) { pass NO_CPU; }
+    if (g.bits != 64i64 && (g.top_gpr > 7i64 || g.top_vector > 7i64 || g.needs_rex || g.has_long)) { pass NO_MODE; }
+    // pinsrb's register is a 32-bit one whatever its name says.
+    if (g.has_hi && (enc != ENC_LEGACY || (raw cell(rows, row, ROW_MAP)) == 3i64)) { pass NO_REX; }
+    if (g.top_vector > 15i64 && enc != ENC_EVEX) { pass NO_MARK; }
+    if (g.top_gpr > 15i64 && enc != ENC_EVEX && ((flags & FORM_NOAPX) != 0i64 || enc == ENC_VEX || enc == ENC_XOP ||
+        (raw cell(rows, row, ROW_MAP)) > 1i64)) { pass NO_MARK; }
+    pass FITS;
+};
+
+func:put = NIL(Encoded->:e, uint8:b) never fails {
+    if (e.count < 40i64) { e.bytes[e.count] = b; e.count += 1i64; }
+    pass NIL;
+};
+
+func:put_le = NIL(Encoded->:e, uint64:v, int64:width) never fails {
+    for (int64:i in 0i64...width) { drop put(e, (v >> ((i * 8i64) =>! uint64)) =>! uint8); }
+    pass NIL;
+};
+
+func:write_le_at = NIL(Encoded->:e, int64:at, uint64:v, int64:width) never fails {
+    for (int64:i in 0i64...width) { e.bytes[at + i] = (v >> ((i * 8i64) =>! uint64)) =>! uint8; }
+    pass NIL;
+};
+
+func:add_field = NIL(Encoded->:e, EncField:f) never fails {
+    if (e.field_count < 3i64) { e.fields[e.field_count] = f; e.field_count += 1i64; }
+    pass NIL;
 };
 
 func:seg_byte = uint8(int64:seg) never fails {
@@ -199,431 +417,511 @@ func:seg_byte = uint8(int64:seg) never fails {
     }
 };
 
-// Only a target that can be patched here can use a short branch. No
-// supported ELF relocation fits in that byte.
-pub func:local_target = bool(Session->:s, Value:v, SecId:sec) never fails {
-    if (v.class == ValueClass.Abs) { pass s.opt.format == OutFormat.Elf64; }
-    pass v.class == ValueClass.Sec && v.sec.i == sec.i &&
-         (v.sym.i == 0i64 || s.syms[v.sym.i].bind != 2u8);
+func:scale_log2 = uint8(int64:scale) never fails {
+    pass is (scale == 8i64) : 3u8 : (is (scale == 4i64) : 2u8 : (is (scale == 2i64) : 1u8 : 0u8));
 };
 
-// 0 fits, 1 doesn't, 2 a high byte register where REX is needed, 3 a prefix
-// the row doesn't allow, 4 a displacement out of its width, 5 a branch
-// out of its width, 6 a short branch out of reach, 7 a narrow relocation.
-func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uint64:at, int64:bits,
-                      Widths:widths, EncodeMode:mode, Encoded->:out) never fails {
-    bool:sizing = mode != EncodeMode.Write;
-    bool:probe = mode == EncodeMode.Probe;
-    int64:nops = (<-insn).op_count;
-    // The immediate values first: matching asks what fits.
-    Value[2]:ivals = [ABS_ZERO, ABS_ZERO];
-    ExprId[2]:iexprs = [NO_EXPR, NO_EXPR];
-    int64:i0 = raw at_route(row, OperandRoute.Imm0, nops);
-    int64:i1 = raw at_route(row, OperandRoute.Imm1, nops);
-    if (i0 >= 0i64) {
-        iexprs[0i64] = (<-insn).ops[i0].imm;
-        ivals[0i64] = raw eval_expr(s, iexprs[0i64], sec, at);
-    }
-    if (i1 >= 0i64) {
-        iexprs[1i64] = (<-insn).ops[i1].imm;
-        ivals[1i64] = raw eval_expr(s, iexprs[1i64], sec, at);
-    }
-    // And `mov rax, sym` in particular is the whole 64-bit form, not the
-    // shorter sign-extending one: the C7 row serves a register only when
-    // a dword was said out loud (doc 01 section 4 again).
-    if ((<-insn).mnem.i == MNEM_MOV.i && nops >= 1i64) {
-        int64:rm_here = raw at_route(row, OperandRoute.ModRmRm, nops);
-        if (rm_here >= 0i64 && (<-insn).ops[rm_here].kind == OperandKind.RegOp &&
-            (raw reg_size((<-insn).ops[rm_here].reg)) == 8i64) {
-            for (int64:i in 0i64...nops) {
-                if ((<-insn).ops[i].kind == OperandKind.ImmOp && (<-insn).ops[i].size == 0i64) {
-                    Value:v = is (i == i0) : ivals[0i64] : ivals[1i64];
-                    if (v.class != ValueClass.Abs) { pass 1i64; }
-                }
-            }
-        }
-    }
-    // A symbol for a 64-bit destination is written whole or sign-extended,
-    // never through the zero-extending 32-bit row: `mov rax, sym` is
-    // 48 B8 with R_X86_64_64 (doc 01 section 4).
-    if (nops >= 1i64 && ((<-row).ops[0i64] == OperandPat.Reg64 || (<-row).ops[0i64] == OperandPat.Rm64)) {
-        for (int64:i in 0i64...nops) {
-            if ((<-insn).ops[i].kind == OperandKind.ImmOp) {
-                ImmKind:ik = is (i == i0) : (<-row).imm[0i64] : (<-row).imm[1i64];
-                Value:v = is (i == i0) : ivals[0i64] : ivals[1i64];
-                if (ik == ImmKind.Id && (v.class != ValueClass.Abs || (!probe && !(raw fits_u32(v.bits))))) { pass 1i64; }
-            }
-        }
-    }
-    // `mov rax, dword sym` is the sign-extending form: a dword said out
-    // loud for a 64-bit destination refuses the zero-extending rows.
-    if (nops >= 1i64 && (<-insn).ops[0i64].kind == OperandKind.RegOp &&
-        (raw reg_size((<-insn).ops[0i64].reg)) == 8i64) {
-        for (int64:i in 0i64...nops) {
-            if ((<-insn).ops[i].kind == OperandKind.ImmOp && (<-insn).ops[i].size == 4i64) {
-                ImmKind:ik = is (i == i0) : (<-row).imm[0i64] : (<-row).imm[1i64];
-                if (ik == ImmKind.Id) { pass 1i64; }
-            }
-        }
-    }
-    for (int64:i in 0i64...nops) {
-        Value:v = ABS_ZERO;
-        ImmKind:ik = ImmKind.None;
-        if (i == i0) { v = ivals[0i64]; ik = (<-row).imm[0i64]; }
-        if (i == i1) { v = ivals[1i64]; ik = (<-row).imm[1i64]; }
-        if ((<-insn).ops[i].branch == BranchHint.Short && ik != ImmKind.Rel8) { pass 1i64; }
-        if ((<-insn).ops[i].branch == BranchHint.Near && ik != ImmKind.Rel32 && ik != ImmKind.Rel16 &&
-            !(ik == ImmKind.None && ((<-insn).mnem.i == MNEM_CALL.i || (<-insn).mnem.i == MNEM_JMP.i))) {
-            pass 1i64;
-        }
-        if (!(raw pat_matches((<-row).ops[i], (<-insn).ops[i], (<-row).opsize, v, ik, probe))) { pass 1i64; }
-        if (ik == ImmKind.Rel8 && ((<-insn).ops[i].ea.wrt != WrtKind.None ||
-            (s.opt.format == OutFormat.Elf64 && !(raw local_target(s, v, sec))))) {
-            pass 7i64;
-        }
-        if (s.opt.format == OutFormat.Elf64 && v.class != ValueClass.Abs &&
-            (ik == ImmKind.Ib || ik == ImmKind.IbSigned || ik == ImmKind.Iw)) {
-            pass 7i64;
-        }
-    }
-    // In 16/32/64-bit modes, bare `push imm` uses the mode's default stack
-    // width unless an explicit size word (word/dword) overrode it.
-    if ((<-insn).mnem.i == MNEM_PUSH.i && nops == 1i64 && (<-insn).ops[0i64].kind == OperandKind.ImmOp &&
-        (<-insn).ops[0i64].size == 0i64 && (<-row).opsize != OpSize.Fixed) {
-        if (bits == 16i64 && (<-row).opsize != OpSize.O16) { pass 1i64; }
-        if (bits == 32i64 && (<-row).opsize != OpSize.O32) { pass 1i64; }
-        if (bits == 64i64 && (<-row).opsize != OpSize.Default64) { pass 1i64; }
-    }
-    // Prefixes the row doesn't allow.
-    if (((<-insn).prefixes & ~(<-row).allow) != 0u8) { pass 3i64; }
-    int64:rm_at = raw at_route(row, OperandRoute.ModRmRm, nops);
-    int64:reg_at = raw at_route(row, OperandRoute.ModRmReg, nops);
-    // `mov cs, rm16` is invalid on x86.
-    if ((<-insn).mnem.i == MNEM_MOV.i && reg_at == 0i64 &&
-        (raw reg_class((<-insn).ops[0i64].reg)) == REG_SEG &&
-        (raw reg_index((<-insn).ops[0i64].reg)) == 1i64) {
-        pass 1i64;
-    }
-    // A row with a ModR/M reg but no r/m operand of its own (imul's
-    // two-operand form) reads the same register as both.
-    if (rm_at < 0i64 && reg_at >= 0i64 && (<-row).modrm == ModRmKind.SlashR) { rm_at = reg_at; }
-    int64:low3_at = raw at_route(row, OperandRoute.OpcodeLow3, nops);
-    int64:moffs_at = 0i64 - 1i64;
-    for (int64:i in 0i64...nops) { if ((<-row).ops[i] == OperandPat.MemMoffs) { moffs_at = i; } }
-    int64:mem_at = is (rm_at >= 0i64 && (<-insn).ops[rm_at].kind == OperandKind.MemOp) : rm_at : moffs_at;
-    if (((<-insn).prefixes & 01hexu8) != 0u8) {
-        if (rm_at < 0i64 || (<-insn).ops[rm_at].kind != OperandKind.MemOp) { pass 3i64; }
-    }
-    // In 64-bit mode, 0x90 is NOP and does not zero-extend eax into rax,
-    // so `xchg eax, eax` must use the 0x87 ModR/M form (87 C0).
-    if ((<-insn).mnem.i == MNEM_XCHG.i && bits == 64i64 && (<-row).opcode == 090hexu8 &&
-        (<-row).opsize == OpSize.O32 && low3_at >= 0i64 &&
-        (raw reg_index((<-insn).ops[low3_at].reg)) == 0i64) {
-        pass 1i64;
-    }
-    out.count = 0i64;
-    out.fields = [NO_FIELD, NO_FIELD];
-    int64:nfields = 0i64;
-    bool:is_vex = (<-row).enc == EncKind.Vex;
-    int64:vvvv_at = raw at_route(row, OperandRoute.VexVvvv, nops);
-    // The prefix bytes, in the order doc 03 section 2 names. Mandatory F2/F3
-    // opcode prefixes (tzcnt, lzcnt, popcnt, crc32, scalar SSE) sit directly
-    // before REX/0F, after any operand/address size override. A VEX row folds
-    // its own into the VEX bytes; only a segment override and 67 may precede it.
-    if (!is_vex && ((<-insn).prefixes & 01hexu8) != 0u8) { discard(raw pushb(out, 0F0hexu8)); }
-    if (!is_vex && ((<-insn).prefixes & 04hexu8) != 0u8) { discard(raw pushb(out, 0F2hexu8)); }
-    else if (!is_vex && ((<-insn).prefixes & 02hexu8) != 0u8) { discard(raw pushb(out, 0F3hexu8)); }
-    if (mem_at >= 0i64 && (<-insn).ops[mem_at].ea.seg >= 0i64) {
-        discard(raw pushb(out, raw seg_byte((<-insn).ops[mem_at].ea.seg)));
-    }
-    if (!is_vex && raw needs_66(bits, (<-row).opsize, (<-row).prefix)) {
-        discard(raw pushb(out, 066hexu8));
-    }
-    if (mem_at >= 0i64 && raw needs_67(bits, (<-insn).ops[mem_at].ea.addr_size)) {
-        discard(raw pushb(out, 067hexu8));
-    }
-    if (!is_vex && ((<-row).prefix == 0F2hexu8 || (<-row).prefix == 0F3hexu8)) {
-        discard(raw pushb(out, (<-row).prefix));
-    }
-    // REX.
-    bool:w = (<-row).opsize == OpSize.O64;
-    bool:rbit = reg_at >= 0i64 && (raw reg_index((<-insn).ops[reg_at].reg)) >= 8i64;
-    bool:xbit = rm_at >= 0i64 && (<-insn).ops[rm_at].kind == OperandKind.MemOp &&
-                (<-insn).ops[rm_at].ea.index.v != NO_REG.v && (raw reg_index((<-insn).ops[rm_at].ea.index)) >= 8i64;
-    bool:bbit = (rm_at >= 0i64 && (<-insn).ops[rm_at].kind == OperandKind.RegOp &&
-                 (raw reg_index((<-insn).ops[rm_at].reg)) >= 8i64) ||
-                (rm_at >= 0i64 && (<-insn).ops[rm_at].kind == OperandKind.MemOp &&
-                 (<-insn).ops[rm_at].ea.base.v != NO_REG.v && (raw reg_index((<-insn).ops[rm_at].ea.base)) >= 8i64) ||
-                (low3_at >= 0i64 && (raw reg_index((<-insn).ops[low3_at].reg)) >= 8i64);
-    bool:needs = false;
-    bool:has_hi = false;
-    for (int64:i in 0i64...nops) {
-        if ((<-insn).ops[i].kind == OperandKind.RegOp) {
-            if (raw reg_needs_rex((<-insn).ops[i].reg)) { needs = true; }
-            if (raw reg_is_hi((<-insn).ops[i].reg)) { has_hi = true; }
-        }
-    }
-    bool:has_rex = w || rbit || xbit || bbit || needs;
-    if (!is_vex) {
-        if (has_rex && bits != 64i64) { pass 1i64; }
-        if (has_hi && has_rex) { pass 2i64; }
-        if (has_rex) { discard(raw pushb(out, raw pack_rex(w, rbit, xbit, bbit))); }
+func:imm_width = int64(int64:kind) never fails {
+    if (kind == IK_IB || kind == IK_IBS || kind == IK_IBU || kind == IK_IBN || kind == IK_REL8 || kind == IK_ROL) { pass 1i64; }
+    if (kind == IK_IW || kind == IK_REL16) { pass 2i64; }
+    if (kind == IK_ID || kind == IK_IDS || kind == IK_REL32) { pass 4i64; }
+    pass is (kind == IK_IQ) : 8i64 : 0i64;
+};
+
+// The low 2 or 4 bytes of a number, taken to have a sign.
+func:wrapped = uint64(uint64:v, int64:width) never fails {
+    uint64:sign = is (width == 2i64) : 08000hexu64 : 080000000hexu64;
+    uint64:low = v & (sign * 2u64 - 1u64);
+    pass is ((low & sign) != 0u64) : low | ~(sign * 2u64 - 1u64) : low;
+};
+
+// Whether a number is one that an address of `size` bytes can go by.
+func:address_fits = bool(uint64:v, int64:size) never fails {
+    if (size == 8i64) { pass raw fits_i32s(v); }
+    uint64:top = is (size == 2i64) : 0FFFFhexu64 : 0FFFFFFFFhexu64;
+    pass v <= top || v >= ~top + 1u64;
+};
+
+// ModR/M, SIB and displacement of a memory operand. `shift` is the log2 of
+// what a one-byte displacement counts in, and `trailing` how many bytes of
+// the instruction follow. What's wrong with the address is said here.
+func:put_address = NIL(Session->:s, Given->:g, uint8:reg_field, int64:shift, bool:want_sib, int64:trailing,
+                       uint8:grown, Loc:loc, Encoded->:out) never fails {
+    EffAddr:ea = g.ea;
+    Value:d = g.disp;
+    bool:has_base = ea.base.v != NO_REG.v;
+    bool:has_index = ea.index.v != NO_REG.v;
+    bool:small = ea.addr_size == 2i64;
+    bool:use_rel = ea.rel && (d.class != ValueClass.Abs || ea.wrt != WrtKind.None);
+    int64:wide = is (small) : 2i64 : 4i64;
+    int64:base_low = is (has_base) : (raw reg_index(ea.base)) & 7i64 : 5i64;
+    int64:rm = base_low;
+    bool:sib = false;
+    if (small) {
+        rm = raw rm16_of(ea.base, ea.index);
+        if (rm < 0i64 || want_sib) { drop err(s, loc, EA_SHAPE, ""); pass NIL; }
     } else {
-        if (bits != 64i64 && (rbit || xbit || bbit)) { pass 1i64; }
-        // The VEX bytes: two when nothing needs the third.
-        uint8:pp = is ((<-row).prefix == 066hexu8) : 1u8 :
-                   (is ((<-row).prefix == 0F3hexu8) : 2u8 : (is ((<-row).prefix == 0F2hexu8) : 3u8 : 0u8));
-        bool:vl = false;
-        if ((<-row).vex_l == VexL.L1) { vl = true; }
-        if ((<-row).vex_l == VexL.Lig && reg_at >= 0i64 && (raw reg_size((<-insn).ops[reg_at].reg)) == 32i64) { vl = true; }
-        bool:vw = (<-row).vex_w == VexW.W1;
-        int64:vv_idx = 0i64;
-        if ((<-row).vvvv == VvvvUse.Used) {
-            if (vvvv_at >= 0i64) { vv_idx = raw reg_index((<-insn).ops[vvvv_at].reg); }
-            else if (reg_at >= 0i64) { vv_idx = raw reg_index((<-insn).ops[reg_at].reg); }
-            else if (rm_at >= 0i64) { vv_idx = raw reg_index((<-insn).ops[rm_at].reg); }
-        }
-        uint8:vvvv_bits = (vv_idx & 15i64) =>! uint8;
-        if ((<-row).map == 1u8 && !vw && !xbit && !bbit) {
-            uint16:v2 = raw pack_vex2(rbit, vvvv_bits, vl, pp);
-            discard(raw pushb(out, ((v2 >> 8u16) & 0FFhexu16) =>! uint8));
-            discard(raw pushb(out, (v2 & 0FFhexu16) =>! uint8));
-        } else {
-            uint8:mm = is ((<-row).map == 2u8) : 2u8 : (is ((<-row).map == 3u8) : 3u8 : 1u8);
-            uint32:v3 = raw pack_vex3(rbit, xbit, bbit, mm, vw, vvvv_bits, vl, pp);
-            discard(raw pushb(out, ((v3 >> 16u32) & 0FFhexu32) =>! uint8));
-            discard(raw pushb(out, ((v3 >> 8u32) & 0FFhexu32) =>! uint8));
-            discard(raw pushb(out, (v3 & 0FFhexu32) =>! uint8));
+        sib = has_index || (has_base && base_low == 4i64) || (g.bits == 64i64 && !has_base && !use_rel) || want_sib;
+        if (sib) { rm = 4i64; }
+    }
+
+    // How wide the displacement is.
+    int64:width = wide;
+    if (has_base || (small && has_index)) {
+        bool:needs_one = is (small) : rm == 6i64 : base_low == 5i64;
+        bool:plain = d.class == ValueClass.Abs;
+        uint64:step = 1u64 << (shift =>! uint64);
+        uint64:whole = raw wrapped(d.bits, wide);
+        bool:fits8 = (whole & (step - 1u64)) == 0u64 && raw fits_i8(((whole =>! int64) >> shift) =>! uint64);
+        if (ea.width == DispWidth.Byte) { width = 1i64; }
+        else if (ea.width != DispWidth.Free) { width = wide; }
+        else if (ea.disp.i == 0i64) { width = is (needs_one) : 1i64 : 0i64; }
+        else if (plain && ea.wrt == WrtKind.None) {
+            out.asked_disp = ea.disp;
+            out.disp_shift = shift =>! int8;
+            if (!needs_one && raw short_form(out, grown, CH_ZERO, g.disp_moves, whole == 0u64)) { width = 0i64; }
+            else if (raw short_form(out, grown, CH_DISP8, g.disp_moves, fits8)) { width = 1i64; }
         }
     }
+    uint8:mod_bits = is (!(has_base || (small && has_index)) || width == 0i64) : 0u8 : (is (width == 1i64) : 1u8 : 2u8);
+    drop put(out, raw pack_modrm(mod_bits, reg_field, rm =>! uint8));
+    if (sib) {
+        uint8:index_bits = is (has_index) : (raw reg_index(ea.index)) =>! uint8 : 4u8;
+        drop put(out, raw pack_sib(raw scale_log2(ea.scale), index_bits, base_low =>! uint8));
+    }
+    // Addresses of 16 and 32 bits wrap around, so nothing is lost when a
+    // short form does for a big number there.
+    bool:whole_fits = raw address_fits(d.bits, ea.addr_size) || (width < wide && ea.width != DispWidth.Byte && ea.addr_size != 8i64);
+    if (d.class == ValueClass.Abs && !whole_fits) { drop err(s, loc, EA_CUT, ""); }
+    if (width == 0i64) { pass NIL; }
+
+    uint64:value = is (d.class == ValueClass.Abs && ea.addr_size != 8i64) : raw wrapped(d.bits, wide) : d.bits;
+    if (width == 1i64 && shift > 0i64) {
+        // The processor multiplies this byte by the operand's size.
+        uint64:step = 1u64 << (shift =>! uint64);
+        if (d.class != ValueClass.Abs || (value & (step - 1u64)) != 0u64) {
+            drop err(s, loc, EA_SHAPE, `a one-byte displacement here counts in steps of &{step}`);
+        }
+        value = ((value =>! int64) >> shift) =>! uint64;
+    }
+    if (d.class == ValueClass.Abs && width == 1i64 && whole_fits && !(raw fits_i8(value))) { drop err(s, loc, EA_CUT, ""); }
+    drop add_field(out, EncField{
+        at: out.count, width: width, kind: FieldKind.DispField, value: d, bytes_after: trailing,
+        wrt: ea.wrt, is_signed: width == 1i64 || (width == 4i64 && ea.addr_size == 8i64), pc_rel: use_rel });
+    drop put_le(out, value, width);
+    pass NIL;
+};
+
+// The operand that goes to a place of a form, or -1.
+func:operand_at = int64(int64:rows, int64:row, int64:n, int64:star, int64:place) never fails {
+    for (int64:k in 0i64...n) {
+        if ((raw cell(rows, row, ROW_ROUTES + k)) == place) { pass raw written(k, star); }
+    }
+    pass 0i64 - 1i64;
+};
+
+func:number_of = uint8(Given->:g, int64:i) never fails {
+    if (i < 0i64 || g.ops[i].kind != OperandKind.RegOp) { pass 0u8; }
+    pass (raw reg_index(g.ops[i].reg)) =>! uint8;
+};
+
+func:dword_form = bool(int64:rows, int64:row) never fails {
+    for (int64:k in 0i64...(raw cell(rows, row, ROW_NOPS))) {
+        int64:op = raw cell(rows, row, ROW_OPS + k);
+        if (op == OP_REG32 || op == OP_RM32) { pass true; }
+    }
+    pass false;
+};
+
+// Writes the bytes of a form that fits. What's returned is why it can't be
+// after all, or FITS.
+func:write_form = int64(Session->:s, Given->:g, int64:rows, int64:row, uint8:grown, Loc:loc, Encoded->:out) never fails {
+    int64:n = raw cell(rows, row, ROW_NOPS);
+    int64:star = is (n == g.count) : 0i64 : raw cell(rows, row, ROW_STAR);
+    int64:enc = raw cell(rows, row, ROW_ENC);
+    int64:pp = raw cell(rows, row, ROW_PP);
+    int64:map = raw cell(rows, row, ROW_MAP);
+    int64:opsize = raw cell(rows, row, ROW_OPSIZE);
+    int64:flags = raw cell(rows, row, ROW_FLAGS);
+    int64:more = raw cell(rows, row, ROW_MORE);
+    int64:wl = raw cell(rows, row, ROW_WL);
+    int32:pfx = g.prefixes;
+    if ((pfx & PFX_AUTO_BND) != 0i32 && (flags & FORM_BND) != 0i64) { pfx = pfx | PFX_BND; }
+    bool:legacy = enc == ENC_LEGACY || enc == ENC_REX2;
+    bool:beyond = false;
+
+    int64:reg_at = raw operand_at(rows, row, n, star, AT_REG);
+    int64:rm_at = raw operand_at(rows, row, n, star, AT_RM);
+    int64:low_at = raw operand_at(rows, row, n, star, AT_LOW3);
+    int64:v_at = raw operand_at(rows, row, n, star, AT_VVVV);
+    int64:is4_at = raw operand_at(rows, row, n, star, AT_IS4);
+    int64:moffs_at = raw operand_at(rows, row, n, star, AT_MOFFS);
+    bool:memory = rm_at >= 0i64 && rm_at == g.mem;
+    uint8:r = raw number_of(g, reg_at);
+    uint8:v = raw number_of(g, v_at);
+    uint8:b = is (low_at >= 0i64) : raw number_of(g, low_at) : raw number_of(g, rm_at);
+    uint8:x = 0u8;
+    if (memory) {
+        b = is (g.ea.base.v == NO_REG.v) : 0u8 : (raw reg_index(g.ea.base)) =>! uint8;
+        x = is (g.ea.index.v == NO_REG.v) : 0u8 : (raw reg_index(g.ea.index)) =>! uint8;
+    }
+    if (v_at < 0i64) {
+        v = 0u8;
+        for (int64:i in 0i64...g.count) {
+            if ((raw cell(rows, row, ROW_OPS + i)) != OP_DFV) { continue; }
+            v = ~(is (g.ops[i].kind == OperandKind.FlagsOp) : g.ops[i].reg.v =>! uint8 : g.values[i].bits =>! uint8) & 0Fhexu8;
+        }
+    }
+
+    // The plain prefixes, in the order NASM writes them.
+    int64:own = (raw cell(rows, row, ROW_ASIZE)) & 3i64;
+    int64:address = is (g.mem >= 0i64) : g.ea.addr_size : 0i64;
+    if (address == 0i64 || (own != 0i64 && g.ea.base.v == NO_REG.v && g.ea.index.v == NO_REG.v)) {
+        address = is (own == 1i64) : 2i64 : (is (own == 2i64) : 4i64 : g.bits / 8i64);
+        if ((pfx & PFX_A16) != 0i32) { address = 2i64; }
+        if ((pfx & PFX_A32) != 0i32) { address = 4i64; }
+        if (g.mem >= 0i64) { g.ea.addr_size = address; }
+    }
+    if ((pfx & PFX_WAIT) != 0i32 || (pp & 4i64) != 0i64) { drop put(out, 09Bhexu8); }
+    int64:seg = (((pfx / PFX_SEG) & PFX_SEG_MASK) => int64) - 1i64;
+    if (g.mem >= 0i64 && g.ea.seg >= 0i64) { seg = g.ea.seg; }
+    if (((raw cell(rows, row, ROW_MORE)) & FORM2_HINT) != 0i64) {
+        if ((pfx & PFX_TAKEN) != 0i32) { seg = 3i64; }
+        if ((pfx & PFX_NOTTAKEN) != 0i32) { seg = 1i64; }
+    }
+    if ((pfx & PFX_NOTRACK) != 0i32 && raw takes_notrack(rows, row)) { seg = 3i64; }
+    if (seg >= 0i64) { drop put(out, raw seg_byte(seg)); }
+    if (address != g.bits / 8i64) { drop put(out, 067hexu8); }
+    if ((pfx & PFX_LOCK) != 0i32) { drop put(out, 0F0hexu8); }
+    bool:w = (wl & 1i64) != 0i64;
+    bool:fixed_size = ((raw cell(rows, row, ROW_ASIZE)) & 4i64) != 0i64;     // o64 adds nothing
+    if (legacy) {
+        bool:small = is (opsize == 1i64) : g.bits != 16i64 : opsize == 2i64 && g.bits == 16i64;
+        if (s.opt.optimize < 2i64 && ((raw cell(rows, row, ROW_ASIZE)) & 16i64) != 0i64) {
+            int64:of = raw register_size(g);
+            small = of == 2i64 && g.bits != 16i64 || of == 4i64 && g.bits == 16i64;
+            w = of == 8i64 && (pfx & (PFX_O16 | PFX_O32)) == 0i32;
+        }
+        if ((pfx & PFX_O16) != 0i32) { small = g.bits != 16i64; }
+        if ((pfx & PFX_O32) != 0i32) { small = g.bits == 16i64; }
+        if ((pfx & PFX_O64) != 0i32) { small = false; if (!fixed_size) { w = true; } }
+        // In pushp and popp, W isn't about the size.
+        if ((pfx & (PFX_O16 | PFX_O32)) != 0i32 && opsize == 3i64 && enc != ENC_REX2) { w = false; }
+        if ((small && (flags & FORM_NP) == 0i64) || (pp & 3i64) == 1i64) { drop put(out, 066hexu8); }
+        if ((pfx & (PFX_REPNE | PFX_XACQUIRE | PFX_BND)) != 0i32) { drop put(out, 0F2hexu8); }
+        else if ((pfx & (PFX_REP | PFX_XRELEASE)) != 0i32) { drop put(out, 0F3hexu8); }
+        else if ((pp & 3i64) == 2i64) { drop put(out, 0F3hexu8); }
+        else if ((pp & 3i64) == 3i64) { drop put(out, 0F2hexu8); }
+    }
+    if (g.cr8_lock) { drop put(out, 0F0hexu8); }
+
+    // The prefix that carries the registers' high bits.
+    bool:high = r > 7u8 || x > 7u8 || b > 7u8;
+    bool:apx = g.top_gpr > 15i64;
+    int64:shift = raw cell(rows, row, ROW_SHIFT);
+    uint8:ppb = (pp & 3i64) =>! uint8;
+    if (legacy) {
+        if (enc == ENC_REX2 || apx || g.deco.enc == WANT_REX2) {
+            if (g.has_hi) { pass NO_REX; }
+            drop put(out, 0D5hexu8);
+            drop put(out, raw pack_rex2(map == 1i64, w, r, x, b));
+            map = 0i64;
+        } else if (w || high || (g.needs_rex && map != 3i64) || g.deco.enc == WANT_REX) {
+            if (g.has_hi) { pass NO_REX; }
+            if (g.bits != 64i64) { pass NO_MODE; }
+            drop put(out, raw pack_rex(w, r > 7u8, x > 7u8, b > 7u8));
+        }
+    } else if (enc == ENC_EVEX) {
+        uint8:last = raw cell(rows, row, ROW_LAST) =>! uint8;
+        bool:b4 = false;
+        bool:x4 = false;
+        bool:vector_rm = false;
+        if (map == 4i64) {
+            if (star == 1i64) { last = last & 0EFhexu8; }   // no new destination
+            if (g.deco.nf && (more & FORM2_CAN_NF) != 0i64) { last = last | 04hexu8; }
+            if ((pfx & PFX_O64) != 0i32 && !fixed_size && raw dword_form(rows, row)) { w = true; }
+            if (s.opt.optimize < 2i64 && ((raw cell(rows, row, ROW_ASIZE)) & 16i64) != 0i64 && raw register_size(g) == 8i64) { w = true; }
+        } else {
+            uint8:length = (wl >> 1i64) =>! uint8;
+            if (g.deco.round != 0i8) { length = is (g.deco.round == 1i8) : 0u8 : (g.deco.round - 2i8) =>! uint8; }
+            last = (length << 5u8) | (g.deco.mask =>! uint8);
+            if (g.deco.zero) { last = last | 080hexu8; }
+            if (g.deco.bcst != 0i8 || g.deco.round != 0i8) { last = last | 010hexu8; }
+            if (g.deco.nf && (more & FORM2_CAN_NF) != 0i64 && (flags & FORM_NF) == 0i64) { last = last | 04hexu8; }
+            if (g.deco.bcst != 0i8) { shift = raw cell(rows, row, ROW_BCST); }
+        }
+        if (memory) {
+            b4 = b > 15u8;
+            if ((raw reg_class(g.ea.index)) <= REG_GPR64) { x4 = x > 15u8; }
+            else if (x > 15u8) { v = v | 010hexu8; }        // VSIB: V' is the index's fifth bit
+        } else if (rm_at >= 0i64) {
+            vector_rm = (raw reg_class(g.ops[rm_at].reg)) > REG_GPR64;
+            if (vector_rm) { x = b >> 1u8; } else { b4 = b > 15u8; }
+        }
+        uint32:p = raw pack_evex(r, x, b, x4, b4, map =>! uint8, w, v, ppb, last);
+        drop put(out, 062hexu8);
+        drop put(out, ((p >> 16u32) & 0FFhexu32) =>! uint8);
+        drop put(out, ((p >> 8u32) & 0FFhexu32) =>! uint8);
+        drop put(out, (p & 0FFhexu32) =>! uint8);
+        map = 0i64;
+    } else {
+        bool:l = wl > 1i64;
+        if (enc == ENC_VEX && map == 1i64 && !w && x < 8u8 && b < 8u8 && g.deco.enc != WANT_VEX3) {
+            uint16:v2 = raw pack_vex2(r > 7u8, v, l, ppb);
+            drop put(out, (v2 >> 8u16) =>! uint8);
+            drop put(out, (v2 & 0FFhexu16) =>! uint8);
+        } else {
+            if (g.deco.enc == WANT_VEX2) { pass NO_MARK; }
+            uint32:v3 = raw pack_vex3(r > 7u8, x > 7u8, b > 7u8, map =>! uint8, w, v, l, ppb);
+            drop put(out, is (enc == ENC_XOP) : 08Fhexu8 : 0C4hexu8);
+            drop put(out, ((v3 >> 8u32) & 0FFhexu32) =>! uint8);
+            drop put(out, (v3 & 0FFhexu32) =>! uint8);
+        }
+        map = 0i64;
+    }
+
     // The opcode.
-    if (!is_vex && (<-row).map == 1u8) { discard(raw pushb(out, 00Fhexu8)); }
-    if (!is_vex && (<-row).map == 2u8) { discard(raw pushb(out, 00Fhexu8)); discard(raw pushb(out, 038hexu8)); }
-    if (!is_vex && (<-row).map == 3u8) { discard(raw pushb(out, 00Fhexu8)); discard(raw pushb(out, 03Ahexu8)); }
-    uint8:opcode = (<-row).opcode;
-    if (low3_at >= 0i64) { opcode = opcode | (((raw reg_index((<-insn).ops[low3_at].reg)) & 7i64) =>! uint8); }
-    discard(raw pushb(out, opcode));
-    // Direct memory offset (A0..A3 in 16/32-bit modes): no ModR/M byte.
+    if (g.cpu < CPU_386 && enc == ENC_LEGACY && map == 1i64 && (raw cell(rows, row, ROW_OPCODE)) == 8i64) {
+        // Before the 386 only a short distance has a condition: the opposite one jumps over a jmp.
+        if ((opsize == 2i64) != (g.bits == 32i64)) { pass NO_CPU; }
+        drop put(out, 070hexu8 | ((raw cell(rows, row, ROW_OPCODE + 1i64)) =>! uint8 ^ 1u8));
+        drop put(out, is (g.bits == 32i64) : 5u8 : 3u8);
+        map = 0i64;
+        beyond = true;
+    }
+    if (map >= 1i64) { drop put(out, 00Fhexu8); }
+    if (map == 2i64) { drop put(out, 038hexu8); }
+    if (map == 3i64) { drop put(out, 03Ahexu8); }
+    uint8:opcode = (raw cell(rows, row, ROW_OPCODE) * 16i64 + raw cell(rows, row, ROW_OPCODE + 1i64)) =>! uint8;
+    int64:code_at = raw operand_at(rows, row, n, star, AT_CODE);
+    if (beyond) { opcode = 0E9hexu8; }
+    if (code_at >= 0i64) {
+        opcode = (g.values[code_at].bits & 0FFhexu64) =>! uint8;
+        if (g.values[code_at].class != ValueClass.Abs) { drop err(s, loc, EXP_FORWARD, "an opcode"); }
+        if (g.values[code_at].bits != 0Dhexu64 && (g.values[code_at].bits & ~7u64) != 018hexu64) { drop err(s, loc, ENC_HINT_NOP, ""); }
+    }
+    drop put(out, is (low_at >= 0i64) : opcode | (b & 7u8) : opcode);
+    int64[2]:kinds = [raw cell(rows, row, ROW_IMMS), raw cell(rows, row, ROW_IMMS + 1i64)];
+    bool:tail = ((raw cell(rows, row, ROW_TAIL)) & 1i64) != 0i64;
+    uint8:spare = (raw cell(rows, row, ROW_SPARE) * 16i64 + raw cell(rows, row, ROW_SPARE + 1i64)) =>! uint8;
+    int64:trailing = (raw imm_width(kinds[0i64])) + (raw imm_width(kinds[1i64])) + (is (tail || is4_at >= 0i64) : 1i64 : 0i64);
+
     if (moffs_at >= 0i64) {
-        Operand:mo = (<-insn).ops[moffs_at];
-        Value:disp_val = ABS_ZERO;
-        if (mo.ea.disp.i != 0i64) { disp_val = raw eval_expr(s, mo.ea.disp, sec, at); }
-        int64:dwidth = mo.ea.addr_size;
-        if (dwidth != 2i64 && dwidth != 4i64) { pass 1i64; }
-        if (!sizing && disp_val.class == ValueClass.Abs) {
-            if (dwidth == 2i64 && !(raw fits_disp16(disp_val.bits))) { pass 4i64; }
-            if (dwidth == 4i64 && !(raw fits_u32(disp_val.bits)) && !(raw fits_i32s(disp_val.bits))) { pass 4i64; }
-        }
-        ImmKind:dk = is (dwidth == 2i64) : ImmKind.Iw : ImmKind.Id;
-        out.fields[nfields] = EncField{
-            at: out.count, width: dwidth, kind: FieldKind.DispField,
-            value: disp_val, expr: mo.ea.disp, bytes_after: 0i64,
-            wrt: mo.ea.wrt, imm_kind: dk, pc_rel: false };
-        nfields += 1i64;
-        if (!(raw push_le(out, disp_val.bits, dwidth))) { pass 1i64; }
+        int64:width = address;
+        if (g.disp.class == ValueClass.Abs && width < 8i64 && !(raw address_fits(g.disp.bits, width))) { drop err(s, loc, EA_CUT, ""); }
+        drop add_field(out, EncField{
+            at: out.count, width: width, kind: FieldKind.DispField, value: g.disp, bytes_after: 0i64,
+            wrt: g.ea.wrt, is_signed: false, pc_rel: false });
+        drop put_le(out, g.disp.bits, width);
     }
-    // A row whose ModR/M is fixed outright (the fences): mod 3, the
-    // /digit, and r/m 0.
-    if ((<-row).modrm != ModRmKind.None && rm_at < 0i64 && reg_at < 0i64 && (<-row).modrm != ModRmKind.SlashR) {
-        discard(raw pushb(out, raw pack_modrm(3u8, (raw slash_digit((<-row).modrm)) =>! uint8, 0u8)));
+    int64:modrm = raw cell(rows, row, ROW_MODRM);
+    if (modrm == 10i64) { drop put(out, spare); }
+    else if (modrm > 0i64) {
+        uint8:field = is (modrm == 1i64) : r : (modrm - 2i64) =>! uint8;
+        if (memory) {
+            drop put_address(s, g, field, shift, (more & FORM2_SIB) != 0i64, trailing, grown, loc, out);
+        } else { drop put(out, raw pack_modrm(3u8, field, is (low_at >= 0i64) : 0u8 : b)); }
     }
-    // ModR/M, SIB and displacement.
-    if ((<-row).modrm != ModRmKind.None && rm_at >= 0i64) {
-        uint8:reg_field = is ((<-row).modrm == ModRmKind.SlashR) :
-            (((raw reg_index((<-insn).ops[reg_at].reg)) & 7i64) =>! uint8) :
-            ((raw slash_digit((<-row).modrm)) =>! uint8);
-        Operand:rm = (<-insn).ops[rm_at];
-        if (rm.kind == OperandKind.RegOp) {
-            discard(raw pushb(out, raw pack_modrm(3u8, reg_field, ((raw reg_index(rm.reg)) & 7i64) =>! uint8)));
-        } else {
-            Value:disp_val = ABS_ZERO;
-            if (rm.ea.disp.i != 0i64) { disp_val = raw eval_expr(s, rm.ea.disp, sec, at); }
-            int64:dwidth = 0i64;
-            uint8:mod_bits = 0u8;
-            uint8:rm_bits = 5u8;
-            bool:sib = false;
-            uint8:sib_byte = 0u8;
-            int64:trailing = (raw imm_width((<-row).imm[0i64])) + (raw imm_width((<-row).imm[1i64]));
-            bool:use_rel = rm.ea.rel && (disp_val.class != ValueClass.Abs || rm.ea.wrt != WrtKind.None);
-            if (rm.ea.addr_size == 2i64) {
-                int64:rm16 = raw rm16_of(rm.ea.base, rm.ea.index);
-                if (rm16 < 0i64) { pass 1i64; }
-                rm_bits = rm16 =>! uint8;
-                if (rm.ea.base.v == NO_REG.v && rm.ea.index.v == NO_REG.v) {
-                    mod_bits = 0u8; dwidth = 2i64;
-                } else if (widths.disp >= 0i64) {
-                    dwidth = is (widths.disp == 4i64) : 2i64 : widths.disp;
-                    mod_bits = is (dwidth == 0i64) : 0u8 : (is (dwidth == 1i64) : 1u8 : 2u8);
-                } else if (rm.ea.width == DispWidth.Byte) {
-                    mod_bits = 1u8; dwidth = 1i64;
-                } else if (rm.ea.width != DispWidth.Free || disp_val.class != ValueClass.Abs) {
-                    mod_bits = 2u8; dwidth = 2i64;
-                } else if (disp_val.bits == 0u64 && rm16 != 6i64) {
-                    mod_bits = 0u8; dwidth = 0i64;
-                } else if (raw fits_i8(disp_val.bits)) {
-                    mod_bits = 1u8; dwidth = 1i64;
-                } else {
-                    mod_bits = 2u8; dwidth = 2i64;
-                }
-            } else if (use_rel) {
-                mod_bits = 0u8; rm_bits = 5u8; dwidth = 4i64;
-            } else if (rm.ea.base.v == NO_REG.v && rm.ea.index.v == NO_REG.v) {
-                if (bits == 64i64) {
-                    sib = true; sib_byte = raw pack_sib(0u8, 4u8, 5u8);
-                    mod_bits = 0u8; rm_bits = 4u8; dwidth = 4i64;
-                } else {
-                    mod_bits = 0u8; rm_bits = 5u8; dwidth = 4i64;
-                }
-            } else if (rm.ea.base.v == NO_REG.v) {
-                sib = true;
-                sib_byte = raw pack_sib((is (rm.ea.scale == 8i64) : 3u8 : (is (rm.ea.scale == 4i64) : 2u8 : (is (rm.ea.scale == 2i64) : 1u8 : 0u8))),
-                                        ((raw reg_index(rm.ea.index)) & 7i64) =>! uint8, 5u8);
-                mod_bits = 0u8; rm_bits = 4u8; dwidth = 4i64;
-            } else {
-                int64:base_low = (raw reg_index(rm.ea.base)) & 7i64;
-                sib = rm.ea.index.v != NO_REG.v || base_low == 4i64;
-                if (widths.disp >= 0i64) {
-                    dwidth = widths.disp;
-                    mod_bits = is (dwidth == 0i64) : 0u8 : (is (dwidth == 1i64) : 1u8 : 2u8);
-                }
-                else if (rm.ea.width == DispWidth.Byte) { mod_bits = 1u8; dwidth = 1i64; }
-                else if (rm.ea.width == DispWidth.Dword || rm.ea.width == DispWidth.Qword) { mod_bits = 2u8; dwidth = 4i64; }
-                else if (disp_val.class != ValueClass.Abs) { mod_bits = 2u8; dwidth = 4i64; }
-                else if (disp_val.bits == 0u64 && base_low != 5i64) { mod_bits = 0u8; dwidth = 0i64; }
-                else if (raw fits_i8(disp_val.bits)) { mod_bits = 1u8; dwidth = 1i64; }
-                else { mod_bits = 2u8; dwidth = 4i64; }
-                rm_bits = is (sib) : 4u8 : (base_low =>! uint8);
-                if (sib) {
-                    uint8:index_bits = is (rm.ea.index.v == NO_REG.v) : 4u8 : (((raw reg_index(rm.ea.index)) & 7i64) =>! uint8);
-                    sib_byte = raw pack_sib((is (rm.ea.scale == 8i64) : 3u8 : (is (rm.ea.scale == 4i64) : 2u8 : (is (rm.ea.scale == 2i64) : 1u8 : 0u8))),
-                                            index_bits, base_low =>! uint8);
-                }
-            }
-            discard(raw pushb(out, raw pack_modrm(mod_bits, reg_field, rm_bits)));
-            if (sib) { discard(raw pushb(out, sib_byte)); }
-            if (dwidth > 0i64) {
-                if (!sizing && s.opt.format == OutFormat.Elf64 && dwidth == 1i64 && disp_val.class != ValueClass.Abs) { pass 7i64; }
-                if (!sizing && disp_val.class == ValueClass.Abs) {
-                    if (dwidth == 1i64 && !(raw fits_i8(disp_val.bits))) { pass 4i64; }
-                    if (dwidth == 2i64 && !(raw fits_disp16(disp_val.bits))) { pass 4i64; }
-                    if (dwidth == 4i64 && !(raw fits_i32s(disp_val.bits)) &&
-                        !(rm.ea.addr_size == 4i64 && raw fits_u32(disp_val.bits))) { pass 4i64; }
-                }
-                // A 64-bit effective address sign-extends its displacement.
-                ImmKind:dk = is (dwidth == 2i64) : ImmKind.Iw :
-                             (is (rm.ea.addr_size == 4i64) : ImmKind.Id : ImmKind.IdSigned);
-                if (dwidth == 1i64) { dk = ImmKind.IbSigned; }
-                out.fields[nfields] = EncField{
-                    at: out.count, width: dwidth, kind: FieldKind.DispField,
-                    value: disp_val, expr: rm.ea.disp, bytes_after: trailing,
-                    wrt: rm.ea.wrt, imm_kind: dk, pc_rel: use_rel };
-                nfields += 1i64;
-                if (!(raw push_le(out, disp_val.bits, dwidth))) { pass 1i64; }
-            }
-        }
-    }
-    // The immediates, in order.
+
+    // The immediates, in the order they're written.
     for (int64:which in 0i64...2i64) {
-        int64:at_op = is (which == 0i64) : i0 : i1;
-        if (at_op < 0i64) { continue; }
-        ImmKind:ik = (<-row).imm[which];
-        int64:width = raw imm_width(ik);
+        int64:width = raw imm_width(kinds[which]);
         if (width == 0i64) { continue; }
-        Value:v = ivals[which];
-        bool:is_rel = ik == ImmKind.Rel8 || ik == ImmKind.Rel16 || ik == ImmKind.Rel32;
-        if ((is_rel || v.class != ValueClass.Abs) && nfields < 2i64) {
-            out.fields[nfields] = EncField{
-                at: out.count, width: width, kind: is (is_rel) : FieldKind.RelField : FieldKind.ImmField,
-                value: v, expr: iexprs[which],
-                bytes_after: is (which == 0i64) : (raw imm_width((<-row).imm[1i64])) : 0i64,
-                wrt: (<-insn).ops[at_op].ea.wrt, imm_kind: ik, pc_rel: is_rel };
-            nfields += 1i64;
+        int64:i = raw operand_at(rows, row, n, star, AT_IMM0 + which);
+        int64:after = is (which == 0i64) : raw imm_width(kinds[1i64]) : 0i64;
+        Value:value = ABS_ZERO;
+        WrtKind:wrt = WrtKind.None;
+        if (i < 0i64) {
+            // The second half of segment:offset.
+            i = raw operand_at(rows, row, n, star, AT_IMM0);
+            value = g.disp;
+        } else {
+            value = g.values[i];
+            if (g.ops[i].ea_idx >= 0i32 && g.ops[i].kind == OperandKind.ImmOp) { wrt = s.eas[g.ops[i].ea_idx => int64].wrt; }
         }
-        if (!(raw push_le(out, v.bits, width))) { pass 1i64; }
+        bool:branch = kinds[which] >= IK_REL8 && kinds[which] <= IK_REL32;
+        if (branch && value.class == ValueClass.Diff) { drop err(s, loc, EXP_CLASSES, "a branch goes to a place, and this is a distance"); }
+        if (kinds[which] == IK_ROL) {
+            // Left by n is right by the rest of the way round.
+            if (value.class != ValueClass.Abs) { drop err(s, loc, EXP_FORWARD, "a count to the left"); }
+            value.bits = (0u64 -% value.bits) & (is (w) : 63u64 : 31u64);
+        }
+        if (value.class == ValueClass.Abs && !branch) {
+            uint64:cut = value.bits;
+            bool:good = true;
+            if (kinds[which] == IK_IBS) {
+                int64:whole = raw cell(rows, row, ROW_OPS + (is (i == 0i64) : 0i64 : n - 1i64));
+                int64:bytes = is (whole >= OP_SBYTE16 && whole <= OP_SBYTE64) : 2i64 << (whole - OP_SBYTE16) : g.operand_bytes;
+                good = is (bytes == 8i64) : raw fits_i8(cut) :
+                       raw fits_signed_byte(cut, bytes) &&
+                       (is (bytes == 2i64) : raw fits_disp16(cut) : raw fits_u32(cut) || raw fits_i32s(cut));
+            } else if (kinds[which] == IK_IDS) { good = raw fits_i32s(cut); }
+            else if (kinds[which] == IK_IBU) { good = cut <= 255u64; }
+            else if (kinds[which] == IK_IBN) { good = raw fits_i8(cut); }
+            else if (width < 8i64) {
+                uint64:top = (1u64 << ((width * 8i64) =>! uint64)) - 1u64;
+                good = cut <= top || 0u64 -% cut <= top;
+            }
+            if (!good) { drop err(s, loc, EXP_RANGE, ""); }
+        }
+        if (branch || value.class != ValueClass.Abs || wrt != WrtKind.None) {
+            drop add_field(out, EncField{
+                at: out.count, width: width, kind: is (branch) : FieldKind.RelField : FieldKind.ImmField,
+                value: value, bytes_after: after, wrt: wrt,
+                is_signed: branch || kinds[which] == IK_IBS || kinds[which] == IK_IDS, pc_rel: branch });
+        }
+        drop put_le(out, value.bits, width);
     }
-    // A forward label may still have the previous pass's offset. Check
-    // reach only when writing with the final offsets.
-    if (sizing) { pass 0i64; }
-    // A same-section PC-relative field is settled here.
-    for (int64:i in 0i64...nfields) {
+    if (is4_at >= 0i64) { drop put(out, (raw number_of(g, is4_at)) << 4u8); }
+    if (tail) { drop put(out, spare); }
+    pass FITS;
+};
+
+// What's wrong with a distance in a field of `width` bytes, or 0. One that's
+// cut leads somewhere else altogether, so that's an error. Outside of 64-bit
+// code, though, branches go round the end of the address space, and all of it
+// is within reach; what's more than once around is worth a warning.
+pub func:distance_trouble = int64(uint64:far, int64:width, bool:branch, bool:is_long) never fails {
+    uint64:most = (1u64 << ((width * 8i64) =>! uint64)) - 1u64;
+    if (branch && width > 1i64 && (!is_long || width == 2i64)) { pass is (far <= most || far > ~most) : 0i64 : OUT_FIELD; }
+    if (far <= most / 2u64 || far >= ~(most / 2u64)) { pass 0i64; }
+    pass is (!branch) : LAY_DISP_RANGE : (is (width == 1i64) : LAY_SHORT_RANGE : LAY_REL_RANGE);
+};
+
+// Settles the PC-relative fields whose target is in this very section.
+func:settle = NIL(Session->:s, SecId:sec, uint64:at, bool:is_long, Loc:loc, Encoded->:out) never fails {
+    uint64:fin = at +% (out.count =>! uint64);
+    for (int64:i in 0i64...out.field_count) {
         EncField:f = out.fields[i];
-        if (!f.pc_rel) { continue; }
+        if (!f.pc_rel || f.wrt != WrtKind.None) { continue; }
         // A weak symbol keeps its relocation even in its own section, so a
         // strong definition elsewhere can still replace it (doc 01 s.1).
-        if (f.wrt != WrtKind.None || (f.value.sym.i != 0i64 && s.syms[f.value.sym.i].bind == 2u8)) { continue; }
-        uint64:total = out.count =>! uint64;
-        uint64:patched = 0u64;
-        bool:did = false;
-        if (f.value.class == ValueClass.Sec && f.value.sec.i == sec.i) {
-            patched = f.value.bits -% (at +% total);
-            did = true;
-        } else if (f.kind == FieldKind.RelField && f.value.class == ValueClass.Abs &&
-                   s.opt.format == OutFormat.Elf64) {
-            patched = f.value.bits -% (at +% total);
-            did = true;
-        }
-        if (did) {
-            if (f.width == 4i64 && !(raw fits_i32s(patched))) { pass is (f.kind == FieldKind.DispField) : 4i64 : 5i64; }
-            if (f.width == 1i64 && !(raw fits_i8(patched))) { pass 6i64; }
-            if (f.width == 2i64 && !(patched <= 07FFFhexu64 || patched >= (~0u64 - 32767u64))) { pass 5i64; }
-            drop write_le_at(out, f.at, patched, f.width);
-            out.fields[i].kind = FieldKind.NoField;
-        }
+        bool:here = raw local_target(s, f.value, sec);
+        if (!here) { continue; }
+        uint64:far = f.value.bits -% fin;
+        int64:trouble = raw distance_trouble(far, f.width, f.kind != FieldKind.DispField, is_long);
+        if (trouble != 0i64) { drop err(s, loc, trouble, ""); }
+        drop write_le_at(out, f.at, far, f.width);
+        out.fields[i].kind = FieldKind.NoField;
     }
-    pass 0i64;
+    pass NIL;
 };
 
-func:row_nops = int64(InsnDesc->:row) never fails {
-    int64:n = 0i64;
-    while (n < 4i64 && (<-row).ops[n] != OperandPat.None) decreases 4i64 - n { n += 1i64; }
-    pass n;
+// Whether another form would take the operands as well, and only reads
+// memory of another size: then the source should have said which.
+func:size_guessed = bool(Session->:s, Given->:g, int64:rows, int64:row, SecId:sec, uint8:grown, bool:loose) never fails {
+    int64:mine = 0i64;
+    int64:n = raw cell(rows, row, ROW_NOPS);
+    if (n != g.count || (raw cell(rows, row, ROW_FLAGS) & FORM_OSIZE) != 0i64) { pass false; }
+    mine = raw memory_size(raw cell(rows, row, ROW_OPS + g.mem));
+    if (mine == 0i64) { pass false; }
+    Encoded:unused = raw empty_encoded();
+    int64:other = row + ROW_LEN;
+    while (other < (raw rows_end(rows))) decreases (raw rows_end(rows)) - other {
+        if ((raw cell(rows, other, ROW_NOPS)) == n) {
+            int64:size = raw memory_size(raw cell(rows, other, ROW_OPS + g.mem));
+            if (size > 0i64 && size != mine && (raw fits(s, g, rows, other, sec, grown, loose, @unused)) == FITS) { pass true; }
+        }
+        other += ROW_LEN;
+    }
+    pass false;
 };
 
-// Encodes one instruction at offset `at` in `sec`. False, with the reason
-// said, when no form takes its operands.
-pub func:encode_insn = bool(Session->:s, List<InsnDesc>->:rows, InsnId:id, SecId:sec, uint64:at, int64:bits,
-                           Widths:widths, EncodeMode:mode, Encoded->:out) never fails {
-    Insn:insn = raw insn_of(s, id);
-    if (bits != 64i64 && raw insn_forbidden_legacy(@insn, bits)) {
-        drop err(s, insn.loc, ENC_NO_FORM, "");
-        out.count = 0i64;
+// A line of nothing but prefixes, for a db or a line of its own to follow.
+func:put_prefixes = NIL(int32:pfx, int64:bits, Encoded->:out) never fails {
+    if ((pfx & PFX_WAIT) != 0i32) { drop put(out, 09Bhexu8); }
+    int64:seg = (((pfx / PFX_SEG) & PFX_SEG_MASK) => int64) - 1i64;
+    if (seg >= 0i64) { drop put(out, raw seg_byte(seg)); }
+    if ((pfx & (is (bits == 32i64) : PFX_A16 : PFX_A32)) != 0i32) { drop put(out, 067hexu8); }
+    if ((pfx & PFX_LOCK) != 0i32) { drop put(out, 0F0hexu8); }
+    if ((pfx & (is (bits == 16i64) : PFX_O32 : PFX_O16)) != 0i32) { drop put(out, 066hexu8); }
+    if ((pfx & (PFX_REPNE | PFX_XACQUIRE | PFX_BND)) != 0i32) { drop put(out, 0F2hexu8); }
+    if ((pfx & (PFX_REP | PFX_XRELEASE)) != 0i32) { drop put(out, 0F3hexu8); }
+    if ((pfx & PFX_O64) != 0i32) { drop put(out, 048hexu8); }
+    pass NIL;
+};
+
+// The short forms that -O0 and -O1 take only when they're asked for. Under
+// -O0 conditional jumps still are as short as they can be.
+func:not_unasked = uint8(int64:level, MnemId:mnem) never fails {
+    if (level >= 2i64) { pass 0u8; }
+    uint8:longs = CH_ZEXT | CH_SEXT;
+    if (level == 0i64) { longs = longs | CH_BYTE; }
+    if (level == 1i64 || mnem.i == MNEM_JMP.i) { longs = longs | CH_SHORT; }
+    pass longs;
+};
+
+// Encodes one instruction at offset `at` in `sec`. `start` is what $ means in
+// it: where its statement begins, for every copy that `times` makes. False, with the reason
+// said, when no form takes its operands. `final` is true once the bytes
+// count: fields are settled, and doubts about the source are said.
+pub func:encode_insn = bool(Session->:s, InsnId:id, SecId:sec, uint64:start, uint64:at, int64:bits, uint8:lost, bool:final,
+                            Encoded->:out) never fails {
+    uint8:grown = lost | raw not_unasked(s.opt.optimize, s.insns[id.i].mnem);
+    Loc:loc = s.insns[id.i].loc;
+    out.count = 0i64;
+    out.field_count = 0i64;
+    Given:g = Given{
+        count: 0i64, ops: [], values: [ABS_ZERO, ABS_ZERO, ABS_ZERO, ABS_ZERO, ABS_ZERO], moves: [false, false, false, false, false],
+        mem: 0i64 - 1i64, ea: NO_EA, disp: ABS_ZERO, disp_moves: false, top_gpr: 0i64, top_vector: 0i64,
+        needs_rex: false, has_hi: false, has_long: false, prefixes: 0i32, deco: NO_DECO, bits: bits, cpu: CPU_ANY, operand_bytes: 0i64, cr8_lock: false };
+    drop read_operands(s, id, sec, start, @g);
+    if (g.mem >= 0i64) {
+        // a16 and its kin set the size of an address that has no general registers.
+        int64:said = is ((g.prefixes & PFX_A16) != 0i32) : 2i64 : (is ((g.prefixes & PFX_A32) != 0i32) : 4i64 :
+                     (is ((g.prefixes & PFX_A64) != 0i32) : 8i64 : g.ea.addr_size));
+        if (raw size_is_free(g.ea)) { g.ea.addr_size = said; }
+        if (said != g.ea.addr_size) { drop err(s, loc, EA_MIXED, ""); pass false; }
+        if (!(raw addr_size_ok(bits, g.ea.addr_size))) { drop err(s, loc, EA_MIXED, ""); pass false; }
+        if (g.ea.rel && bits != 64i64) { g.ea.rel = false; }
+        int64:seg = (((g.prefixes / PFX_SEG) & PFX_SEG_MASK) => int64) - 1i64;
+        if (g.ea.said_size != 0i64 && said != g.ea.said_size) { drop err(s, loc, EA_MIXED, ""); pass false; }
+        if (seg >= 0i64 && g.ea.seg >= 0i64) { drop err(s, loc, EA_SHAPE, "an address has one segment"); pass false; }
+    }
+    if (bits != 64i64 && (g.prefixes & (PFX_O64 | PFX_A64)) != 0i32 || bits == 64i64 && (g.prefixes & PFX_A16) != 0i32) {
+        drop err(s, loc, ENC_PREFIX, "");
         pass false;
     }
-    int64:mode_bit = is (bits == 16i64) : 01hexi64 : (is (bits == 32i64) : 02hexi64 : 04hexi64);
-    bool:found = false;
-    int64:best_len = 100i64;
-    int64:worst = 1i64;
-    for (int64:i in 0i64...(<-rows).count) {
-        if ((<-rows)[i].mnemonic.i != insn.mnem.i) { continue; }
-        InsnDesc:row = (<-rows)[i];
-        if ((row.modes & (mode_bit =>! uint8)) == 0u8) { continue; }
-        if ((raw row_nops(@row)) != insn.op_count) { continue; }
-        if (widths.imm != ImmKind.None && row.imm[0i64] != widths.imm) { continue; }
-        Encoded:cand = raw empty_encoded();
-        int64:st = raw try_encode(s, @insn, @row, sec, at, bits, widths, mode, @cand);
-        if (st == 0i64) {
-            if (!found || (raw imm_width(row.imm[0i64])) > (raw imm_width(out.widest))) {
-                out.widest = row.imm[0i64];
+    if (s.insns[id.i].mnem.i == 0i64) { drop put_prefixes(g.prefixes, bits, out); pass true; }
+    int64:first = 0i64;
+    int64:rows = raw rows_of(s.insns[id.i].mnem, @first);
+    int64:worst = NO_KIND;
+    for (int64:round in 0i64...2i64) {
+        int64:row = first;
+        while (row < (raw rows_end(rows))) decreases (raw rows_end(rows)) - row {
+            out.asked = 0u8;
+            int64:why = raw fits(s, @g, rows, row, sec, grown, round == 1i64, out);
+            if (why == FITS) {
+                why = raw write_form(s, @g, rows, row, grown, loc, out);
+                if (why == FITS) {
+                    if (final) {
+                        drop settle(s, sec, at, bits == 64i64, loc, out);
+                        if (g.mem >= 0i64 && g.ops[g.mem].size == 0i8 && g.deco.bcst == 0i8 &&
+                            raw size_guessed(s, @g, rows, row, sec, grown, round == 1i64)) {
+                            drop err(s, loc, ENC_GUESSED, "");
+                        }
+                        int64:asked = is ((g.prefixes & PFX_O16) != 0i32) : 1i64 : (is ((g.prefixes & PFX_O32) != 0i32) : 2i64 :
+                                      (is ((g.prefixes & PFX_O64) != 0i32) : 3i64 : 0i64));
+                        int64:own = (raw cell(rows, row, ROW_TAIL)) / 8i64;
+                        if (own == 0i64) { own = raw cell(rows, row, ROW_OPSIZE); }
+                        if (own == 4i64) { own = is (bits == 16i64) : 1i64 : (is (bits == 32i64) : 2i64 : 3i64); }
+                        if (own == 5i64) { own = is (bits != 64i64) : raw cell(rows, row, ROW_OPSIZE) : (is (asked == 2i64) : 3i64 : (is (asked == 3i64 && (raw cell(rows, row, ROW_OPSIZE)) == 1i64) : 1i64 : 0i64)); }
+                        bool:other = own != 0i64 && asked != own;
+                        if (asked != 0i64 && other) { drop err(s, loc, ENC_OPSIZE, ""); }
+                        drop say_useless(s, id, @g, rows, row, loc);
+                    }
+                    pass true;
+                }
+                out.count = 0i64;
+                out.field_count = 0i64;
             }
-            if (cand.count < best_len) {
-                best_len = cand.count;
-                out.imm = row.imm[0i64];
-                out.bytes = cand.bytes;
-                out.count = cand.count;
-                out.fields = cand.fields;
-                found = true;
-            }
-        } else if (st > worst) { worst = st; }
+            if (why > worst) { worst = why; }
+            row += ROW_LEN;
+        }
     }
-    if (!found) {
-        if (worst == 2i64) { drop err(s, insn.loc, ENC_HI_REX, ""); }
-        else if (worst == 3i64) { drop err(s, insn.loc, ENC_PREFIX, ""); }
-        else if (worst == 4i64) { drop err(s, insn.loc, LAY_DISP_RANGE, ""); }
-        else if (worst == 5i64) { drop err(s, insn.loc, LAY_REL_RANGE, ""); }
-        else if (worst == 6i64) { drop err(s, insn.loc, LAY_SHORT_RANGE, ""); }
-        else if (worst == 7i64) { drop err(s, insn.loc, REL_REFUSED, "an 8- or 16-bit relocation"); }
-        else { drop err(s, insn.loc, ENC_NO_FORM, ""); }
-        out.count = 0i64;
-    }
-    pass found;
+    int64:code = is (worst == NO_KIND) : ENC_NO_FORM : (is (worst == NO_SIZE) : ENC_SIZES : (is (worst == NO_MARK) : ENC_DECORATION :
+                 (is (worst == NO_MODE) : ENC_MODE : (is (worst == NO_CPU) : ENC_CPU : (is (worst == NO_REX) : ENC_HI_REX : ENC_PREFIX)))));
+    drop err(s, loc, code, "");
+    out.count = 0i64;
+    pass false;
 };

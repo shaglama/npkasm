@@ -1,0 +1,845 @@
+;lines bin
+;; Section lines: their attributes, and where a flat binary puts its sections.
+section e a|nop
+section e strings a|nop
+section e b|nop
+section e strings b|nop
+section e c|nop
+section e strings c|nop
+section e d|nop
+section e strings d|nop
+section e e|nop
+section e strings e|nop
+section e f|nop
+section e strings f|nop
+section e g|nop
+section e strings g|nop
+section e h|nop
+section e strings h|nop
+section e i|nop
+section e strings i|nop
+section e j|nop
+section e strings j|nop
+section e k|nop
+section e strings k|nop
+section e l|nop
+section e strings l|nop
+section e m|nop
+section e strings m|nop
+section e n|nop
+section e strings n|nop
+section e o|nop
+section e strings o|nop
+section e p|nop
+section e strings p|nop
+section e q|nop
+section e strings q|nop
+section e r|nop
+section e strings r|nop
+section e s|nop
+section e strings s|nop
+section e t|nop
+section e strings t|nop
+section e u|nop
+section e strings u|nop
+section e v|nop
+section e strings v|nop
+section e w|nop
+section e strings w|nop
+section e x|nop
+section e strings x|nop
+section e y|nop
+section e strings y|nop
+section e z|nop
+section e strings z|nop
+section e xmmword|nop
+section e strings xmmword|nop
+section e xword|nop
+section e strings xword|nop
+section e ymmword|nop
+section e strings ymmword|nop
+section e zmmword|nop
+section e strings zmmword|nop
+section e mmword|nop
+section e strings mmword|nop
+section e fword|nop
+section e strings fword|nop
+section e hword|nop
+section e strings hword|nop
+section e tbyte|nop
+section e strings tbyte|nop
+section e byte|nop
+section e strings byte|nop
+section e word|nop
+section e strings word|nop
+section e near|nop
+section e strings near|nop
+section e ptr|nop
+section e strings ptr|nop
+section e dqword|nop
+section e strings dqword|nop
+section e owrd|nop
+section e strings owrd|nop
+section e char|nop
+section e strings char|nop
+section e str|nop
+section e strings str|nop
+section e octa|nop
+section e strings octa|nop
+section e W|nop
+section e strings W|nop
+section e X|nop
+section e strings X|nop
+section e w*2|nop
+section e strings w*2|nop
+section e x*3|nop
+section e strings x*3|nop
+section e 4|nop
+section e strings 4|nop
+section e 8|nop
+section e strings 8|nop
+section e w8|nop
+section e strings w8|nop
+section e d*2|nop
+section e strings d*2|nop
+section e quad|nop
+section e strings quad|nop
+section e long|nop
+section e strings long|nop
+section e int8|nop
+section e strings int8|nop
+section e 16|nop
+section e strings 16|nop
+section e byte*3|nop
+section e strings byte*3|nop
+section e size|nop
+section e strings size|nop
+section e entsize|nop
+section e strings entsize|nop
+section e qqword|nop
+section e strings qqword|nop
+section e dqqword|nop
+section e strings dqqword|nop
+section e oword*2|nop
+section e strings oword*2|nop
+^section e align=8,start=16|nop
+section e start=16|nop
+section e start = 16|nop
+section e start =16|nop
+section e start= 16|nop
+section e start=8+8|nop
+section e start=8 + 8|nop
+section e start=(16)|nop
+section e start=16 vstart=32|dw $|nop
+^section e start=16,vstart=32|dw $|nop
+section e vstart=32|dw $|nop
+^section e vstart=32,start=16|dw $|nop
+section e vstart = 32|dw $|nop
+section e vstart=32+1|dw $|nop
+section e vstart=0x20|dw $|nop
+section e vstart=n|dw $|n equ 5|nop
+section e follows=.data|nop
+section e follows .text|nop
+section e follows = .data|db 1|section .data|db 2|nop
+section e follows=.data|db 1|section .data|db 2|nop
+section e vfollows=.data|dw $|section .data|db 2|nop
+section e vfollows=.data align=8|dw $|section .data|db 2|nop
+section e valign=8|dw $|nop
+section e valign=8 start=4|dw $|nop
+section e align=16 valign=8|dw $|nop
+section e nobits|nop
+section e progbits|nop
+section e write|nop
+section e exec|nop
+section e nobits vstart=5|nop
+section e foo|nop
+section e foo=5|nop
+section e start=1 start=2|nop
+section .bss|nop
+section .bss progbits|nop
+section .bss align=8|nop
+section .data align=8 nobits|nop
+section .text start=0x10|nop
+section .text vstart=0x10|dw $|nop
+section .text align=16|nop
+section ,x|nop
+section a,b start=16|nop
+section e align=4+4|dw 1|nop
+~forward-align section e align=n|n equ 8|nop
+section e align=8 + 8|nop
+^section e align=8,16|nop
+section e align 8|nop
+section e align=12|nop
+section e valign=12|nop
+section e valign=8|nop
+section e valign=8 start=16|dw $|nop
+section e valign=8 start=20|dw $|nop
+section e align=1 valign=8|dw $|nop
+section e align=1 valign=8|db 1|section f align=1|db 2|section g align=1 valign=16|dw $|nop
+section e align=4 valign=8|dw $|section f|dw $|nop
+section e align=4 valign=8 vstart=3|dw $|nop
+section e start=4|dw $|nop
+section e start=4 vfollows=.text|dw $|nop
+section e vfollows=.data|dw $|section .data|dw $|nop
+section e vfollows=.data align=1|dw $|section .data align=1|dw $|nop
+section e vfollows=.data align=1|dw $|section .data|dw $|nop
+section e follows=.data vfollows=.text|dw $|section .data|dw $|section .text|dw $,$,$|nop
+section e start=1 start=1|nop
+section e vstart=1 vstart=2|nop
+section e vstart=1 vfollows=.text|nop
+section e start=1 follows=.text|nop
+section e follows=.text follows=.data|nop
+section e nobits progbits|nop
+section e nobits|section e progbits|nop
+section e|section e nobits|nop
+section e|section e align=16|nop
+section e align=16|section e align=8|nop
+section e align=16|section e align=32|nop
+section e|section e start=16|nop
+section e start=16|section e start=16|nop
+section e start=16|section e start=32|nop
+section e start=16|section e|nop
+section e valign=16|section e valign=32|nop
+section .data nobits|nop
+section .text nobits|nop
+section .text progbits|nop
+section .rodata nobits|nop
+section e start=8;x|nop
+section e start='a'|nop
+section e start=1.5|nop
+section e start=|nop
+section e start= |nop
+section e start==5|nop
+section e start=5=6|nop
+section e START=16|nop
+section e Start=16|nop
+section e nobits,|nop
+section e nobits start=5|nop
+section e "start=5"|nop
+~odd-place section e start=-1|nop
+section e vstart=-1|dw $|nop
+section e start=m|m equ 5|nop
+section e start=$|nop
+section e start=lab|lab:|nop
+section f vstart=100|db 1|section e valign=8|dw $|nop
+section f vstart=100|db 1|section e valign=8 start=16|dw $|nop
+section f start=8 vstart=100|db 1|section e valign=8 start=2|dw $|nop
+section f start=8 vstart=100|db 1|section e start=2|dw $|nop
+section e start=16 valign=8|dw $|section f valign=8|dw $|nop
+section e start=16 valign=8|dw $|section f start=8 valign=16|dw $|section g valign=2|dw $|nop
+section e align=1|db 1|section f align=1|dw $|nop
+section e align=1|db 1|section f align=1 valign=1|dw $|nop
+section .text vstart=0x100|db 1|section .data|dw $|nop
+section .text vstart=0x100|db 1|section .data valign=4|dw $|nop
+section .text vstart=0x100|db 1|section .data align=16|dw $|nop
+section .text vstart=0x100|db 1|section .data follows=.text|dw $|nop
+section .text vstart=0x100|db 1|section .data follows=.text valign=16|dw $|nop
+section .text vstart=0x100|db 1|section .data valign=16|dw $|section e vfollows=.text|dw $|nop
+section .text vstart=0x100|db 1|section e nobits valign=16|x: resb 1|section .data|dw x|nop
+section .text vstart=0x100|db 1|section e nobits|x: resb 1|section .data|dw x|nop
+section .text vstart=0x100|db 1|section e nobits align=16|x: resb 1|section .data|dw x|nop
+section .text vstart=0x100|db 1|section e nobits vfollows=.text|x: resb 1|section .data|dw x|nop
+section .text vstart=0x100|db 1|section e nobits vfollows=.text align=1|x: resb 1|section .data|dw x|nop
+section .text vstart=0x100|db 1|section e nobits follows=.text|x: resb 1|section .data|dw x|nop
+section .text vstart=0x100|db 1|section e nobits start=7|x: resb 1|section .data|dw x|nop
+section .text vstart=0x100|db 1|section e nobits start=7|x: resb 1|section f nobits|y: resb 1|section .data|dw x,y|nop
+section .text vstart=0x100|db 1|section e nobits start=7|x: resb 1|section f nobits valign=8|y: resb 1|section .data|dw x,y|nop
+section .text vstart=0x100|db 1|section e align=1 vfollows=.text|dw $|nop
+section .text vstart=0x100|db 1|section e align=16 vfollows=.text|dw $|nop
+section .text vstart=0x100|db 1|section e align=16 valign=2 vfollows=.text|dw $|nop
+section .text vstart=0x100|db 1|section e valign=2 vfollows=.text|dw $|nop
+section .text vstart=0x100|db 1|section e valign=16 vfollows=.text|dw $|nop
+section .text vstart=0x103|db 1|section e vfollows=.text|dw $|nop
+section .text align=16 valign=16 vstart=0x100|db 1|nop
+section .text valign=16 vstart=0x101|db 1|nop
+section .text vstart=0x101|db 1|section .text valign=16|nop
+section .text vstart=0x101 align=16|db 1|nop
+section .text start=3 align=2|db 1|nop
+section .text start=3 align=2 valign=2|dw $|nop
+section .text align=2 start=4 valign=8|dw $|nop
+section .data vfollows=.bss|dw $|section .bss|resb 3|nop
+section .data vfollows=.bss|dw $|section .bss vstart=0x200|resb 3|nop
+section .bss vfollows=.data|x: resb 3|section .data|dw x|nop
+section .bss vfollows=.text|x: resb 3|section .data|dw x|nop
+section .bss align=16 valign=32|x: resb 3|section .data|dw x|nop
+section .bss valign=32|x: resb 3|section .data|dw x|nop
+section .data valign=32|dw $|section .text|db 1|nop
+section org 5|nop
+section .text vstart=0x100|db 1|section .data|dw x|section e nobits|x: resb 1|nop
+section .text vstart=0x100|db 1|section e nobits|x: resb 1|section .data|dw x|times 300 db 0|nop
+section .text|db 1|section .data vstart=0x100|dw x|section e nobits|x: resb 1|nop
+section .text|db 1|section .data vstart=0x100|dw x|section f|db 3|section e nobits|x: resb 1|nop
+section .text|db 1|section .data|dw x|section f vstart=0x100|db 3|section e nobits|x: resb 1|nop
+section .text|db 1|section .data|dw x|section f vstart=0x100|db 3|section e nobits|x: resb 1|section .data|db 4|nop
+section .text vstart=0x100|db 1|section e nobits|x: resb 1|section .data vstart=0x200|dw x|nop
+section .text vstart=0x300|db 1|section e nobits|x: resb 1|section .data vstart=0x200|dw x|nop
+section .text vstart=0x300|db 1|section .data vstart=0x200|dw x|section e nobits|x: resb 1|nop
+section .text|db 1|section e nobits|x: resb 1|section .data|dw x|nop
+section .text|db 1|section e nobits align=1|x: resb 1|section .data|dw x|nop
+section .text|db 1|section .bss|x: resb 1|section .data|dw x|nop
+section .text|db 1|section .bss|x: resb 1|section .data vstart=0x100|dw x|nop
+section .text vstart=0x100|db 1|section .bss|x: resb 1|section .data|dw x|nop
+section .data vstart=0x100|dw x|section .bss|x: resb 1|nop
+section .text vstart=0x100|db 1|section .data|dw x,y|section .bss|x: resb 1|section b2 nobits|y: resb 1|nop
+section .data|dw x,y|section .bss|x: resb 1|section b2 nobits valign=16|y: resb 1|nop
+section .data|dw x,y|section .bss vstart=0x100|x: resb 1|section b2 nobits|y: resb 1|nop
+section .data|dw x,y|section .bss start=0x100|x: resb 1|section b2 nobits|y: resb 1|nop
+section .data|dw x,y|section .bss start=0x100|x: resb 1|section b2 nobits vfollows=.data|y: resb 1|nop
+section .data|dw x,y|section .bss|x: resb 1|section b2 nobits follows=.data|y: resb 1|nop
+section .data|dw x,y|section .bss|x: resb 1|section b2 nobits follows=.data align=16|y: resb 1|nop
+section .data|dw x,y|section .bss follows=b2|x: resb 1|section b2 nobits|y: resb 1|nop
+section .data|dw x,y|section .bss|x: resb 1|section b2 nobits start=3|y: resb 1|nop
+section .text|db 1|section .bss|x: resb 1|section b2 nobits|y: resb 1|section .data|dw x,y|nop
+section .text|db 1|section b2 nobits|y: resb 1|section .bss|x: resb 1|section .data|dw x,y|nop
+section .text|db 1|section b2 nobits|y: resb 1|section b3 nobits|x: resb 1|section .data|dw x,y|nop
+section .text|db 1|section b2 nobits|y: resb 1|section .data|dw 1|section b3 nobits|x: resb 1|section .data|dw x,y|nop
+section .text|db 1|section b2 nobits|y: resb 1|section .bss|x: resb 1|section b3 nobits|z: resb 1|section .data|dw x,y,z|nop
+section .text|db 1|section b2 nobits|y: resb 1|section b3 nobits|z: resb 1|section .bss|x: resb 1|section .data|dw x,y,z|nop
+section .data|db 1|section b2 nobits|y: resb 1|section .bss|x: resb 1|section .text|dw x,y|nop
+section .data|db 1|section b2 nobits|y: resb 1|section .bss|x: resb 1|section .rodata|dw x,y|nop
+section .text|db 1|section .bss|x: resb 1|section .rodata|dw x|section .data|db 1|nop
+section .text|db 1|section .bss|x: resb 1|section f|dw x|section g vstart=0x100|db 1|nop
+section .text|db 1|section .bss|x: resb 1|section g vstart=0x100|db 1|section f|dw x|nop
+section .text|db 1|section g vstart=0x100 follows=f|db 1|section f|dw x|section .bss|x: resb 1|nop
+section .text|db 1|section g vstart=0x100 follows=f|db 1|section f|dw x|section b nobits|x: resb 1|nop
+section .text|db 1|section g vstart=0x100 start=0x20|db 1|section f|dw x|section b nobits|x: resb 1|nop
+section .text|db 1|section g vstart=0x100 start=0x20|db 1|section f|dw x|section .bss|x: resb 1|nop
+section .text|db 1|section f|dw x|section g vstart=0x100 start=0x20|db 1|section .bss|x: resb 1|nop
+section .text|dw x|section .data vstart=0x100|db 1|section .bss align=16|x: resb 1|nop
+section .text|dw x|section .data vstart=0x100|db 1|section .bss valign=16|x: resb 1|nop
+section .text|dw x|section .data vstart=0x100|db 1|section .bss vfollows=.text|x: resb 1|nop
+section .text|dw x|section .data vstart=0x100|db 1|section .bss follows=.text|x: resb 1|nop
+section .text vstart=0x300|dw x|section .data vstart=0x100|db 1|section .bss follows=.text|x: resb 1|nop
+section .text|dw x,section..bss.start,section..bss.vstart|section .data vstart=0x100|db 1|section .bss|x: resb 1|nop
+section .text|dw x,section..bss.start,section..bss.vstart|section .data vstart=0x100|db 1|section .bss vstart=0x400|x: resb 1|nop
+section .text|dw x,section..bss.start,section..bss.vstart|section .data|db 1|section .bss start=0x400|x: resb 1|nop
+section .text|dw x,section..bss.start,section..bss.vstart|section .data|db 1|section .bss start=0x400 vstart=5|x: resb 1|nop
+section .text|dw x,section..bss.start,section..bss.vstart|section .data|db 1|section .bss start=0x400 vfollows=.text|x: resb 1|nop
+section .text|dw x,section..bss.start,section..bss.vstart|section .data|db 1|section .bss follows=.text vfollows=.text|x: resb 1|nop
+section .text|dw x,section..bss.start,section..bss.vstart|section .data|db 1|section .bss align=1 vstart=3|x: resb 1|nop
+section .text|dw x,section..bss.start,section..bss.vstart|section .data|db 1|section .bss start=5 align=8|x: resb 1|nop
+section .text|dw x,section..bss.start,section..bss.vstart|section .data|db 1|section .bss start=5 valign=8|x: resb 1|nop
+section .text|dw x,section..bss.start,section..bss.vstart|section .data|db 1|section .bss start=5|x: resb 1|nop
+section .text|dw x,section..bss.start,section..bss.vstart|section .data|db 1|section .bss vstart=5 valign=8|x: resb 1|nop
+section .text|dw x,y,section..bss.start,section..bss.vstart|section .data|db 1|section .bss vstart=5|y: resb 1|section b nobits|x: resb 1|nop
+section .text|dw x,section..data.start,section..data.vstart|section .data vstart=0x100|x: db 1|nop
+section .text|dw x,section..data.start,section..data.vstart|section .data vfollows=.text start=0x10|x: db 1|nop
+section e nobits|x: resb 1|section .text vstart=0x100|dw x|nop
+section e nobits|x: resb 1|section .data vstart=0x100|dw x|nop
+section e nobits|x: resb 1|section .data|dw x|section .text vstart=0x300|db 1|nop
+section .data|dw x|section .text vstart=0x300|db 1|section e nobits|x: resb 1|nop
+section .data|dw x|section e nobits|x: resb 1|section .text vstart=0x300|db 1|nop
+section .data vstart=0x100|dw x|section e nobits|x: resb 1|section .text vstart=0x300|db 1|nop
+section .bss|x: resb 1|section .data vstart=0x100|dw x|section .text vstart=0x300|db 1|nop
+section .bss|x: resb 1|section .text vstart=0x300|dw x|nop
+section .bss|x: resb 1|section b nobits|y: resb 1|section .text vstart=0x300|dw x,y|nop
+section .text|[org 3]|dw x|section .data valign=8|x: dw $|nop
+section .text valign=8|[org 3]|dw $,x|section .data valign=8|x: dw $|nop
+section .text valign=8|[org 3]|dw $,x|section .data valign=16|x: dw $|nop
+section .text|[org 3]|dw $,x|section .data valign=1|x: dw $|nop
+section .text|[org 3]|dw $,x|section .data align=1|x: dw $|nop
+section .text|[org 3]|dw $,x|section .data align=8|x: dw $|nop
+section .text|[org 3]|dw $,x|section .data|x: dw $|nop
+section .text|[org 3]|dw $,x,section..text.start,section..text.vstart|section .data|x: dw $|nop
+section .text start=4 valign=8|[org 3]|dw $|nop
+section .text start=16 valign=32|[org 8]|dw $|nop
+section .text start=16 valign=8|dw $,x|section .data valign=32|x: dw $|nop
+section .text start=16|dw $,x|section .data valign=32|x: dw $|nop
+section .text start=16|dw $,x|section .data start=64|x: dw $|nop
+section .text|[org 0x100]|dw x|section .bss|x: resb 1|nop
+section .text|[org 0x101]|dw x|section .bss|x: resb 1|nop
+section .text|[org 0x101]|dw x|section e nobits|x: resb 1|nop
+section .text|[org 0x101]|dw x|section e nobits start=0x200|x: resb 1|nop
+section .text|[org 0x101]|dw x|section e nobits vstart=0x200|x: resb 1|nop
+section .text|[org 0x101]|dw x|section .data start=0x120|x: dw $|nop
+section .text|[org 0x101]|dw x|section .data vfollows=.text|x: dw $|nop
+section .text|[org 0x101]|dw x,y|section .data follows=.bss|x: dw $|section .bss|y: resb 1|nop
+section .text|dw x,y|section f nobits follows=.data|x: resb 1|section .data|dw 1|section .bss|y: resb 1|nop
+section .text|dw x,y|section f nobits vfollows=.data|x: resb 1|section .data vstart=0x100|dw 1|section .bss|y: resb 1|nop
+section .text|dw x,y|section f nobits vfollows=g|x: resb 1|section g nobits vfollows=.data|y: resb 3|section .data vstart=0x100|dw 1|nop
+section .text|dw x|section f vfollows=g|x: db 1|section g vfollows=f|db 1|nop
+section .text|dw x|section f vfollows=f|x: db 1|nop
+section .text|dw x|section f vfollows=g|x: db 1|nop
+section .text|dw x|section f vfollows=g|x: db 1|section g vfollows=h|db 2|section h vstart=0x55|db 3|nop
+section .text|dw x|section f nobits|x: resb 1|section f vstart=4|section .text|dw $|nop
+org 0x100|section .text|db 1|section .bss|x: resb 3|section .y nobits|y: resb 5|section .a vstart=0x1000|a: db 1|section .b vfollows=.a|b: db 2|section .c|c: db 3 ;; x y a b c section..bss.start section..y.vstart section..a.start section..a.vstart section..b.start section..b.vstart section..c.vstart
+org 0x100|section .text|db 1|section .bss vstart=0x4000|x: resb 3|section .y nobits|y: resb 5 ;; x y section..bss.start section..y.start section..y.vstart
+org 0x100|section .text|db 1|section .bss|x: resb 3|section .y nobits vfollows=.text|y: resb 5 ;; x y section..y.start
+org 0x100|section .text|db 1|section .bss|x: resb 3|section .y nobits vfollows=.bss valign=16|y: resb 5 ;; x y section..y.start
+org 0x100|section .text|db 1|section .d align=4 valign=32|x: db 3|section .e|y: db 5 ;; x y section..d.start section..e.start section..e.vstart
+org 0x100|section .text|db 1|section .d align=16 valign=32|x: db 3|section .e|y: db 5 ;; x y section..d.start section..e.start section..e.vstart
+org 0x100|section .text vstart=0x50|db 1|section .d|x: db 3|section .e|y: db 5 ;; x y section..d.start section..e.start section..e.vstart section..text.vstart section..text.start
+org 0x100|section .text|db 1|section .d start=0x120|x: db 3|section .e|y: db 5 ;; x y section..d.start section..e.start section..e.vstart section..text.vstart section..text.start
+section .text|db 1|section .d start=0x20 vstart=0x1000|x: db 3|section .e|y: db 5|section .bss|z: resb 1 ;; x y z section..d.start section..e.start
+section .text|db 1|section .bss start=0x20|x: resb 1|section .y nobits|y: resb 4|section .z nobits start=0x18|z: resb 4 ;; x y z
+section .text|db 1|section .bss follows=.text|x: resb 1|section .y nobits|y: resb 4|section .e|z: db 4 ;; x y z
+section .text|db 1|section .e|z: db 4|section .bss follows=.text|x: resb 1|section .y nobits|y: resb 4 ;; x y z
+section .text|db 1|section .a vfollows=.b|a: db 1|section .b vstart=0x100|b: db 2 ;; a b
+section .text|db 1|section .a align=1|a: db 1|section .b align=1 valign=16|b: db 2|section .c align=1|c: db 1 ;; a b c
+section .text|db 1|x equ section..text.start ;; x
+section .text|db 1 ;; section..data.start
+;lines elf64
+^section e align=8,nobits|nop
+section e align = 8|nop
+section e align =8|nop
+section e align= 8|nop
+section e align=8 nobits|nop
+^section e align=4+4|nop
+^section e align=(8)|nop
+^section e align=x|nop
+section e align=3|nop
+section e align=0|nop
+section e align=|nop
+section e align|nop
+section e nobits,align=8|nop
+section e nobits align=8|nop
+section e write,exec|nop
+section e write exec|nop
+section e write , exec|nop
+section e , write|nop
+section e progbits,|nop
+section e word,|nop
+section e word,write|nop
+section e align=8,|nop
+section e write;x|nop
+section e "write"|nop
+section e 'write'|nop
+section e write'|nop
+section e nowrite|nop
+section e WRITE|nop
+section e align=8 align=16|nop
+section e align=16 align=8|nop
+^section e word*2+1|nop
+^section e word*(2)|nop
+section e word*0x10|nop
+^section e word*2*2|nop
+section e align=16 word|nop
+section e word align=1|nop
+section e note|nop
+section e info|nop
+section e info=.text|nop
+section e link=.text|nop
+section e pointer*3|nop
+^section e write=1|nop
+section e exec=|nop
+section e exec nowrite noalloc|nop
+section e -write|nop
+section e +write|nop
+section e write+exec|nop
+section e .x|nop
+section e start=5|nop
+section e vstart=5|nop
+section e follows=.text|nop
+section .text,x|nop
+section .text.x|nop
+section .text$x|nop
+section .text-x align=4|nop
+section .text:x|nop
+section .data..x|nop
+section .bss.x|nop
+section .rodata.x|nop
+section .debug_info|nop
+section .debug_x|nop
+section .note|nop
+section .note.x|nop
+section .comment.x|nop
+section .tdata.x|nop
+section .tbss|nop
+section .init_array.5|nop
+section .preinit_array|nop
+section .eh_frame|nop
+section .gnu.warning|nop
+section .ctors|nop
+section .strtab|nop
+section .shstrtab|nop
+section .symtab|nop
+section .data foo|nop
+section .data progbits|nop
+section .data align=0|nop
+^section .data align=x|nop
+section .data w*0|nop
+section .text exec|nop
+section .bss nobits|nop
+section .data "x"|nop
+section .data align=4 foo|nop
+section e|section e init_array|nop
+section e|section e fini_array align=4|nop
+section e nobits|section e init_array|nop
+section e merge strings|section e merge strings|nop
+section e merge strings|section e merge|nop
+section e merge strings|section e|nop
+section e db|nop
+section e dw|nop
+section e dd|nop
+section e dq|nop
+section e dt|nop
+section e do|nop
+section e dy|nop
+section e dz|nop
+section e dx|nop
+section e resb|nop
+section e resw|nop
+section e dw*2|nop
+section e rw|nop
+section e res|nop
+section e dd*3|nop
+section e ds|nop
+section e dp|nop
+section e dl|nop
+section e word8|nop
+section e u8|nop
+section e i32|nop
+section e u16|nop
+section e ub|nop
+section e uw|nop
+section e int|nop
+section e f32|nop
+section e dbyte|nop
+section e tw|nop
+section e qb|nop
+section e b4|nop
+section e bw|nop
+section e bw*3|nop
+section e bb|nop
+section e bb*3|nop
+section e bd|nop
+section e bd*3|nop
+section e bq|nop
+section e bq*3|nop
+section e bword|nop
+section e bword*3|nop
+section e bbyte|nop
+section e bbyte*3|nop
+section e ww|nop
+section e ww*3|nop
+section e wb|nop
+section e wb*3|nop
+section e wd|nop
+section e wd*3|nop
+section e wq|nop
+section e wq*3|nop
+section e wword|nop
+section e wword*3|nop
+section e wbyte|nop
+section e wbyte*3|nop
+section e dw*3|nop
+section e db*3|nop
+section e dq*3|nop
+section e dword|nop
+section e dword*3|nop
+section e dbyte*3|nop
+section e qw|nop
+section e qw*3|nop
+section e qb*3|nop
+section e qd|nop
+section e qd*3|nop
+section e qq|nop
+section e qq*3|nop
+section e qword|nop
+section e qword*3|nop
+section e qbyte|nop
+section e qbyte*3|nop
+section e tw*3|nop
+section e tb|nop
+section e tb*3|nop
+section e td|nop
+section e td*3|nop
+section e tq|nop
+section e tq*3|nop
+section e tword|nop
+section e tword*3|nop
+section e tbyte*3|nop
+section e ow|nop
+section e ow*3|nop
+section e ob|nop
+section e ob*3|nop
+section e od|nop
+section e od*3|nop
+section e oq|nop
+section e oq*3|nop
+section e oword|nop
+section e oword*3|nop
+section e obyte|nop
+section e obyte*3|nop
+section e xw|nop
+section e xw*3|nop
+section e xb|nop
+section e xb*3|nop
+section e xd|nop
+section e xd*3|nop
+section e xq|nop
+section e xq*3|nop
+section e xword*3|nop
+section e xbyte|nop
+section e xbyte*3|nop
+section e yw|nop
+section e yw*3|nop
+section e yb|nop
+section e yb*3|nop
+section e yd|nop
+section e yd*3|nop
+section e yq|nop
+section e yq*3|nop
+section e yword|nop
+section e yword*3|nop
+section e ybyte|nop
+section e ybyte*3|nop
+section e zw|nop
+section e zw*3|nop
+section e zb|nop
+section e zb*3|nop
+section e zd|nop
+section e zd*3|nop
+section e zq|nop
+section e zq*3|nop
+section e zword|nop
+section e zword*3|nop
+section e zbyte|nop
+section e zbyte*3|nop
+section e pw|nop
+section e pw*3|nop
+section e pb|nop
+section e pb*3|nop
+section e pd|nop
+section e pd*3|nop
+section e pq|nop
+section e pq*3|nop
+section e pword|nop
+section e pword*3|nop
+section e pbyte|nop
+section e pbyte*3|nop
+section e lw|nop
+section e lw*3|nop
+section e lb|nop
+section e lb*3|nop
+section e ld|nop
+section e ld*3|nop
+section e lq|nop
+section e lq*3|nop
+section e lword|nop
+section e lword*3|nop
+section e lbyte|nop
+section e lbyte*3|nop
+section e word*3|nop
+section e ptr*3|nop
+section e foo*3|nop
+section e near*3|nop
+section e r*3|nop
+section e s*3|nop
+section e a*3|nop
+section e k*3|nop
+section e wrd|nop
+section e words|nop
+section e dwords|nop
+section e w3|nop
+section e w*|nop
+section e *w|nop
+^section e 4*w|nop
+section e word*|nop
+section e qwords|nop
+section e pt|nop
+section e ptrs|nop
+section e po|nop
+section e wo|nop
+section e wor|nop
+section e dwo|nop
+section e dwor|nop
+section e byt|nop
+section e by|nop
+section e oct|nop
+section e tw*2|nop
+section e L*4|nop
+section e l*4|nop
+section e b*3|nop
+section e dword*4|nop
+section e far|nop
+section e pointer|nop
+section e align=16 q|nop
+section e q align=1|nop
+section e q w|nop
+section e w q|nop
+section e q*2 w|nop
+section e merge|nop
+section e merge strings|nop
+section e merge strings nostrings|nop
+section e merge b|nop
+section e strings|nop
+section e merge strings w|nop
+section e merge strings word*2|nop
+section e word*0|nop
+section e word*0 merge|nop
+^section e word*x|nop
+section e word *2|nop
+section e word * 2|nop
+section e nomerge|nop
+section e nostrings|nop
+section e merge nomerge|nop
+section e align=0x10|nop
+section e align=10h|nop
+section e align=0b100|nop
+^section e align=4k|nop
+section e align=-4|nop
+^section e align=+4|nop
+section e align=1_0|nop
+^section e align='a'|nop
+^section e align='8'|nop
+section e align=8h|nop
+^section e align=16,4|nop
+^section e align==8|nop
+section e align= |nop
+section e align = 8 write|nop
+section e align=4096|nop
+section e align=0x100000000|nop
+~odd-place section e align=0x8000000000000000|nop
+section .init_array merge|nop
+section .init_array merge q|nop
+section .data nowrite|nop
+section .rodata exec|nop
+section .debug_str|nop
+section .debug_str merge|nop
+section .debug_x merge strings|nop
+section .comment|nop
+section .lrodata|nop
+section .lbss|nop
+section e progbits nobits|nop
+section e|section e write|nop
+section e write|section e write|nop
+section e write|section e exec|nop
+section e|section e q|nop
+section e q|section e w|nop
+section e q|section e|nop
+section .text align=32|nop
+section .text write|nop
+section .text|section .text write|nop
+section e preinit_array|nop
+section e init_array write|nop
+section e tls|nop
+section e TLS|nop
+section e noalloc|nop
+section e noalloc alloc|nop
+section e code|nop
+section e data|nop
+section e bss|nop
+section e text|nop
+section e rodata|nop
+^section e progbits=1|nop
+section e progbits*2|nop
+section .text word|nop
+section .data word|nop
+section .data q|nop
+section .data write|nop
+section .text align=4|nop
+section .data align=2|nop
+section .text nobits align=8|nop
+section .text write word|nop
+section .data nowrite q|nop
+section .bss nowrite|nop
+section .init_array nomerge|nop
+section .init_array q|nop
+section .init_array w|nop
+section .init_array write|nop
+section .init_array align=2|nop
+section .init_array progbits|nop
+section e w|section e q|nop
+section e w|section e w align=16|nop
+section e w|section e align=16|nop
+section e write|section e align=16|nop
+section e write|section e exec align=16|nop
+section e write|section e exec q|nop
+section e write|section e q|nop
+section e q|section e q|nop
+section e q|section e write|nop
+section e|section e nobits align=16|nop
+section e|section e align=8 word|nop
+section .data|section .data q|nop
+section .data|section .data w|nop
+section .text|section .text q|nop
+section .text|section .text align=64|nop
+section .text|section .text align=8|nop
+section .text|section .text merge|nop
+section e|section e merge|nop
+section e|section e merge w|nop
+section e w|section e merge|nop
+section e w|section e merge w|nop
+section e|section e strings|nop
+section e|section e progbits|nop
+section e|section e alloc|nop
+section e init_array|nop
+section e init_array w|nop
+section e w init_array|nop
+section e fini_array align=1|nop
+section e align=1 fini_array|nop
+section e init_array progbits|nop
+section e note align=2|nop
+section e init_array merge|nop
+section e init_array|section e init_array|nop
+section e init_array|section e align=16|nop
+section e init_array|section e w|nop
+section .tdata notls|nop
+section .tbss align=16|nop
+section .lbss progbits|nop
+section .comment merge strings|nop
+section .comment alloc|nop
+section e note write alloc exec merge strings tls w|nop
+section e align=8 w*3|nop
+section e w*3 align=8|nop
+section e|section f|section e align=32|nop
+section e w*0|nop
+section e w*0|section e w|nop
+section e w*5000000000|nop
+section e "w"|nop
+section e Align=8|nop
+section e align= 8 8|nop
+section e tls nobits|nop
+section .debug_info alloc|nop
+section .debug_info write|nop
+section .debug_info align=8|nop
+section .debug_x align=8|nop
+section .debug_line w|nop
+section .text|db 1|section .a vfollows=.b vstart=0x40|a: db 1|section .b vstart=0x100|b: db 2 ;; a b
+section .text|db 1|section .a follows=.b start=0x40|a: db 1|section .b vstart=0x100|b: db 2 ;; a b
+section .text|db 1|section .data|db 1|section..data.start: ;; section..data.start
+section e d*3|nop
+section e d*4|nop
+section e dd*4|nop
+section e dx*4|nop
+section e bz*3|nop
+section e xx*2|nop
+section e p*2|nop
+section e pointer*2|nop
+section e pp*2|nop
+section e t*2|nop
+section e tt*2|nop
+section e tbyte*2|nop
+section e o*2|nop
+section e oo*2|nop
+section e a*2|nop
+section e r*2|nop
+section e resb*2|nop
+section e resd*2|nop
+section e resb*3|nop
+section e 4*2|nop
+section e dq*2|nop
+section e w w*3|nop
+section e merge d*3|nop
+section e merge dd*4|nop
+section e merge dword*4|nop
+section e dd*0|nop
+section e dd*1|nop
+section e merge,d*3|nop
+section e dd *3|nop
+section e dd* 3|nop
+^section e dd*(1+2)|nop
+section e word8*2|nop
+section e u8*2|nop
+section e s8*2|nop
+section e i8*2|nop
+section e DD*2|nop
+section e Dword*2|nop
+section e dword8*2|nop
+section e z*2|nop
+section e y*3|nop
+section e q*3|nop
+section e d3|nop
+section e dd3|nop
+section e dd:3|nop

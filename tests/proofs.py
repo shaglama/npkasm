@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """AT-20 (WP-32, doc 04 section 2.1): Z3 bit-vector proofs over unoptimized
-LLVM IR emitted by npkc before opt, plus mutation counterexamples and layout
-termination invariant verification.
+LLVM IR emitted by npkc before opt, plus mutation counterexamples.
 
 Run with build/venv/bin/python (pinned z3-solver 4.16.0).
 """
@@ -12,7 +11,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 IR_PATH = ROOT / "build" / "npkasm.ll"
-RELAX_PATH = ROOT / "src" / "layout" / "relax.npk"
 TOOLS_TOML = ROOT / "tests" / "tools.toml"
 
 try:
@@ -562,6 +560,20 @@ def translate_function(mod, func_name, arg_vals, call_stack=()):
                 any_poison.append(z3.And(path_cond, cur_poison))
                 continue
 
+            # --- arithmetic that says whether it overflowed ---
+            m = re.fullmatch(
+                r"(%[A-Za-z0-9_.$-]+)\s*=\s*call\s+\{ i\d+, i1 \}\s+@llvm\.([su])(add|sub|mul)\.with\.overflow\.i(\d+)"
+                r"\(i\d+ ([^,]+), i\d+ ([^)]+)\)", insn)
+            if m:
+                dst, sign, op, bits = m[1], m[2], m[3], int(m[4])
+                a, b = parse_val(m[5], bits, env), parse_val(m[6], bits, env)
+                over = {"sadd": signed_overflow_add, "uadd": unsigned_overflow_add,
+                        "ssub": signed_overflow_sub, "usub": unsigned_overflow_sub,
+                        "smul": signed_overflow_mul, "umul": unsigned_overflow_mul}[sign + op](a, b)
+                env[dst] = ("pair", {"add": a + b, "sub": a - b, "mul": a * b}[op],
+                            z3.If(over, z3.BitVecVal(1, 1), z3.BitVecVal(0, 1)))
+                continue
+
             # --- pure acyclic call to another function in the same IR ---
             m = re.fullmatch(r"(%[A-Za-z0-9_.$-]+)\s*=\s*call\s+(.+?)\s+(@\"[^\"]+\"|@[A-Za-z0-9_.$-]+)\(([^)]*)\)", insn)
             if m:
@@ -724,18 +736,6 @@ exit:
         assert s.check() == z3.sat, f"poison check {name} did not trigger"
 
 
-def check_layout_invariants():
-    src = RELAX_PATH.read_text()
-    required = [
-        "ensures result >= 0i64",
-        "ensures result <= open",
-        "ensures !force || result == 0i64",
-        "while (true) decreases open",
-    ]
-    for clause in required:
-        assert clause in src, f"missing layout invariant in relax.npk: {clause}"
-
-
 def main():
     check_pinned_z3()
     if not IR_PATH.exists():
@@ -890,13 +890,69 @@ def main():
         lambda v: bool8(z3.SignExt(48, z3.Extract(15, 0, v)) == v),
     )
 
-    check_layout_invariants()
-
-    print(
-        "AT-20 pass: 14 unoptimized LLVM IR functions proved equivalent to Intel/range specs "
-        "in Z3 4.16.0 with 14/14 mutant counterexamples and poison/rejection self-tests; "
-        "layout decreases/ensures verified in source (run-time checked until npkg verify runs outside Nitpick)"
+    # 14. pack_rex2 (Intel APX s.3.1.1: M0 R4 X4 B4 W R3 X3 B3)
+    m0, r5, x5, b5 = [z3.BitVec(n, 8) for n in ("m0", "r5", "x5", "b5")]
+    bit = lambda v, n: z3.Extract(n, n, v)
+    prove_claim(
+        mod, "pack_rex2", '@"npk.encoder_spec.pack_rex2"',
+        [m0, w, r5, x5, b5], [b01(m0), b01(w)],
+        lambda m, w, r, x, b: z3.Concat(b1(m), bit(r, 4), bit(x, 4), bit(b, 4), b1(w), bit(r, 3), bit(x, 3), bit(b, 3)),
+        lambda m, w, r, x, b: z3.Concat(b1(m), bit(r, 4), bit(b, 4), bit(x, 4), b1(w), bit(r, 3), bit(x, 3), bit(b, 3)),
     )
+
+    # 15. pack_evex (Intel SDM Vol 2A s.2.7.1, APX s.3.1.2: 62 | ~R3 ~X3 ~B3 ~R4 B4 m[2:0] |
+    # W ~v[3:0] ~X4 pp[1:0] | z L'L b ~V4 a[2:0]; `last` holds all of the third byte but V4)
+    x4, b4, vreg, last = [z3.BitVec(n, 8) for n in ("x4", "b4", "vreg", "last")]
+    evex = lambda v4: lambda r, x, b, x4, b4, m, w, v, pp, last: z3.Concat(
+        z3.BitVecVal(0, 8),
+        ~bit(r, 3), ~bit(x, 3), ~bit(b, 3), ~bit(r, 4), b1(b4), z3.Extract(2, 0, m),
+        b1(w), ~z3.Extract(3, 0, v), ~b1(x4), z3.Extract(1, 0, pp),
+        z3.Extract(7, 4, last), v4(v), z3.Extract(2, 0, last))
+    prove_claim(
+        mod, "pack_evex", '@"npk.encoder_spec.pack_evex"',
+        [r5, x5, b5, x4, b4, vmap, w, vreg, vpp, last], [b01(x4), b01(b4), b01(w), bit(last, 3) == 0],
+        evex(lambda v: ~bit(v, 4)), evex(lambda v: bit(v, 4)),
+    )
+
+    # 16-17. What an operand of 2, 4 or 8 bytes makes of a value.
+    operand = lambda v, s: z3.If(s == 2, z3.SignExt(48, z3.Extract(15, 0, v)), z3.SignExt(32, z3.Extract(31, 0, v)))
+    prove_claim(
+        mod, "fits_signed_byte", '@"npk.x86_64.fits_signed_byte"',
+        [v, sz], [z3.Or(sz == 2, sz == 4)],
+        lambda v, s: bool8(z3.SignExt(56, z3.Extract(7, 0, v)) == operand(v, s)),
+        lambda v, s: bool8(z3.SignExt(56, z3.Extract(7, 0, v)) == v),
+    )
+    prove_claim(
+        mod, "wrapped", '@"npk.x86_64.wrapped"',
+        [v, sz], [z3.Or(sz == 2, sz == 4)],
+        operand, lambda v, s: z3.SignExt(32, z3.Extract(31, 0, v)),
+    )
+
+    # 18. address_fits: signed 32 bits in 64-bit addressing, signed or unsigned below it.
+    prove_claim(
+        mod, "address_fits", '@"npk.x86_64.address_fits"',
+        [v, sz], [z3.Or(sz == 2, sz == 4, sz == 8)],
+        lambda v, s: bool8(z3.If(
+            s == 8, z3.SignExt(32, z3.Extract(31, 0, v)) == v,
+            z3.If(s == 4, z3.And(v >= -0xFFFFFFFF, v <= 0xFFFFFFFF), z3.And(v >= -0xFFFF, v <= 0xFFFF)))),
+        lambda v, s: bool8(z3.SignExt(32, z3.Extract(31, 0, v)) == v),
+    )
+
+    # 19. distance_trouble says nothing exactly when a field holds the distance: signed in
+    # 64-bit code and in data, and up to once around for a branch in 16- and 32-bit code.
+    branch, is_long = z3.BitVec("branch", 8), z3.BitVec("is_long", 8)
+    signed = lambda v, s: z3.If(s == 1, z3.SignExt(56, z3.Extract(7, 0, v)), operand(v, s)) == v
+    around = lambda v, s: z3.If(s == 2, z3.And(v >= -0xFFFF, v <= 0xFFFF), z3.And(v >= -0xFFFFFFFF, v <= 0xFFFFFFFF))
+    ret, poison = translate_function(mod, '@"npk.x86_64.distance_trouble"', [v, sz, branch, is_long])
+    for wide, answer in ((lambda s: z3.And(branch == 1, s != 1, z3.Or(is_long == 0, s == 2)), z3.unsat),
+                         (lambda s: z3.And(branch == 1, z3.Or(is_long == 0, s == 2)), z3.sat)):
+        s = z3.Solver()
+        s.add(z3.Or(sz == 1, sz == 2, sz == 4), b01(branch), b01(is_long))
+        s.add(z3.Or(poison, ret[2] != 0, (ret[1] == 0) != z3.If(wide(sz), around(v, sz), signed(v, sz))))
+        assert s.check() == answer, "distance_trouble"
+
+    print("AT-20 pass: 20 functions of the unoptimized LLVM IR do what Intel's manuals and the ranges say, "
+          "for every input (Z3 4.16.0); 20 of 20 altered versions are refuted")
 
 
 if __name__ == "__main__":

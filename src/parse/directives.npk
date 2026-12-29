@@ -1,462 +1,724 @@
-// Turning a float spelling into its bits (WP-18, the data half of the
-// directives). The conversion is exact: the mantissa is read as a big
-// integer on sixteen limbs, scaled by powers of ten (decimal) or two
-// (hexadecimal), and rounded to the format's precision with ties to
-// even, subnormals included. No float arithmetic is involved -- the
-// language has none to borrow, and wouldn't be trusted if it had.
+// The directives: `section .data` as a line of its own, or `[section .data]`,
+// which is NASM's primitive form of the same.
 
 mod:directives;
 
 use "../contracts/handles.npk".*;
 use "../contracts/loc.npk".*;
 use "../contracts/session.npk".*;
+use "../contracts/tokens.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
+use "../source/limits.npk".*;
+use "../source/pool.npk".*;
+use "../source/warnings.npk".*;
+use "../lex/lexer.npk".*;
+use "../pp/expand.npk".*;
+use "../pp/expr_eval.npk".*;
+use "../lex/keywords.npk".*;
+use "../lex/reg_keywords.npk".*;
+use "./expr.npk".*;
+use "./operand.npk".*;
+use "./stmt.npk".*;
 
-fixed int64:LIMBS = 16i64;
-
-struct:Big = { uint64[16]:limb; };
-fixed Big:BIG_ZERO = Big{ limb: [0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64] };
-
-func:big_bit = bool(Big:a, int64:at) never fails {
-    if (at < 0i64 || at >= 1024i64) { pass false; }
-    pass ((a.limb[at / 64i64] >> ((at % 64i64) =>! uint64)) & 1u64) == 1u64;
+func:wrong = NIL(Session->:s, Tok:t, string:why) never fails {
+    drop err(s, t.loc, SYN_TOKEN, why);
+    pass NIL;
 };
 
-func:big_len = int64(Big:a) pure never fails {
-    int64:i = 15i64;
-    // from the top limb down to one's highest set bit
-    while (i >= 0i64) unbounded {
-        if (a.limb[i] != 0u64) {
-            int64:n = i * 64i64 + 64i64;
-            uint64:v = a.limb[i];
-            while ((v & ~((~0u64) >> 1u64)) == 0u64) unbounded { v = v << 1u64; n -= 1i64; }
-            pass n;
+// Which of the words separated by spaces in `list` a token is, or -1.
+func:word_in = int64(Session->:s, Tok:t, string:list) never fails {
+    if (t.kind != TokKind.Ident && t.kind != TokKind.Reg) { pass 0i64 - 1i64; }     // alignmode k7
+    int64:which = 0i64;
+    int64:from = 0i64;
+    while (from < list.len) unbounded {     // each turn takes a word off the list
+        int64:fin = from;
+        while (fin < list.len && list.ptr[fin] != 32u8) decreases list.len - fin { fin += 1i64; }
+        if (fin - from == t.text_len && raw text_reads_ci(s, t.text_off, t.text_len, string_slice(list, from, fin) ?| "")) {
+            pass which;
         }
-        i -= 1i64;
+        which += 1i64;
+        from = fin + 1i64;
     }
-    pass 0i64;
-};
-
-func:big_mul_small = Big(Big:a, uint64:m) never fails {
-    Big:out = BIG_ZERO;
-    uint64:carry = 0u64;
-    for (int64:i in 0i64...LIMBS) {
-        // limb * m + carry, worked in 32-bit digits so every product
-        // and sum fits (m is 16 at most here).
-        uint64:lo = (a.limb[i] & 0FFFFFFFFhexu64) *% m +% carry;
-        uint64:hi = (a.limb[i] >> 32u64) *% m +% (lo >> 32u64);
-        out.limb[i] = (lo & 0FFFFFFFFhexu64) | ((hi & 0FFFFFFFFhexu64) << 32u64);
-        carry = hi >> 32u64;
-    }
-    pass out;
-};
-
-func:big_add_small = Big(Big:a, uint64:v) never fails {
-    Big:out = a;
-    int64:i = 0i64;
-    uint64:c = v;
-    while (c != 0u64 && i < LIMBS) decreases LIMBS - i {
-        uint64:was = out.limb[i];
-        out.limb[i] = was +% c;
-        c = is (out.limb[i] < was) : 1u64 : 0u64;
-        i += 1i64;
-    }
-    pass out;
-};
-
-func:big_cmp = int64(Big:a, Big:b) never fails {
-    int64:i = 15i64;
-    // the first limb from the top that differs decides
-    while (i >= 0i64) unbounded {
-        if (a.limb[i] != b.limb[i]) { pass is (a.limb[i] > b.limb[i]) : 1i64 : 0i64 - 1i64; }
-        i -= 1i64;
-    }
-    pass 0i64;
-};
-
-func:big_sub = Big(Big:a, Big:b) never fails {
-    Big:out = BIG_ZERO;
-    uint64:borrow = 0u64;
-    for (int64:i in 0i64...LIMBS) {
-        uint64:take = b.limb[i] +% borrow;
-        borrow = is (borrow != 0u64 && take == 0u64) : 1u64 : 0u64;
-        if (a.limb[i] < take) { borrow = 1u64; }
-        out.limb[i] = a.limb[i] -% take;
-    }
-    pass out;
-};
-
-func:big_shl = Big(Big:a, int64:by) never fails {
-    if (by <= 0i64) { pass a; }
-    Big:out = BIG_ZERO;
-    int64:limbs = by / 64i64;
-    uint64:bits = (by % 64i64) =>! uint64;
-    int64:i = 15i64;
-    while (i >= 0i64) decreases i + 1i64 {
-        uint64:v = 0u64;
-        int64:src = i - limbs;
-        if (src >= 0i64) {
-            v = a.limb[src] << bits;
-            if (bits != 0u64 && src - 1i64 >= 0i64) { v = v | (a.limb[src - 1i64] >> (64u64 - bits)); }
-        }
-        out.limb[i] = v;
-        i -= 1i64;
-    }
-    pass out;
-};
-
-func:big_shr = Big(Big:a, int64:by, bool->:sticky) never fails {
-    <-sticky = false;
-    if (by <= 0i64) { pass a; }
-    for (int64:i in 0i64...by) { if (raw big_bit(a, i)) { <-sticky = true; } }
-    Big:out = BIG_ZERO;
-    int64:limbs = by / 64i64;
-    uint64:bits = (by % 64i64) =>! uint64;
-    for (int64:i in 0i64...LIMBS) {
-        uint64:v = 0u64;
-        int64:src = i + limbs;
-        if (src < LIMBS) {
-            v = a.limb[src] >> bits;
-            if (bits != 0u64 && src + 1i64 < LIMBS) { v = v | (a.limb[src + 1i64] << (64u64 - bits)); }
-        }
-        out.limb[i] = v;
-    }
-    pass out;
-};
-
-// floor(a / b) with a flag for a nonzero remainder: binary long
-// division, unhurried and exact.
-func:big_div = Big(Big:a, Big:b, bool->:rem) never fails {
-    <-rem = false;
-    if ((raw big_cmp(a, b)) < 0i64) { <-rem = (raw big_len(a)) > 0i64; pass BIG_ZERO; }
-    Big:q = BIG_ZERO;
-    Big:r = BIG_ZERO;
-    int64:top = raw big_len(a);
-    int64:i = top - 1i64;
-    // one dividend bit at a time, from the top
-    while (i >= 0i64) unbounded {
-        r = raw big_shl(r, 1i64);
-        if (raw big_bit(a, i)) { r.limb[0i64] = r.limb[0i64] | 1u64; }
-        if ((raw big_cmp(r, b)) >= 0i64) {
-            r = raw big_sub(r, b);
-            q.limb[i / 64i64] = q.limb[i / 64i64] | (1u64 << ((i % 64i64) =>! uint64));
-        }
-        i -= 1i64;
-    }
-    <-rem = (raw big_len(r)) > 0i64;
-    pass q;
-};
-
-// 5^n as a big integer, n from 0 upward (callers keep it in range).
-func:big_pow5 = Big(int64:n) never fails {
-    Big:out = raw big_add_small(BIG_ZERO, 1u64);
-    for (int64:i in 0i64...n) { out = raw big_mul_small(out, 5u64); }
-    pass out;
-};
-
-// One parsed spelling.
-struct:FloatParts = {
-    bool:neg;
-    Big:mant;       // the digits, as an integer
-    int64:exp10;    // value = mant * 10^exp10 (decimal spellings)
-    bool:hex;
-    int64:exp2;     // value = mant * 2^exp2 (hexadecimal spellings)
-    bool:ok;
-};
-
-func:digit_val = int64(uint8:b) never fails {
-    if (b >= 48u8 && b <= 57u8) { pass (b - 48u8) =>! int64; }
-    if (b >= 97u8 && b <= 102u8) { pass (b - 87u8) =>! int64; }
-    if (b >= 65u8 && b <= 70u8) { pass (b - 55u8) =>! int64; }
     pass 0i64 - 1i64;
 };
 
-func:parse_float = FloatParts(Session->:s, int64:off, int64:len) never fails {
-    FloatParts:p = FloatParts{ neg: false, mant: BIG_ZERO, exp10: 0i64, hex: false, exp2: 0i64, ok: true };
-    int64:i = 0i64;
-    if (i < len && s.text[off] == 45u8) { p.neg = true; i = 1i64; }
-    else if (i < len && s.text[off] == 43u8) { i = 1i64; }
-    if (i + 1i64 < len && s.text[off + i] == 48u8 &&
-        (s.text[off + i + 1i64] == 120u8 || s.text[off + i + 1i64] == 88u8)) {
-        p.hex = true;
-        i += 2i64;
-        int64:frac_digits = 0i64;
-        bool:frac = false;
-        while (i < len) decreases len - i {
-            uint8:c = s.text[off + i];
-            if (c == 46u8) { frac = true; i += 1i64; continue; }
-            if (c == 112u8 || c == 80u8) { i += 1i64; break; }
-            int64:d = raw digit_val(c);
-            if (d < 0i64) { break; }
-            p.mant = raw big_add_small(raw big_mul_small(p.mant, 16u64), d =>! uint64);
-            if (frac) { frac_digits += 1i64; }
-            i += 1i64;
-        }
-        int64:esign = 1i64;
-        if (i < len && (s.text[off + i] == 43u8 || s.text[off + i] == 45u8)) {
-            esign = is (s.text[off + i] == 45u8) : 0i64 - 1i64 : 1i64;
-            i += 1i64;
-        }
-        int64:e = 0i64;
-        while (i < len && s.text[off + i] >= 48u8 && s.text[off + i] <= 57u8) decreases len - i {
-            e = e * 10i64 + ((s.text[off + i] - 48u8) =>! int64);
-            i += 1i64;
-        }
-        p.exp2 = esign * e - 4i64 * frac_digits;
-        pass p;
+// --- section -----------------------------------------------------------------------
+
+// A name made of tokens with nothing between them: .note.GNU-stack, foo-1,
+// and a section's (`commas`) goes on over a comma too.
+func:joined_name = StrId(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, bool:commas) never fails {
+    Tok:t = raw peek(toks, <-pos, stop);
+    <-pos += 1i64;
+    if (t.kind == TokKind.Str) { pass raw intern_at(s, t.text_off, t.text_len); }
+    int64:at = s.text.count;
+    while (true) unbounded {                // each turn takes a token
+        for (int64:k in 0i64...t.text_len) { drop list_push(@s.text, s.text[t.text_off + k]); }
+        t = raw peek(toks, <-pos, stop);
+        if ((<-pos) >= stop || t.space_before || (t.kind == TokKind.Comma && !commas) || t.kind == TokKind.Str) { break; }
+        <-pos += 1i64;
     }
-    int64:frac_digits = 0i64;
-    bool:frac = false;
-    while (i < len) decreases len - i {
-        uint8:c = s.text[off + i];
-        if (c == 46u8) { frac = true; i += 1i64; continue; }
-        if (c == 95u8) { i += 1i64; continue; }
-        if (c == 101u8 || c == 69u8) { i += 1i64; break; }
-        if (c < 48u8 || c > 57u8) { break; }
-        p.mant = raw big_add_small(raw big_mul_small(p.mant, 10u64), (c - 48u8) =>! uint64);
-        if (frac) { frac_digits += 1i64; }
-        i += 1i64;
-    }
-    int64:esign = 1i64;
-    if (i < len && (s.text[off + i] == 43u8 || s.text[off + i] == 45u8)) {
-        esign = is (s.text[off + i] == 45u8) : 0i64 - 1i64 : 1i64;
-        i += 1i64;
-    }
-    int64:e = 0i64;
-    while (i < len && s.text[off + i] >= 48u8 && s.text[off + i] <= 57u8) decreases len - i {
-        e = e * 10i64 + ((s.text[off + i] - 48u8) =>! int64);
-        if (e > 100000i64) { e = 100000i64; }
-        i += 1i64;
-    }
-    p.exp10 = esign * e - frac_digits;
-    pass p;
+    StrId:id = raw intern_at(s, at, s.text.count - at);
+    if (s.names[id.i].at != at) { drop list_truncate(@s.text, at); }
+    pass id;
 };
 
-// a * b on the low 1024 bits, schoolbook on 32-bit digits so every
-// product and sum stays inside 64 bits.
-func:big_mul = Big(Big:a, Big:b) never fails {
-    uint64[32]:da = [];
-    uint64[32]:db = [];
-    uint64[32]:dp = [];
-    for (int64:i in 0i64...LIMBS) {
-        da[2i64 * i] = a.limb[i] & 0FFFFFFFFhexu64;
-        da[2i64 * i + 1i64] = a.limb[i] >> 32u64;
-        db[2i64 * i] = b.limb[i] & 0FFFFFFFFhexu64;
-        db[2i64 * i + 1i64] = b.limb[i] >> 32u64;
-    }
-    for (int64:i in 0i64...32i64) {
-        if (da[i] == 0u64) { continue; }
-        uint64:carry = 0u64;
-        for (int64:j in 0i64...32i64 - i) {
-            uint64:sum = da[i] *% db[j] +% dp[i + j] +% carry;
-            dp[i + j] = sum & 0FFFFFFFFhexu64;
-            carry = sum >> 32u64;
-        }
-    }
-    Big:out = BIG_ZERO;
-    for (int64:i in 0i64...LIMBS) {
-        out.limb[i] = dp[2i64 * i] | (dp[2i64 * i + 1i64] << 32u64);
-    }
-    pass out;
+// What stands behind a section's name is taken word by word, as NASM does: a
+// word goes on up to a space, whatever is in it.
+func:word_end = int64(List<Tok>->:toks, int64:pos, int64:stop) pure never fails {
+    int64:i = pos + 1i64;
+    while (i < stop && !(<-toks)[i].space_before) decreases stop - i { i += 1i64; }
+    pass i;
 };
 
-// The value of the parts as (q, e, sticky) with value near q * 2^e.
-// When the scaled integers fit the sixteen limbs the quotient is
-// taken in one exact division; beyond that (the wide formats'
-// extremes) scaling proceeds in chunks of 10^100 at a working width
-// comfortably more than the target precision, stickiness kept.
-func:scaled = NIL(FloatParts:p, int64:prec, Big->:q, int64->:e, bool->:sticky) never fails {
-    <-sticky = false;
-    if ((raw big_len(p.mant)) == 0i64) { <-q = BIG_ZERO; <-e = 0i64; pass NIL; }
-    if (p.hex) { <-q = p.mant; <-e = p.exp2; pass NIL; }
-    int64:eabs = is (p.exp10 < 0i64) : 0i64 - p.exp10 : p.exp10;
-    bool:fits = (raw big_len(p.mant)) + 3i64 * eabs + prec + 8i64 <= 1000i64;
-    if (fits) {
-        Big:num = p.mant;
-        Big:den = raw big_add_small(BIG_ZERO, 1u64);
-        if (p.exp10 > 0i64) { num = raw big_mul(num, raw big_pow5(p.exp10)); }
-        if (p.exp10 < 0i64) { den = raw big_pow5(eabs); }
-        int64:e2 = p.exp10;
-        int64:shift = prec + 3i64 + (raw big_len(den)) - (raw big_len(num));
-        if (shift > 0i64) { num = raw big_shl(num, shift); e2 -= shift; }
-        if (shift < 0i64) { den = raw big_shl(den, 0i64 - shift); e2 -= shift; }
-        bool:rem = false;
-        <-q = raw big_div(num, den, @rem);
-        <-sticky = rem;
-        <-e = e2;
+// Says that the tokens up to `fin` are ignored.
+func:skipped = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:fin, string:what) never fails {
+    if (from >= fin) { pass NIL; }
+    int64:p = from;
+    StrId:word = raw joined_name(s, toks, @p, fin, true);
+    drop err(s, (<-toks)[from].loc, SYN_ATTRIBUTE, what + raw name_of(s, word));
+    pass NIL;
+};
+
+func:is_alignment = bool(Session->:s, Tok:t, uint64:v) never fails {
+    if (v != 0u64 && (v & (v - 1u64)) == 0u64 && v <= 07FFFFFFFFFFFFFFFhexu64) { pass true; }
+    drop wrong(s, t, "an alignment is a power of two");
+    pass false;
+};
+
+// An object file's attributes.
+struct:Attrs = {
+    int64:sec_type;
+    uint64:flags;
+    int64:align;        // 0 when none was said
+    int64:step;         // the size word's bytes, times its multiplier
+    int64:step_align;   // 0 when there was no size word
+    bool:pointers;      // an ..._array: a size word is understood
+};
+
+// The number at `at`, which ends the word: 0 when there's none, as in NASM.
+func:last_number = uint64(Session->:s, List<Tok>->:toks, int64:at, int64:fin) never fails {
+    bool:number = at < fin && (<-toks)[at].kind == TokKind.Number;
+    drop skipped(s, toks, is (number) : at + 1i64 : at, fin, is (number) : "" : "no number, ");
+    pass is (number) : (<-toks)[at].num : 0u64;
+};
+
+func:elf_flag = bool(Session->:s, Tok:t, Attrs->:a) never fails {
+    int64:w = raw word_in(s, t, "progbits nobits note preinit_array init_array fini_array");
+    if (w >= 0i64) {
+        int64[6]:types = [1i64, 8i64, 7i64, 16i64, 14i64, 15i64];
+        a.sec_type = types[w];
+        a.pointers = w >= 3i64;
+        pass true;
+    }
+    uint64[6]:bits = [SHF_WRITE, SHF_ALLOC, SHF_EXEC, SHF_MERGE, SHF_STRINGS, SHF_TLS];
+    w = raw word_in(s, t, "write alloc exec merge strings tls");
+    if (w >= 0i64) { a.flags = a.flags | bits[w]; pass true; }
+    w = raw word_in(s, t, "nowrite noalloc noexec nomerge nostrings notls");
+    if (w >= 0i64) { a.flags = a.flags & ~bits[w]; pass true; }
+    pass false;
+};
+
+// The bytes of an entry size: byte to zword and pointer, or as much of one
+// of these words from its start as the source has, `len` characters at
+// `off`. 0 when it's none of them.
+func:entry_size = int64(Session->:s, int64:off, int64:len) never fails {
+    string[11]:words = ["byte", "word", "dword", "pointer", "qword", "tbyte", "tword", "oword", "xword", "yword", "zword"];
+    int64[11]:sizes = [1i64, 2i64, 4i64, 8i64, 8i64, 10i64, 10i64, 16i64, 16i64, 32i64, 64i64];
+    for (int64:i in 0i64...11i64) {
+        if (len > words[i].len) { continue; }
+        string:start = string_slice(words[i], 0i64, len) ?| "";
+        if (raw text_reads_ci(s, off, len, start)) { pass sizes[i]; }
+    }
+    pass 0i64;
+};
+
+func:elf_words = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:stop, Attrs->:a) never fails {
+    int64:at = from;
+    while (at < stop) unbounded {               // each turn takes a word, or name = value
+        Tok:t = (<-toks)[at];
+        int64:fin = at + 1i64;
+        while (fin < stop && !(<-toks)[fin].space_before && (<-toks)[fin].kind != TokKind.Assign) decreases stop - fin { fin += 1i64; }
+        bool:alone = fin == at + 1i64;
+        int64:value = fin;                      // the = can stand between spaces
+        int64:next = fin;
+        if (fin < stop && (<-toks)[fin].kind == TokKind.Assign) {
+            value = fin + 1i64;
+            next = is (value < stop) : raw word_end(toks, value, stop) : value;
+        }
+        if (alone && raw word_in(s, t, "align") == 0i64) {
+            Tok:number = raw peek(toks, value, stop);
+            if (value >= next) {
+                drop wrong(s, number, "align wants = and a number");
+                at = next;
+                continue;
+            }
+            uint64:v = 1u64;
+            if (number.kind == TokKind.Minus) { drop wrong(s, number, "an alignment is a power of two"); }
+            else { v = raw last_number(s, toks, value, next); }
+            if (v == 0u64) { v = 1u64; }
+            if (raw is_alignment(s, number, v)) {
+                int64:n = v =>! int64;
+                if (n > a.align) { a.align = n; }
+            }
+            at = next;
+            continue;
+        }
+        if (alone && raw elf_flag(s, t, a)) { drop skipped(s, toks, value, next, "= "); at = next; continue; }
+        bool:times = !alone && (<-toks)[at + 1i64].kind == TokKind.Star;
+        int64:size = 0i64;
+        // word*3 is three words. What stands before the * can be cut short
+        // too, and then has one more character, whatever that is: dd*3 is
+        // three dwords, and b*3, w*3 and any such are three bytes.
+        if (alone && t.kind == TokKind.Ident) { size = raw entry_size(s, t.text_off, t.text_len); }
+        if (times && t.kind == TokKind.Ident) { size = raw entry_size(s, t.text_off, t.text_len); }
+        if (times && (size == 0i64 || t.text_len == 1i64)) { size = raw entry_size(s, t.text_off, t.text_len - 1i64); }
+        if (size != 0i64) {
+            a.step = size;
+            a.step_align = is (size == 10i64) : 2i64 : size;
+            if (times) {
+                uint64:n = raw last_number(s, toks, at + 2i64, fin);
+                if (n > 0FFFFFFFFFFFFhexu64) { drop wrong(s, (<-toks)[at + 2i64], "this is absurdly large"); n = 1u64; }
+                a.step = a.step * (n =>! int64);
+            }
+            drop skipped(s, toks, value, next, "= ");
+        } else { drop skipped(s, toks, at, next, ""); }
+        at = next;
+    }
+    pass NIL;
+};
+
+func:elf_attrs = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:stop, SecId:sec, Loc:loc) never fails {
+    if (from >= stop) { pass NIL; }
+    Attrs:a = Attrs{
+        sec_type: s.sections[sec.i].sec_type, flags: s.sections[sec.i].flags, align: 0i64, step: 0i64, step_align: 0i64, pointers: false };
+    drop elf_words(s, toks, from, stop, @a);
+    bool:merge = (a.flags & SHF_MERGE) != 0u64;
+    if (a.step_align == 0i64 && (a.pointers || (merge && (a.flags & SHF_STRINGS) != 0u64))) {
+        a.step = is (a.pointers) : 8i64 : 1i64;
+        a.step_align = a.step;
+    }
+    int64:align = is (a.align != 0i64) : a.align : a.step_align;
+    // A later line can add an entry size and more alignment, nothing else.
+    bool:again = s.sections[sec.i].has_attrs || s.sections[sec.i].size != 0u64;
+    int64:entsize = s.sections[sec.i].entsize;
+    if (again) {
+        if (a.sec_type != s.sections[sec.i].sec_type || a.flags != s.sections[sec.i].flags ||
+            (a.step != 0i64 && entsize != 0i64 && a.step != entsize)) {
+            drop err(s, loc, SYN_ATTRIBUTE, "the section's first line says something else");
+        }
+        if (a.step == 0i64 || entsize != 0i64) { a.step = entsize; }
+        if (align < s.sections[sec.i].align) { align = s.sections[sec.i].align; }
+    } else {
+        s.sections[sec.i].sec_type = a.sec_type;
+        s.sections[sec.i].flags = a.flags;
+        if (a.step_align == 0i64) { a.step = entsize; }
+        if (align == 0i64) { align = 1i64; }    // with any attribute at all, the name's own alignment goes
+    }
+    if (merge && a.step == 0i64) { drop wrong(s, (<-toks)[from], "merge wants a size too, or strings"); }
+    s.sections[sec.i].entsize = a.step;
+    s.sections[sec.i].align = align;
+    pass NIL;
+};
+
+// Whether `e` and what was said before for the same thing, if anything, agree.
+func:same_place = bool(Session->:s, SecId:sec, ExprId:before, ExprId:e) never fails {
+    if (before.i == 0i64) { pass true; }
+    pass (raw eval_expr(s, before, sec, 0u64)).bits == (raw eval_expr(s, e, sec, 0u64)).bits;
+};
+
+// A flat binary's attributes: words, and name=value with no space in it.
+func:bin_attrs = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:stop, SecId:sec) never fails {
+    int64:at = from;
+    bool:typed = s.sections[sec.i].has_attrs || s.sections[sec.i].size != 0u64;
+    StrId:name = s.sections[sec.i].name;
+    if (raw name_reads(s, name, ".text") || raw name_reads(s, name, ".data") || raw name_reads(s, name, ".bss")) { typed = true; }
+    while (at < stop) unbounded {               // each turn takes a word
+        Tok:t = (<-toks)[at];
+        int64:fin = raw word_end(toks, at, stop);
+        int64:value = at + 2i64;
+        int64:w = raw word_in(s, t, "progbits nobits align valign start vstart follows vfollows");
+        if (w == 0i64 || w == 1i64) {
+            if (fin == at + 1i64) {
+                int64:sec_type = is (w == 0i64) : 1i64 : SHT_NOBITS;
+                if (typed && sec_type != s.sections[sec.i].sec_type) { drop wrong(s, t, "this section is of the other kind already"); }
+                s.sections[sec.i].sec_type = sec_type;
+                typed = true;
+                at = fin;
+                continue;
+            }
+            w = 0i64 - 1i64;
+        }
+        if (w >= 0i64 && fin > at + 1i64 && (<-toks)[at + 1i64].kind == TokKind.EqCmp) { drop wrong(s, (<-toks)[at + 1i64], "one = was wanted here"); }
+        else if (w < 0i64 || fin == at + 1i64 || (<-toks)[at + 1i64].kind != TokKind.Assign) {
+            drop skipped(s, toks, at, fin, "");
+        } else if (value == fin) {
+            if (w >= 6i64) { drop wrong(s, raw peek(toks, value, stop), "a section name was wanted here"); }
+            else { drop skipped(s, toks, at, fin, "no value right behind the =, "); }
+        } else {
+            if (w >= 6i64) {
+                StrId:other = raw joined_name(s, toks, @value, fin, true);
+                if (w == 6i64) { s.sections[sec.i].follows = other; } else { s.sections[sec.i].vfollows = other; }
+            } else if (w >= 4i64) {
+                ExprId:e = raw parse_expr(s, toks, @value, fin, 0i64);
+                if (!(raw same_place(s, sec, is (w == 4i64) : s.sections[sec.i].start : s.sections[sec.i].vstart, e))) {
+                    drop wrong(s, t, "this section starts somewhere else already");
+                }
+                if (w == 4i64) { s.sections[sec.i].start = e; } else { s.sections[sec.i].vstart = e; }
+            } else {
+                uint64:v = 0u64;
+                Tok:number = (<-toks)[value];
+                if (raw parse_number(s, toks, @value, fin, @v) && raw is_alignment(s, number, v)) {
+                    int64:n = v =>! int64;
+                    bool:first = is (w == 2i64) : !s.sections[sec.i].asked_align : s.sections[sec.i].valign == 0i64;
+                    int64:before = is (w == 2i64) : s.sections[sec.i].align : s.sections[sec.i].valign;
+                    if (first || n > before) { before = n; }
+                    if (w == 2i64) {
+                        s.sections[sec.i].align = before;
+                        s.sections[sec.i].has_align = true;
+                        s.sections[sec.i].asked_align = true;
+                    } else { s.sections[sec.i].valign = before; }
+                }
+            }
+            drop skipped(s, toks, value, fin, "");
+        }
+        at = fin;
+    }
+    pass NIL;
+};
+
+func:do_section = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:loc, bool:bracketed) never fails {
+    int64:from = pos;
+    if (pos >= stop) { drop wrong(s, raw peek(toks, pos, stop), "a section name was wanted here"); pass NIL; }
+    StrId:name = raw joined_name(s, toks, @pos, stop, true);
+    if (s.opt.format == OutFormat.Elf64 && (raw name_reads(s, name, ".strtab") || raw name_reads(s, name, ".shstrtab") || raw name_reads(s, name, ".symtab"))) {
+        drop wrong(s, (<-toks)[from], "an object file has a section of its own by this name");
         pass NIL;
     }
-    int64:work = prec + 64i64;
-    Big:num = p.mant;
-    int64:e2 = 0i64;
-    int64:todo = p.exp10;
-    while ((raw big_len(num)) > 640i64) decreases (raw big_len(num)) {
-        if (raw big_bit(num, 0i64)) { <-sticky = true; }
-        bool:dd = false;
-        num = raw big_shr(num, 1i64, @dd);
-        e2 += 1i64;
-    }
-    while (todo > 0i64) decreases todo {
-        int64:step = is (todo > 100i64) : 100i64 : todo;
-        num = raw big_mul(num, raw big_pow5(step));
-        e2 += step;
-        todo -= step;
-        while ((raw big_len(num)) > 640i64) decreases (raw big_len(num)) {
-            if (raw big_bit(num, 0i64)) { <-sticky = true; }
-            bool:dd = false;
-            num = raw big_shr(num, 1i64, @dd);
-            e2 += 1i64;
-        }
-    }
-    while (todo < 0i64) decreases 0i64 - todo {
-        int64:step = is (todo < 0i64 - 100i64) : 100i64 : 0i64 - todo;
-        Big:den = raw big_pow5(step);
-        int64:want = (raw big_len(den)) + work - (raw big_len(num));
-        if (want > 0i64) { num = raw big_shl(num, want); e2 -= want; }
-        bool:rem = false;
-        num = raw big_div(num, den, @rem);
-        if (rem) { <-sticky = true; }
-        e2 -= step;
-        todo += step;
-        if ((raw big_len(num)) == 0i64) { todo = 0i64; }
-    }
-    <-q = num;
-    <-e = e2;
-    pass NIL;
-};
-
-// Rounds (q * 2^e, sticky) to `prec` significand bits, ties to even.
-// Comes back with q in [2^(prec-1), 2^prec) unless it is zero, and e
-// adjusted to match.
-func:round_to = NIL(Big->:q, int64->:e, bool:sticky, int64:prec) never fails {
-    bool:st = sticky;
-    int64:len = raw big_len(<-q);
-    while (len > prec + 1i64) decreases len {
-        if (raw big_bit(<-q, 0i64)) { st = true; }
-        bool:dropped = false;
-        <-q = raw big_shr(<-q, 1i64, @dropped);
-        <-e += 1i64;
-        len -= 1i64;
-    }
-    if (len == prec + 1i64) {
-        bool:round_bit = raw big_bit(<-q, 0i64);
-        bool:dropped = false;
-        <-q = raw big_shr(<-q, 1i64, @dropped);
-        <-e += 1i64;
-        if (round_bit && (st || raw big_bit(<-q, 0i64))) {
-            <-q = raw big_add_small(<-q, 1u64);
-            if ((raw big_len(<-q)) > prec) {
-                bool:d2 = false;
-                <-q = raw big_shr(<-q, 1i64, @d2);
-                <-e += 1i64;
-            }
-        }
-    }
-    if ((raw big_len(<-q)) < prec && (raw big_len(<-q)) > 0i64) {
-        int64:grow = prec - (raw big_len(<-q));
-        <-q = raw big_shl(<-q, grow);
-        <-e -= grow;
+    bool:fresh = s.names[name.i].sec.i == 0i64;
+    SecId:sec = raw ensure_section(s, name);
+    drop go_to_section(s, sec);
+    if (fresh) { s.sections[sec.i].loc = loc; }
+    if (s.opt.format == OutFormat.Bin) { drop bin_attrs(s, toks, pos, stop, sec); } else { drop elf_attrs(s, toks, pos, stop, sec, loc); }
+    s.sections[sec.i].has_attrs = true;
+    if (!bracketed) {
+        s.sect_sec = sec;
+        s.sect_base = NO_EXPR;
+        drop keep_line(s, "section", toks, from, stop);
     }
     pass NIL;
 };
 
-// Writes one float of `size` bytes (2, 4, 8, 10 or 16) from its
-// spelling at the pool text. False, said already, when the size has
-// no format.
-pub func:float_to_bytes = bool(Session->:s, int64:off, int64:len, int64:size, Loc:loc, List<uint8>->:out) never fails {
-    int64:prec = 0i64;
-    int64:emin = 0i64;
-    int64:emax = 0i64;
-    bool:explicit = false;
-    if (size == 2i64) { prec = 11i64; emin = 0i64 - 14i64; emax = 15i64; }
-    else if (size == 4i64) { prec = 24i64; emin = 0i64 - 126i64; emax = 127i64; }
-    else if (size == 8i64) { prec = 53i64; emin = 0i64 - 1022i64; emax = 1023i64; }
-    else if (size == 10i64) { prec = 64i64; emin = 0i64 - 16382i64; emax = 16383i64; explicit = true; }
-    else if (size == 16i64) { prec = 113i64; emin = 0i64 - 16382i64; emax = 16383i64; }
-    else {
-        drop err(s, loc, EXP_RANGE, "there is no float format at this size");
-        pass false;
+// Keeps the text of an unbracketed `section` or `absolute` for __SECT__.
+func:keep_line = NIL(Session->:s, string:word, List<Tok>->:toks, int64:from, int64:stop) never fails {
+    int64:at = raw add_text(s, word);
+    for (int64:i in from...stop) {
+        Tok:t = (<-toks)[i];
+        if (t.space_before || i == from) { drop list_push(@s.text, 32u8); }
+        uint8:quote = is (t.kind == TokKind.Str) : 34u8 : 0u8;
+        if (quote != 0u8) { drop list_push(@s.text, quote); }
+        for (int64:k in 0i64...t.text_len) { drop list_push(@s.text, s.text[t.text_off + k]); }
+        if (quote != 0u8) { drop list_push(@s.text, quote); }
     }
-    int64:bias = emax;
-    FloatParts:p = raw parse_float(s, off, len);
-    Big:q = BIG_ZERO;
-    int64:e = 0i64;
-    bool:sticky = false;
-    drop scaled(p, prec, @q, @e, @sticky);
-    drop round_to(@q, @e, sticky, prec);
-    int64:unb = e + prec - 1i64;    // the unbiased exponent of q's top bit
-    int64:exp_field = 0i64;
-    if ((raw big_len(q)) == 0i64) {
-        exp_field = 0i64;
-    } else if (unb > emax) {
-        drop err(s, loc, EXP_RANGE, "this float overflows; written as infinity");
-        exp_field = 2i64 * bias + 1i64;
-        q = BIG_ZERO;
-        if (explicit) { q = raw big_shl(raw big_add_small(BIG_ZERO, 1u64), 63i64); }
-    } else if (unb < emin) {
-        // Subnormal or zero: lose the excess bits at the fixed bottom,
-        // the stickiness gathered on the way still counts.
-        bool:st = sticky;
-        int64:shed = emin - unb;
-        while (shed > 0i64) decreases shed {
-            if (shed >= 2i64 && raw big_bit(q, 0i64)) { st = true; }
-            bool:round_bit = raw big_bit(q, 0i64);
-            bool:dd = false;
-            q = raw big_shr(q, 1i64, @dd);
-            if (shed == 1i64 && round_bit && (st || raw big_bit(q, 0i64))) {
-                q = raw big_add_small(q, 1u64);
-            }
-            shed -= 1i64;
-        }
-        if (raw big_bit(q, prec - 1i64)) { exp_field = 1i64; }   // rounded up to the smallest normal
-    } else {
-        exp_field = unb + bias;
+    s.sect_at = at;
+    s.sect_len = s.text.count - at;
+    pass NIL;
+};
+
+func:do_absolute = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, bool:bracketed) never fails {
+    int64:from = pos;
+    Loc:loc = (raw peek(toks, pos, stop)).loc;
+    ExprId:base = raw parse_expr(s, toks, @pos, stop, 0i64);
+    if (!(raw known_here(s, base, 0i64, true))) { drop err(s, loc, EXP_FORWARD, ""); base = raw const_node(s, 0u64, loc); }
+    drop go_to_absolute(s, base);
+    if (!bracketed) {
+        s.sect_base = base;
+        drop keep_line(s, "absolute", toks, from, stop);
     }
-    // The stored mantissa: q without its leading bit, except the
-    // 80-bit form, which writes it.
-    Big:mant = q;
-    if (!explicit && exp_field != 0i64) {
-        if (exp_field != 2i64 * bias + 1i64) {
-            Big:top = raw big_shl(raw big_add_small(BIG_ZERO, 1u64), prec - 1i64);
-            mant = raw big_sub(q, top);
+    drop pass_over_rest(s, toks, pos, stop);
+    pass NIL;
+};
+
+// --- symbols -----------------------------------------------------------------------
+
+fixed int64:VIS_NONE = 4i64;
+
+// The words behind `global name:` and `extern name:`, a size among them.
+func:symbol_attrs = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, SymId:sym, bool:sized) never fails {
+    while ((<-pos) < stop) unbounded {          // each turn takes a word
+        Tok:t = raw peek(toks, <-pos, stop);
+        int64:w = raw word_in(s, t, "notype object function data func proc default internal hidden protected strong weak");
+        if (w < 0i64) { break; }
+        <-pos += 1i64;
+        if (w <= 5i64) {
+            uint8:typ = is (w == 0i64 || w == 5i64) : 0u8 : (is (w == 1i64 || w == 3i64) : 1u8 : 2u8);
+            // A label in .tdata stays thread-local whatever is said of it.
+            if (s.syms[sym.i].typ != 6u8) { s.syms[sym.i].typ = typ; }
+        } else if (w <= 9i64) { s.syms[sym.i].vis = (w - 6i64) =>! uint8; }
+        else { s.syms[sym.i].bind = is (w == 11i64) : 2u8 : 1u8; }
+    }
+    Tok:t = raw peek(toks, <-pos, stop);
+    if (sized && (<-pos) < stop && t.kind != TokKind.Comma) {
+        ExprId:e = raw parse_expr(s, toks, pos, stop, 0i64);
+        s.syms[sym.i].size_expr = e;
+    }
+    pass NIL;
+};
+
+func:clash = NIL(Session->:s, SymId:sym, Loc:loc, string:why) never fails {
+    drop err(s, loc, SYN_REDEFINED, raw name_of(s, s.syms[sym.i].name) + ": " + why);
+    pass NIL;
+};
+
+// The name at `pos`. A register's is one too in these directives, for the
+// $eax that the source writes elsewhere.
+func:name_here = Tok(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    Tok:t = raw peek(toks, pos, stop);
+    if (t.kind == TokKind.Reg) {
+        t.kind = TokKind.Ident;
+        t.num = (raw intern_at(s, t.text_off, t.text_len)).i =>! uint64;
+        t.escaped = true;
+    }
+    pass t;
+};
+
+// global, weak, extern, required and static, each with a list of names.
+func:do_names = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, int64:kw) never fails {
+    if (pos >= stop) { drop wrong(s, raw peek(toks, pos, stop), "a name was wanted here"); pass NIL; }
+    bool:typed = false;
+    while (pos < stop) unbounded {              // each turn takes a name
+        Tok:t = raw name_here(s, toks, pos, stop);
+        if (t.kind != TokKind.Ident) { drop wrong(s, t, "a name was wanted here"); pass NIL; }
+        pos += 1i64;
+        SymId:sym = raw symbol_for(s, t);
+        uint8:said = s.syms[sym.i].said;
+        if (kw == KW_GLOBAL || kw == KW_WEAK) {
+            if ((said & SAID_STATIC) != 0u8) { drop clash(s, sym, t.loc, "it's static already"); }
+            s.syms[sym.i].said = said | SAID_GLOBAL;
+            if (kw == KW_WEAK) { s.syms[sym.i].bind = 2u8; }
+            else if (s.syms[sym.i].bind == 0u8) { s.syms[sym.i].bind = 1u8; }
+        } else if (kw == KW_STATIC) {
+            if ((said & (SAID_GLOBAL | SAID_EXTERN)) != 0u8) { drop clash(s, sym, t.loc, "it's global already"); }
+            s.syms[sym.i].said = said | SAID_STATIC;
         } else {
-            mant = BIG_ZERO;
+            drop refuse_special(s, t);
+            s.syms[sym.i].said = said | (is (kw == KW_REQUIRED) : SAID_REQUIRED | SAID_EXTERN : SAID_EXTERN);
+            if (s.syms[sym.i].kind == SymKind.Undef && (said & SAID_GLOBAL) == 0u8) {
+                s.syms[sym.i].kind = SymKind.ExternSym;
+                drop list_symbol(s, sym);
+                if (s.syms[sym.i].bind == 0u8) { s.syms[sym.i].bind = 1u8; }
+            }
+        }
+        typed = (raw peek(toks, pos, stop)).kind == TokKind.Colon;
+        if (typed) { pos += 1i64; }
+        bool:empty = pos >= stop || (raw peek(toks, pos, stop)).kind == TokKind.Comma;
+        if (typed && !empty && s.opt.format == OutFormat.Bin && kw != KW_EXTERN) { drop err(s, t.loc, OUT_NOT_IN_BIN, "a symbol's type"); pass NIL; }
+        if (typed && s.opt.format == OutFormat.Elf64) { drop symbol_attrs(s, toks, @pos, stop, sym, kw != KW_EXTERN); }
+        if (typed && kw == KW_EXTERN) {
+            // What else is said of a symbol of another file is for that file to say.
+            if (s.opt.format == OutFormat.Elf64 && (raw peek(toks, pos, stop)).kind == TokKind.Ident) { drop pass_over_rest(s, toks, pos, stop); }
+            while (pos < stop && (raw peek(toks, pos, stop)).kind != TokKind.Comma) decreases stop - pos { pos += 1i64; }
+        } else if (typed && (raw peek(toks, pos, stop)).kind != TokKind.Comma) {
+            drop pass_over_rest(s, toks, pos, stop);
+            while (pos < stop && (raw peek(toks, pos, stop)).kind != TokKind.Comma) decreases stop - pos { pos += 1i64; }
+        }
+        if ((raw peek(toks, pos, stop)).kind != TokKind.Comma) { break; }
+        pos += 1i64;
+        if (pos >= stop) { drop wrong(s, raw peek(toks, pos, stop), "a name was wanted here"); }
+    }
+    drop expect_end(s, toks, pos, stop);
+    pass NIL;
+};
+
+// common name size[:align]
+func:do_common = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    if (s.opt.format == OutFormat.Bin) { drop err(s, (raw peek(toks, pos, stop)).loc, OUT_NOT_IN_BIN, "common"); pass NIL; }
+    if (pos >= stop) { drop wrong(s, raw peek(toks, pos, stop), "a name was wanted here"); }
+    while (pos < stop) unbounded {              // each turn takes a name
+        Tok:t = raw name_here(s, toks, pos, stop);
+        if (t.kind != TokKind.Ident) { drop wrong(s, t, "a name was wanted here"); pass NIL; }
+        pos += 1i64;
+        SymId:sym = raw symbol_for(s, t);
+        drop refuse_special(s, t);
+        uint64:size = 0u64;
+        uint64:align = 0u64;
+        if (pos < stop && !(<-toks)[pos].space_before && (<-toks)[pos].kind != TokKind.Colon && (<-toks)[pos].kind != TokKind.Comma) {
+            drop wrong(s, raw peek(toks, pos, stop), "common wants a space between the name and its size");
+            pass NIL;
+        }
+        if (!(raw parse_number(s, toks, @pos, stop, @size))) { pass NIL; }
+        if ((raw peek(toks, pos, stop)).kind == TokKind.Colon) {
+            pos += 1i64;
+            Tok:at = raw peek(toks, pos, stop);
+            if (!(raw parse_number(s, toks, @pos, stop, @align))) { pass NIL; }
+            if (align == 0u64 || (align & (align - 1u64)) != 0u64) { drop wrong(s, at, "an alignment is a power of two"); }
+        }
+        if (s.syms[sym.i].defined || s.syms[sym.i].kind != SymKind.Undef) {
+            drop clash(s, sym, t.loc, "it's declared or defined already");
+            drop note_at(s, s.syms[sym.i].defined_at, "its first definition is here");
+            pass NIL;
+        }
+        s.syms[sym.i].kind = SymKind.CommonSym;
+        drop list_symbol(s, sym);
+        s.syms[sym.i].bind = 1u8;
+        s.syms[sym.i].common_align = align =>! int64;
+        s.syms[sym.i].value = size;
+        s.syms[sym.i].size = size;
+        s.syms[sym.i].defined_at = t.loc;
+        if ((raw peek(toks, pos, stop)).kind != TokKind.Comma) { break; }
+        pos += 1i64;
+    }
+    drop pass_over_rest(s, toks, pos, stop);
+    pass NIL;
+};
+
+// [prefix _] and its kin: what goes around each name in the symbol table.
+func:do_affix = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, int64:kw) never fails {
+    StrId:text = is (pos < stop) : raw joined_name(s, toks, @pos, stop, false) : NO_STR;
+    // The first of each stands for the whole file.
+    if (kw == KW_PREFIX || kw == KW_GPREFIX) { if (s.global_prefix.i == 0i64) { s.global_prefix = text; } }
+    else if (kw == KW_LPREFIX) { if (s.local_prefix.i == 0i64) { s.local_prefix = text; } }
+    else if (kw == KW_LSUFFIX || kw == KW_LPOSTFIX) { if (s.local_suffix.i == 0i64) { s.local_suffix = text; } }
+    else if (s.global_suffix.i == 0i64) { s.global_suffix = text; }
+    drop expect_end(s, toks, pos, stop);
+    pass NIL;
+};
+
+// %pragma and [pragma]: a namespace and what it's told. Those that aren't
+// for this program or this format change nothing, as in NASM.
+pub func:do_pragma = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:stop) never fails {
+    int64:pos = from;
+    if (pos + 1i64 >= stop) { pass NIL; }
+    Tok:space = raw peek(toks, pos, stop);
+    pos += 1i64;
+    if (raw tok_is(s, space, "limit")) {
+        StrId:name = raw joined_name(s, toks, @pos, stop, false);
+        if (pos >= stop) { pass NIL; }
+        discard(raw set_limit(s, raw name_of(s, name), raw tok_text(s, raw peek(toks, pos, stop))));
+        pass NIL;
+    }
+    if (raw tok_is(s, space, "list")) {
+        if (!(raw tok_is(s, raw peek(toks, pos, stop), "options"))) { pass NIL; }
+        for (int64:i in pos + 1i64...stop) { drop list_flags(s, raw tok_text(s, raw peek(toks, i, stop))); }
+        pass NIL;
+    }
+    bool:ours = raw tok_is(s, space, "output");
+    if (s.opt.format == OutFormat.Bin) { ours = ours || raw tok_is(s, space, "bin"); }
+    else { ours = ours || raw tok_is(s, space, "elf64") || raw tok_is(s, space, "elf"); }
+    int64:kw = raw keyword(s, raw peek(toks, pos, stop));
+    if (ours && kw >= KW_PREFIX && kw <= KW_LPOSTFIX) { drop do_affix(s, toks, pos + 1i64, stop, kw); }
+    pass NIL;
+};
+
+// --- modes ---------------------------------------------------------------------------
+
+
+func:set_bits = NIL(Session->:s, int64:bits, Loc:loc) never fails {
+    if ((bits == 64i64 && s.cpu < CPU_X64) || (bits == 32i64 && s.cpu < CPU_386)) { drop err(s, loc, SYN_BITS, ""); pass NIL; }
+    s.bits = bits;
+    pass NIL;
+};
+
+func:do_bits = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    Tok:t = raw peek(toks, pos, stop);
+    uint64:n = 0u64;
+    if (!(raw parse_number(s, toks, @pos, stop, @n))) { pass NIL; }
+    if (n == 16u64 || n == 32u64 || n == 64u64) { drop set_bits(s, n =>! int64, t.loc); }
+    else { drop wrong(s, t, "bits wants 16, 32 or 64"); }
+    drop pass_over_rest(s, toks, pos, stop);
+    pass NIL;
+};
+
+// default rel, abs, bnd or nobnd, and fs:rel or gs:abs for those two.
+func:do_default = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    while (pos < stop) unbounded {              // each turn takes a word
+        Tok:t = raw peek(toks, pos, stop);
+        pos += 1i64;
+        if (t.kind == TokKind.Comma) { continue; }
+        int64:seg = 0i64;
+        if (raw is_reg_of(t, REG_SEG)) {
+            // fs:rel, and NASM does without the colon.
+            seg = raw reg_index(Reg{ v: t.num =>! int64 });
+            bool:colon = (raw peek(toks, pos, stop)).kind == TokKind.Colon;
+            if (colon) { pos += 1i64; }
+            Tok:what = raw peek(toks, pos, stop);
+            if (!colon && seg >= 4i64 && (raw word_in(s, what, "rel abs")) < 0i64) {
+                drop err(s, t.loc, SYN_ATTRIBUTE, (raw tok_text(s, t)) + ", without the :rel or :abs that would say something of it");
+                continue;
+            }
+            t = what;
+            pos += 1i64;
+        }
+        int64:w = raw word_in(s, t, "rel abs bnd nobnd");
+        if (w < 0i64 || (seg != 0i64 && (seg < 4i64 || w > 1i64))) {
+            drop wrong(s, t, "default wants rel, abs, bnd or nobnd");
+            pass NIL;
+        }
+        if (seg == 4i64) { s.default_rel_fs = w == 0i64; }
+        else if (seg == 5i64) { s.default_rel_gs = w == 0i64; }
+        else if (w <= 1i64) { s.default_rel = w == 0i64; s.default_told = true; }
+        else { s.default_bnd = w == 2i64; }
+    }
+    pass NIL;
+};
+
+// cpu 386: only what that processor has is assembled. The flags NASM adds
+// about VEX and EVEX forms are read and change nothing.
+func:do_cpu = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    while (pos < stop) unbounded {              // each turn takes a word
+        Tok:t = raw peek(toks, pos, stop);
+        pos += 1i64;
+        if (t.kind == TokKind.Comma || t.kind == TokKind.Plus || t.kind == TokKind.Minus || t.kind == TokKind.Star) { continue; }
+        if (t.kind == TokKind.Number) {
+            uint64[6]:chips = [8086u64, 186u64, 286u64, 386u64, 486u64, 586u64];
+            int64:level = is (t.num == 686u64) : 6i64 : 0i64 - 1i64;
+            for (int64:i in 0i64...6i64) { if (t.num == chips[i] || t.num == 80000u64 + chips[i]) { level = i; } }
+            if (level < 0i64) { drop wrong(s, t, "npkasm knows no such processor"); } else { s.cpu = level; }
+            continue;
+        }
+        int64:w = raw word_in(s, t, "pentium ppro pentiumpro p2 p3 katmai p4 willamette prescott x64 x86-64 nehalem westmere sandybridge");
+        if (w >= 0i64) {
+            int64[14]:levels = [5i64, 6i64, 6i64, 6i64, 7i64, 7i64, 8i64, 8i64, 9i64, CPU_X64, CPU_X64, 12i64, 13i64, 14i64];
+            s.cpu = levels[w];
+            continue;
+        }
+        if ((raw word_in(s, t, "ia64 itanium itanic merced")) >= 0i64) { s.cpu = CPU_IA64; continue; }
+        if ((raw word_in(s, t, "default all any")) >= 0i64) { s.cpu = CPU_ANY; continue; }
+        if ((raw word_in(s, t, "evex vex latevex noevex novex nolatevex")) >= 0i64) { continue; }
+        drop err(s, t.loc, SYN_TOKEN, "npkasm knows no such processor: " + raw tok_text(s, t));
+    }
+    pass NIL;
+};
+
+func:do_float = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    if (pos >= stop) { drop wrong(s, raw peek(toks, pos, stop), "float wants near, up, down, zero, daz, nodaz or default"); }
+    while (pos < stop) unbounded {              // each turn takes a word
+        Tok:t = raw peek(toks, pos, stop);
+        pos += 1i64;
+        if (t.kind == TokKind.Comma) { continue; }
+        int64:w = raw word_in(s, t, "near up down zero daz nodaz default");
+        if (w < 0i64) { drop wrong(s, t, "float wants near, up, down, zero, daz, nodaz or default"); pass NIL; }
+        if (w <= 3i64) { s.rounding = w; }
+        else if (w <= 5i64) { s.daz = w == 4i64; }
+        else { s.rounding = 0i64; s.daz = false; }
+    }
+    pass NIL;
+};
+
+func:do_osabi = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    Tok:t = raw peek(toks, pos, stop);
+    uint64:n = 0u64;
+    if (!(raw parse_number(s, toks, @pos, stop, @n))) { pass NIL; }
+    if (n > 255u64) { drop wrong(s, t, "osabi wants a number from 0 to 255"); } else { s.osabi = n =>! int64; }
+    drop expect_end(s, toks, pos, stop);
+    pass NIL;
+};
+
+// --- places --------------------------------------------------------------------------
+
+// org goes in front of everything that has a place in the file or not: only
+// once, and it says where the file will stand in memory.
+func:do_org = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:loc) never fails {
+    ExprId:dest = raw parse_critical(s, toks, @pos, stop);
+    if (s.opt.format == OutFormat.Elf64) { drop err(s, loc, SYN_TOKEN, "org goes with -f bin"); pass NIL; }
+    if (s.has_org) { drop err(s, loc, SYN_TOKEN, "org may appear only once"); pass NIL; }
+    s.has_org = true;
+    StmtId:st = raw new_stmt(s, StmtKind.OrgStmt, NO_SYM, loc);
+    s.stmts[st.i].times = dest;
+    drop pass_over_rest(s, toks, pos, stop);
+    pass NIL;
+};
+
+pub func:sectalign_stmt = NIL(Session->:s, ExprId:align, Loc:loc) never fails {
+    StmtId:st = raw new_stmt(s, StmtKind.SectAlignStmt, NO_SYM, loc);
+    s.stmts[st.i].times = align;
+    pass NIL;
+};
+
+func:do_sectalign = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:loc) never fails {
+    if (pos >= stop) { pass NIL; }
+    int64:w = raw word_in(s, raw peek(toks, pos, stop), "on off");
+    if (w >= 0i64) { s.no_sectalign = w == 1i64; drop expect_end(s, toks, pos + 1i64, stop); pass NIL; }
+    drop sectalign_stmt(s, raw parse_critical(s, toks, @pos, stop), loc);
+    drop pass_over_rest(s, toks, pos, stop);
+    pass NIL;
+};
+
+// alignmode name[, jump-over]: how %use smartalign fills.
+func:do_alignmode = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    Tok:t = raw peek(toks, pos, stop);
+    int64:w = raw word_in(s, t, "generic nop k7 k8 p6");
+    if (w < 0i64) { drop wrong(s, t, "alignmode wants generic, nop, k7, k8 or p6"); pass NIL; }
+    pos += 1i64;
+    s.align_mode = PAD_SMART + w;
+    s.align_jump = is (w == 0i64) : 8i64 : 16i64;
+    if ((raw peek(toks, pos, stop)).kind == TokKind.Comma) {
+        pos += 1i64;
+        uint64:n = 0u64;
+        if (raw tok_is(s, raw peek(toks, pos, stop), "nojmp")) { s.align_jump = 0i64 - 1i64; pos += 1i64; }
+        else if (raw parse_number(s, toks, @pos, stop, @n)) { s.align_jump = n =>! int64; }
+    }
+    drop expect_end(s, toks, pos, stop);
+    pass NIL;
+};
+
+// Runs the directive `kw`, whose words are the tokens from `pos` to `stop`.
+pub func:run_directive = NIL(Session->:s, List<Tok>->:toks, int64:kw, int64:pos, int64:stop, Loc:loc, bool:bracketed) never fails {
+    // NASM has the plain forms as macros, and each call takes a number that
+    // shows in the names of %%labels.
+    // Putting the words in brackets is what the macros do, so a ] among
+    // them comes too early.
+    if (!bracketed) {
+        s.macro_serial += 1i64;
+        for (int64:i in pos...stop) {
+            if ((<-toks)[i].kind == TokKind.RBracket) { drop err(s, (<-toks)[i].loc, SYN_NEWLINE, ""); pass NIL; }
         }
     }
-    uint64:sign = is (p.neg) : 1u64 : 0u64;
-    if (size == 2i64) {
-        uint64:v = (sign << 15u64) | ((exp_field =>! uint64) << 10u64) | mant.limb[0i64];
-        drop list_push(out, v =>! uint8);
-        drop list_push(out, (v >> 8u64) =>! uint8);
-        pass true;
+    pick (kw) {
+        (KW_SECTION) { drop do_section(s, toks, pos, stop, loc, bracketed); },
+        (KW_SEGMENT) { drop do_section(s, toks, pos, stop, loc, bracketed); },
+        (KW_ABSOLUTE) { drop do_absolute(s, toks, pos, stop, bracketed); },
+        (KW_COMMON) { drop do_common(s, toks, pos, stop); },
+        (KW_BITS) { drop do_bits(s, toks, pos, stop); },
+        (KW_USE16) { drop set_bits(s, 16i64, loc); drop expect_end(s, toks, pos, stop); },
+        (KW_USE32) { drop set_bits(s, 32i64, loc); drop expect_end(s, toks, pos, stop); },
+        (KW_USE64) { drop set_bits(s, 64i64, loc); drop expect_end(s, toks, pos, stop); },
+        (KW_DEFAULT) { drop do_default(s, toks, pos, stop); },
+        (KW_ORG) { drop do_org(s, toks, pos, stop, loc); },
+        (KW_SECTALIGN) { drop do_sectalign(s, toks, pos, stop, loc); },
+        (KW_CPU) { drop do_cpu(s, toks, pos, stop); },
+        (KW_FLOAT) { drop do_float(s, toks, pos, stop); },
+        (KW_ALIGNMODE) { drop do_alignmode(s, toks, pos, stop); },
+        (KW_WARNING) {
+            // One name, with + or - in front. The rest of the line is no name.
+            int64:keep = s.text.count;
+            int64:at = raw push_text_of(s, toks, pos, stop - pos);
+            for (int64:k in at...s.text.count) { s.text[k] = raw lower(s.text[k]); }
+            string:asked = raw text_of(s, at, s.text.count - at);
+            drop list_truncate(@s.text, keep);
+            if (!(raw warning_directive(s, asked))) { drop err(s, loc, SYN_WARN_POP, ""); }
+        },
+        (KW_DOLLARHEX) { s.no_dollar_hex = raw tok_is(s, raw peek(toks, pos, stop), "off"); },
+        (KW_LIST) {                                                               // [list +], [list -]
+            TokKind:k = (raw peek(toks, pos, stop)).kind;
+            if (pos >= stop || (k != TokKind.Plus && k != TokKind.Minus)) { drop wrong(s, raw peek(toks, pos, stop), "list wants + or -"); }
+            s.listing_on = s.opt.listing.len > 0i64 && (s.opt.list_always || (raw peek(toks, pos, stop)).kind != TokKind.Minus);
+        },
+        (*) {
+            if (kw >= KW_GLOBAL && kw <= KW_STATIC) { drop do_names(s, toks, pos, stop, kw); }
+            else if (kw >= KW_PREFIX && kw <= KW_LPOSTFIX) { drop do_affix(s, toks, pos, stop, kw); }
+            else if (kw == KW_PRAGMA) { drop do_pragma(s, toks, pos, stop); }
+            else if (kw == KW_MAP && s.opt.format == OutFormat.Elf64) { drop err(s, loc, SYN_UNKNOWN, "map"); }
+            else if (kw == KW_OSABI) {
+                if (s.opt.format == OutFormat.Bin) { drop err(s, loc, SYN_UNKNOWN, "osabi"); } else { drop do_osabi(s, toks, pos, stop); }
+            }
+            else if (kw == KW_DEBUG && (raw name_here(s, toks, pos, stop)).kind != TokKind.Ident) {
+                drop wrong(s, raw peek(toks, pos, stop), "debug wants a name");
+            }
+        }
     }
-    if (size == 4i64) {
-        uint64:v = (sign << 31u64) | ((exp_field =>! uint64) << 23u64) | mant.limb[0i64];
-        for (int64:i in 0i64...4i64) { drop list_push(out, (v >> ((i * 8i64) =>! uint64)) =>! uint8); }
-        pass true;
-    }
-    if (size == 8i64) {
-        uint64:v = (sign << 63u64) | ((exp_field =>! uint64) << 52u64) | mant.limb[0i64];
-        for (int64:i in 0i64...8i64) { drop list_push(out, (v >> ((i * 8i64) =>! uint64)) =>! uint8); }
-        pass true;
-    }
-    if (size == 10i64) {
-        for (int64:i in 0i64...8i64) { drop list_push(out, (mant.limb[0i64] >> ((i * 8i64) =>! uint64)) =>! uint8); }
-        uint64:top = (sign << 15u64) | (exp_field =>! uint64);
-        drop list_push(out, top =>! uint8);
-        drop list_push(out, (top >> 8u64) =>! uint8);
-        pass true;
-    }
-    // 16 bytes: sign and exponent in the top 16 bits, mantissa below.
-    Big:all = mant;
-    if (exp_field != 0i64) {
-        all.limb[1i64] = mant.limb[1i64] | ((exp_field =>! uint64) << 48u64) | (sign << 63u64);
-    } else {
-        all.limb[1i64] = mant.limb[1i64] | (sign << 63u64);
-    }
-    for (int64:i in 0i64...8i64) { drop list_push(out, (all.limb[0i64] >> ((i * 8i64) =>! uint64)) =>! uint8); }
-    for (int64:i in 0i64...8i64) { drop list_push(out, (all.limb[1i64] >> ((i * 8i64) =>! uint64)) =>! uint8); }
-    pass true;
+    pass NIL;
 };

@@ -27,7 +27,7 @@ def main():
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         for who, cmd in (("nasm", [nasm, "-f", "elf64", str(src), "-o", str(td / "a.o")]),
-                         ("npkasm", [str(npkasm), str(src), "-o", str(td / "b.o")])):
+                         ("npkasm", [str(npkasm), "-felf64", str(src), "-o", str(td / "b.o")])):
             r = run(cmd)
             if r.returncode != 0:
                 print(f"smoke FAIL: {who} refused smoke.asm\n" + r.stderr)

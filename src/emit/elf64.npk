@@ -1,10 +1,15 @@
-// The ELF64 object writer (PORT-11, doc 03 section 4.2), thin form: the
-// content sections in the order of their first appearance, the unwind
-// and debug sections when they exist (WP-30 and WP-31 will hand their
-// bytes and fixups to this file), one .rela.* per section that needs
-// one, then .symtab, .strtab, .shstrtab. Section 0 is null.
+// The ELF64 object writer (PORT-11, doc 03 section 4.2). The file is laid
+// out as NASM lays it out, so that an object of the same source is the same
+// file: the header, the section table, the source's sections in the order
+// it names them, .shstrtab, .symtab, .strtab, and a .rela section for
+// each that needs one, all at multiples of 16. What NASM doesn't write, the
+// unwind and debug sections and .note.GNU-stack, stands behind the source's
+// own sections.
 
 mod:elf64;
+
+fixed int64:SHN_ABS    = 0FFF1hexi64;
+fixed int64:SHN_COMMON = 0FFF2hexi64;
 
 use "../contracts/handles.npk".*;
 use "../contracts/loc.npk".*;
@@ -15,6 +20,7 @@ use "../contracts/diag_catalog.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
 use "../pp/expr_eval.npk".*;
+use "../parse/expr.npk".*;
 use "./debug_sections.npk".*;
 
 #[derive(Copy)]
@@ -75,6 +81,19 @@ func:set_u64 = NIL(List<uint8>->:b, int64:at, uint64:v) never fails {
     pass NIL;
 };
 
+// A name as the symbol table shows it, with what [gprefix] and its kin put
+// around it. NASM's table has a common symbol among the local ones there.
+func:add_name = int64(Session->:s, List<uint8>->:tab, AsmSym:sym) never fails {
+    bool:outer = sym.kind != SymKind.CommonSym && (sym.bind != 0u8 || (sym.said & SAID_STATIC) != 0u8);
+    StrId:head = is (outer) : s.global_prefix : s.local_prefix;
+    StrId:tail = is (outer) : s.global_suffix : s.local_suffix;
+    int64:off = (<-tab).count;
+    if (head.i != 0i64) { discard(raw strtab_add(tab, raw name_of(s, head))); drop list_truncate(tab, (<-tab).count - 1i64); }
+    discard(raw strtab_add(tab, raw name_of(s, sym.name)));
+    if (tail.i != 0i64) { drop list_truncate(tab, (<-tab).count - 1i64); discard(raw strtab_add(tab, raw name_of(s, tail))); }
+    pass off;
+};
+
 func:strtab_add = int64(List<uint8>->:tab, string:name) never fails {
     int64:off = (<-tab).count;
     for (int64:i in 0i64...name.len) { drop app_u8(tab, name.ptr[i]); }
@@ -82,29 +101,47 @@ func:strtab_add = int64(List<uint8>->:tab, string:name) never fails {
     pass off;
 };
 
-// Whether a symbol appears in the table at all, and as a local.
-func:in_table = bool(AsmSym:sym) never fails {
-    pass sym.kind != SymKind.Undef || sym.bind != 0u8;
+// A symbol's entry in the table. `shndx` is -1 when it has none: nothing
+// defines it, no code needs it, or it's an equ that stands for part of
+// another symbol.
+func:entry_of = ElfSym(Session->:s, SymId:id, List<int64>->:elf_index) never fails {
+    AsmSym:sym = s.syms[id.i];
+    ElfSym:e = ElfSym{ sym: id, sec_sym: NO_SEC, bind: sym.bind, typ: sym.typ, vis: sym.vis,
+                       shndx: 0i64 - 1i64, value: 0u64, size: sym.size, name_off: 0i64 };
+    if (sym.kind == SymKind.LabelSym || sym.kind == SymKind.EquSym) {
+        bool:label = sym.kind == SymKind.LabelSym;
+        ExprId:value = is (label) : raw sym_node(s, id, sym.defined_at) : sym.equ;
+        Value:v = raw eval_expr(s, value, sym.sec, sym.value);
+        e.value = v.bits;
+        if (v.class == ValueClass.Sec) { e.shndx = (<-elf_index)[v.sec.i]; }
+        else if (v.class == ValueClass.Abs) { e.shndx = SHN_ABS; }
+        else if (sym.bind != 0u8) {
+            drop err(s, sym.defined_at, EXP_CLASSES, raw name_of(s, sym.name) + " depends on another symbol, so it can't be global");
+        }
+    } else if (sym.kind == SymKind.CommonSym) {
+        e.shndx = SHN_COMMON;
+        e.value = sym.common_align =>! uint64;
+    } else if (sym.kind == SymKind.ExternSym && (sym.said & (SAID_USED | SAID_REQUIRED)) != 0u8) { e.shndx = 0i64; }
+    pass e;
 };
 
-func:is_local_entry = bool(AsmSym:sym) never fails {
-    pass sym.bind == 0u8 && sym.kind != SymKind.ExternSym && sym.kind != SymKind.CommonSym;
-};
-
-// The implicit .text can be empty yet still supply a section symbol
-// for a label or an equ anchored at $. An absolute equ needs no section.
-func:keep_section = bool(Session->:s, int64:i) never fails {
-    if (s.sections[i].named || s.sections[i].size > 0u64) { pass true; }
-    for (int64:k in 1i64...s.syms.count) {
-        AsmSym:sym = s.syms[k];
-        if (sym.sec.i != i) { continue; }
-        if (sym.kind == SymKind.LabelSym) { pass true; }
-        if (sym.kind == SymKind.EquSym) {
+// Which sections are written: every one the source named, and the unnamed
+// .text once something stands in it or a symbol is counted from it. A space
+// that `absolute` or struc opened never is.
+func:kept_sections = NIL(Session->:s, List<bool>->:kept) never fails {
+    for (int64:i in 0i64...s.sections.count) {
+        drop list_push(kept, s.sections[i].base.i == 0i64 && (s.sections[i].named || s.sections[i].size > 0u64));
+    }
+    for (int64:k in 0i64...s.sym_order.count) {
+        AsmSym:sym = s.syms[s.sym_order[k].i];
+        if (sym.kind == SymKind.LabelSym && s.sections[sym.sec.i].base.i == 0i64) { (<-kept)[sym.sec.i] = true; }
+        if (sym.kind == SymKind.EquSym && !(<-kept)[sym.sec.i]) {
             Value:v = raw eval_expr(s, sym.equ, sym.sec, sym.value);
-            if (v.class == ValueClass.Sec && v.sec.i == i) { pass true; }
+            if (v.class == ValueClass.Sec) { (<-kept)[v.sec.i] = true; }
         }
     }
-    pass false;
+    (<-kept)[0i64] = false;
+    pass NIL;
 };
 
 pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
@@ -123,49 +160,35 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
     drop list_push(@syms, ElfSym{
         sym: NO_SYM, sec_sym: NO_SEC, bind: 0u8, typ: 0u8, vis: 0u8,
         shndx: 0i64, value: 0u64, size: 0u64, name_off: 0i64 });
-    int64:file_name_off = raw strtab_add(@strtab, raw apply_debug_prefix_map(s, raw name_of(s, s.files[main_file.i].name)));
+    int64:file_name_off = raw strtab_add(@strtab, raw apply_debug_prefix_map(s, raw name_of(s, s.files[main_file.i].path)));
     drop list_push(@syms, ElfSym{
         sym: NO_SYM, sec_sym: NO_SEC, bind: 0u8, typ: 4u8, vis: 0u8,
-        shndx: 065521i64, value: 0u64, size: 0u64, name_off: file_name_off });
-    // Which sections are written: every one the source named, and the
-    // unnamed default only once something stands in it (doc 01 s.6).
+        shndx: SHN_ABS, value: 0u64, size: 0u64, name_off: file_name_off });
+    // Content sections stand in the order the source names them, and a .text
+    // it never named comes last (doc 03 s.4.2). `content[k]` is the one with the index k + 1.
+    List<bool>:kept = raw list_init::<bool>(s.sections.count);
+    drop kept_sections(s, @kept);
     List<int64>:elf_index = raw list_init::<int64>(s.sections.count);
-    for (int64:i in 0i64...s.sections.count) { drop list_push(@elf_index, 0i64); }
-    int64:next_index = 1i64;
-    // Content sections stand in the order of their first appearance
-    // (doc 03 s.4.2): repeatedly take the unwritten one that appeared
-    // first, creation order breaking ties.
-    int64:placed = 0i64;
-    int64:want = 0i64;
+    List<int64>:content = raw list_init::<int64>(s.sections.count);
+    List<int64>:by_order = raw list_init::<int64>(s.order_counter + 1i64);
+    for (int64:i in 0i64...s.order_counter) { drop list_push(@by_order, 0i64); }
+    for (int64:i in 0i64...s.sections.count) {
+        drop list_push(@elf_index, 0i64);
+        if (s.sections[i].order >= 0i64) { by_order[s.sections[i].order] = i; }
+    }
+    for (int64:i in 1i64...s.sections.count) { if (s.sections[i].order < 0i64) { drop list_push(@by_order, i); } }
     bool:has_gnu_stack = false;
-    for (int64:i in 1i64...s.sections.count) {
-        if (raw keep_section(s, i)) {
-            want += 1i64;
-            if (raw name_reads(s, s.sections[i].name, ".note.GNU-stack")) { has_gnu_stack = true; }
-        } else {
-            elf_index[i] = 0i64 - 1i64;
-        }
-    }
-    while (placed < want) decreases want - placed {
-        int64:best = 0i64 - 1i64;
-        int64:best_key = 0i64;
-        for (int64:i in 1i64...s.sections.count) {
-            if (elf_index[i] != 0i64) { continue; }
-            int64:key = is (s.sections[i].order >= 0i64) : s.sections[i].order : s.order_counter + i;
-            if (best < 0i64 || key < best_key) { best = i; best_key = key; }
-        }
-        elf_index[best] = next_index;
-        next_index += 1i64;
-        placed += 1i64;
-    }
-    int64:content_end = next_index;
-    for (int64:ei in 1i64...content_end) {
-        int64:i = 0i64;
-        for (int64:k in 1i64...s.sections.count) { if (elf_index[k] == ei) { i = k; } }
+    for (int64:k in 0i64...by_order.count) {
+        int64:i = by_order[k];
+        if (!kept[i]) { continue; }
+        drop list_push(@content, i);
+        elf_index[i] = content.count;
+        if (raw name_reads(s, s.sections[i].name, ".note.GNU-stack")) { has_gnu_stack = true; }
         drop list_push(@syms, ElfSym{
             sym: NO_SYM, sec_sym: SecId{ i: i }, bind: 0u8, typ: 3u8, vis: 0u8,
-            shndx: elf_index[i], value: 0u64, size: 0u64, name_off: 0i64 });
+            shndx: content.count, value: 0u64, size: 0u64, name_off: 0i64 });
     }
+    int64:next_index = content.count + 1i64;
     // Auxiliary sections (.eh_frame, .debug_*) follow the content sections.
     List<int64>:aux_elf_index = raw list_init::<int64>(s.aux_sections.count + 1i64);
     List<bool>:aux_referenced = raw list_init::<bool>(s.aux_sections.count + 1i64);
@@ -191,40 +214,27 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
                 shndx: aux_elf_index[a], value: 0u64, size: 0u64, name_off: 0i64 });
         }
     }
-    int64:first_global = 0i64;
-    for (int64:round in 0i64...2i64) {
-        for (int64:i in 1i64...s.syms.count) {
-            AsmSym:sym = s.syms[i];
-            if (!(raw in_table(sym))) { continue; }
-            bool:local = raw is_local_entry(sym);
-            if (round == 0i64 && !local) { continue; }
-            if (round == 1i64 && local) { continue; }
-            if (round == 1i64 && first_global == 0i64) { first_global = syms.count; }
-            sym_index[i] = syms.count;
-            int64:shndx = 0i64;
-            uint64:value = sym.value;
-            if (sym.kind == SymKind.LabelSym) { shndx = elf_index[sym.sec.i]; }
-            else if (sym.kind == SymKind.CommonSym) {
-                shndx = 065522i64;
-                value = (sym.common_align =>! uint64);
-            } else if (sym.kind == SymKind.EquSym) {
-                Value:v = raw eval_expr(s, sym.equ, sym.sec, sym.value);
-                if (v.class == ValueClass.Sec) { shndx = elf_index[v.sec.i]; value = v.bits; }
-                else { shndx = 065521i64; value = v.bits; }
-            }
-            drop list_push(@syms, ElfSym{
-                sym: SymId{ i: i }, sec_sym: NO_SEC, bind: sym.bind, typ: sym.typ, vis: sym.vis,
-                shndx: shndx, value: value, size: sym.size,
-                name_off: raw strtab_add(@strtab, raw name_of(s, sym.name)) });
-        }
+    // Those only this file sees come first; their names stand in the source's order.
+    List<ElfSym>:outer = raw list_init::<ElfSym>(64i64);
+    for (int64:k in 0i64...s.sym_order.count) {
+        ElfSym:e = raw entry_of(s, s.sym_order[k], @elf_index);
+        if (e.shndx < 0i64) { continue; }
+        e.name_off = raw add_name(s, @strtab, s.syms[e.sym.i]);
+        if (e.bind != 0u8) { drop list_push(@outer, e); continue; }
+        sym_index[e.sym.i] = syms.count;
+        drop list_push(@syms, e);
     }
-    if (first_global == 0i64) { first_global = syms.count; }
+    int64:first_global = syms.count;
+    for (int64:k in 0i64...outer.count) {
+        ElfSym:e = outer[k];
+        sym_index[e.sym.i] = syms.count;
+        drop list_push(@syms, e);
+    }
+    if (s.errors != 0i64) { pass NIL; }
     // The output sections, in file order.
     List<OutSec>:outs = raw list_init::<OutSec>(16i64);
-    int64:symtab_at = 0i64;     // indexes into `outs`, with 0 kept for null
-    for (int64:ei in 1i64...content_end) {
-        int64:i = 0i64;
-        for (int64:k in 1i64...s.sections.count) { if (elf_index[k] == ei) { i = k; } }
+    for (int64:k in 0i64...content.count) {
+        int64:i = content[k];
         drop list_push(@outs, OutSec{
             kind: 0i64, from: SecId{ i: i }, aux: 0i64 - 1i64, sec_type: s.sections[i].sec_type,
             flags: s.sections[i].flags, align: s.sections[i].align,
@@ -238,54 +248,64 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
             entsize: s.aux_sections[a].entsize, link: 0i64, info: 0i64,
             offset: 0u64, size: s.aux_sections[a].bytes.count =>! uint64, name_off: 0i64 });
     }
-    if (!has_gnu_stack) {
+    if (!has_gnu_stack && !s.opt.no_gnu_stack) {
         drop list_push(@outs, OutSec{
             kind: 5i64, from: NO_SEC, aux: 0i64 - 1i64, sec_type: 1i64, flags: 0u64, align: 1i64,
             entsize: 0i64, link: 0i64, info: 0i64, offset: 0u64, size: 0u64, name_off: 0i64 });
     }
-    // One rela section for each content or auxiliary section that has fixups.
-    List<int64>:rela_count = raw list_init::<int64>(s.sections.count);
-    for (int64:i in 0i64...s.sections.count) { drop list_push(@rela_count, 0i64); }
-    for (int64:i in 0i64...s.fixups.count) { rela_count[s.fixups[i].sec.i] += 1i64; }
-    int64:rela_first = outs.count;
-    for (int64:i in 1i64...s.sections.count) {
-        if (rela_count[i] == 0i64) { continue; }
-        drop list_push(@outs, OutSec{
-            kind: 1i64, from: SecId{ i: i }, aux: 0i64 - 1i64, sec_type: 4i64, flags: 040hexu64, align: 8i64,
-            entsize: 24i64, link: 0i64, info: elf_index[i],
-            offset: 0u64, size: (rela_count[i] * 24i64) =>! uint64, name_off: 0i64 });
-    }
-    for (int64:a in 0i64...s.aux_sections.count) {
-        if (aux_rela_count[a] == 0i64) { continue; }
-        drop list_push(@outs, OutSec{
-            kind: 7i64, from: NO_SEC, aux: a, sec_type: 4i64, flags: 040hexu64, align: 8i64,
-            entsize: 24i64, link: 0i64, info: aux_elf_index[a],
-            offset: 0u64, size: (aux_rela_count[a] * 24i64) =>! uint64, name_off: 0i64 });
-    }
-    symtab_at = outs.count;
+    int64:shstrndx = outs.count + 1i64;     // section 0 is null, and isn't in `outs`
+    drop list_push(@outs, OutSec{
+        kind: 4i64, from: NO_SEC, aux: 0i64 - 1i64, sec_type: 3i64, flags: 0u64, align: 1i64,
+        entsize: 0i64, link: 0i64, info: 0i64,
+        offset: 0u64, size: 0u64, name_off: 0i64 });
+    int64:symtab_index = outs.count + 1i64;
     drop list_push(@outs, OutSec{
         kind: 2i64, from: NO_SEC, aux: 0i64 - 1i64, sec_type: 2i64, flags: 0u64, align: 8i64,
-        entsize: 24i64, link: 0i64, info: first_global,
+        entsize: 24i64, link: symtab_index + 1i64, info: first_global,
         offset: 0u64, size: (syms.count * 24i64) =>! uint64, name_off: 0i64 });
     drop list_push(@outs, OutSec{
         kind: 3i64, from: NO_SEC, aux: 0i64 - 1i64, sec_type: 3i64, flags: 0u64, align: 1i64,
         entsize: 0i64, link: 0i64, info: 0i64,
         offset: 0u64, size: strtab.count =>! uint64, name_off: 0i64 });
-    drop list_push(@outs, OutSec{
-        kind: 4i64, from: NO_SEC, aux: 0i64 - 1i64, sec_type: 3i64, flags: 0u64, align: 1i64,
-        entsize: 0i64, link: 0i64, info: 0i64,
-        offset: 0u64, size: 0u64, name_off: 0i64 });
+    // One rela section for each content or auxiliary section that has fixups.
+    List<int64>:rela_count = raw list_init::<int64>(s.sections.count);
+    for (int64:i in 0i64...s.sections.count) { drop list_push(@rela_count, 0i64); }
+    for (int64:i in 0i64...s.fixups.count) { rela_count[s.fixups[i].sec.i] += 1i64; }
+    // The fixups by section, each section's in the order they were made.
+    List<int64>:rela_from = raw list_init::<int64>(s.sections.count);
+    List<int64>:rela_next = raw list_init::<int64>(s.sections.count);
+    int64:before = 0i64;
+    for (int64:i in 0i64...s.sections.count) {
+        drop list_push(@rela_from, before);
+        drop list_push(@rela_next, before);
+        before += rela_count[i];
+    }
+    List<int64>:sorted = raw list_init::<int64>(s.fixups.count);
+    for (int64:i in 0i64...s.fixups.count) { drop list_push(@sorted, 0i64); }
+    for (int64:i in 0i64...s.fixups.count) {
+        int64:sec = s.fixups[i].sec.i;
+        sorted[rela_next[sec]] = i;
+        rela_next[sec] += 1i64;
+    }
+    for (int64:k in 0i64...content.count) {
+        int64:i = content[k];
+        if (rela_count[i] == 0i64) { continue; }
+        drop list_push(@outs, OutSec{
+            kind: 1i64, from: SecId{ i: i }, aux: 0i64 - 1i64, sec_type: 4i64, flags: 0u64, align: 8i64,
+            entsize: 24i64, link: symtab_index, info: elf_index[i],
+            offset: 0u64, size: (rela_count[i] * 24i64) =>! uint64, name_off: 0i64 });
+    }
+    for (int64:a in 0i64...s.aux_sections.count) {
+        if (aux_rela_count[a] == 0i64) { continue; }
+        drop list_push(@outs, OutSec{
+            kind: 7i64, from: NO_SEC, aux: a, sec_type: 4i64, flags: 0u64, align: 8i64,
+            entsize: 24i64, link: symtab_index, info: aux_elf_index[a],
+            offset: 0u64, size: (aux_rela_count[a] * 24i64) =>! uint64, name_off: 0i64 });
+    }
     int64:shnum = outs.count + 1i64;
     if (shnum >= 65280i64) {
         drop err(s, NO_LOC, OUT_SECTIONS, "");
         pass NIL;
-    }
-    int64:symtab_index = symtab_at + 1i64;
-    int64:strtab_index = symtab_index + 1i64;
-    int64:shstrndx = strtab_index + 1i64;
-    for (int64:i in rela_first...outs.count) {
-        if (outs[i].kind == 1i64 || outs[i].kind == 7i64) { outs[i].link = symtab_index; }
-        if (outs[i].kind == 2i64) { outs[i].link = strtab_index; }
     }
     // The section-name string table, in output order.
     List<uint8>:shstr = raw list_init::<uint8>(128i64);
@@ -303,24 +323,33 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
         else { nm = ".note.GNU-stack"; }
         outs[i].name_off = raw strtab_add(@shstr, nm);
     }
-    // Bound the complete file before writing any padding. NOBITS has
-    // a section size but consumes no space after its aligned offset.
+    // Where everything goes, before any of it is written. NOBITS has a size
+    // but takes no room.
     outs[shstrndx - 1i64].size = shstr.count =>! uint64;
-    uint64:next = 64u64;
+    uint64:next = 64u64 + (shnum =>! uint64) * 64u64;
     for (int64:i in 0i64...outs.count) {
-        uint64:al = is (outs[i].align > 1i64) : (outs[i].align =>! uint64) : 1u64;
-        next = (next + al - 1u64) / al * al;
         outs[i].offset = next;
-        if (outs[i].sec_type != 8i64) { next = next + outs[i].size; }
+        if (outs[i].sec_type != 8i64) { next = (next + outs[i].size + 15u64) / 16u64 * 16u64; }
         if (next > 2147483647u64) { drop fatal(s, NO_LOC, LAY_TOO_BIG, ""); pass NIL; }
     }
-    if ((next + 7u64) / 8u64 * 8u64 + (shnum =>! uint64) * 64u64 > 2147483647u64) {
-        drop fatal(s, NO_LOC, LAY_TOO_BIG, "");
-        pass NIL;
-    }
-    // The file itself: the header's 64 bytes first, patched at the end.
+    // The file itself: the header's 64 bytes are filled in at the end.
     drop list_clear(@s.out_bytes);
     for (int64:i in 0i64...64i64) { drop app_u8(@s.out_bytes, 0u8); }
+    // The null section header, then one for each output section.
+    for (int64:k in 0i64...64i64) { drop app_u8(@s.out_bytes, 0u8); }
+    for (int64:i in 0i64...outs.count) {
+        OutSec:o = outs[i];
+        drop app_u32(@s.out_bytes, o.name_off =>! uint64);
+        drop app_u32(@s.out_bytes, o.sec_type =>! uint64);
+        drop app_u64(@s.out_bytes, o.flags);
+        drop app_u64(@s.out_bytes, 0u64);
+        drop app_u64(@s.out_bytes, o.offset);
+        drop app_u64(@s.out_bytes, o.size);
+        drop app_u32(@s.out_bytes, o.link =>! uint64);
+        drop app_u32(@s.out_bytes, o.info =>! uint64);
+        drop app_u64(@s.out_bytes, is (o.align > 0i64) : (o.align =>! uint64) : 0u64);
+        drop app_u64(@s.out_bytes, o.entsize =>! uint64);
+    }
     for (int64:i in 0i64...outs.count) {
         for (int64:k in s.out_bytes.count...(outs[i].offset =>! int64)) {
             discard(k);
@@ -338,10 +367,10 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
                 drop app_u8(@s.out_bytes, s.aux_sections[o.aux].bytes[k]);
             }
         } else if (o.kind == 1i64) {
-            for (int64:k in 0i64...s.fixups.count) {
-                Fixup:f = s.fixups[k];
-                if (f.sec.i != o.from.i) { continue; }
-                int64:si = is (f.sym.i != 0i64) : sym_index[f.sym.i] : (1i64 + elf_index[f.sym_sec.i]);
+            for (int64:k in rela_from[o.from.i]...rela_next[o.from.i]) {
+                Fixup:f = s.fixups[sorted[k]];
+                // Neither symbol nor section: the target is a plain address.
+                int64:si = is (f.sym.i != 0i64) : sym_index[f.sym.i] : (is (f.sym_sec.i != 0i64) : 1i64 + elf_index[f.sym_sec.i] : 0i64);
                 drop app_u64(@s.out_bytes, f.off);
                 drop app_u64(@s.out_bytes, ((si =>! uint64) << 32u64) | ((raw reloc_elf_type(f.kind)) =>! uint64));
                 drop app_u64(@s.out_bytes, f.addend =>! uint64);
@@ -371,24 +400,8 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
             for (int64:k in 0i64...shstr.count) { drop app_u8(@s.out_bytes, shstr[k]); }
         }
     }
-    while ((s.out_bytes.count % 8i64) != 0i64) decreases 8i64 - (s.out_bytes.count % 8i64) {
+    while ((s.out_bytes.count % 16i64) != 0i64) decreases 16i64 - (s.out_bytes.count % 16i64) {
         drop app_u8(@s.out_bytes, 0u8);
-    }
-    uint64:shoff = s.out_bytes.count =>! uint64;
-    // The null section header, then one for each output section.
-    for (int64:k in 0i64...64i64) { drop app_u8(@s.out_bytes, 0u8); }
-    for (int64:i in 0i64...outs.count) {
-        OutSec:o = outs[i];
-        drop app_u32(@s.out_bytes, o.name_off =>! uint64);
-        drop app_u32(@s.out_bytes, o.sec_type =>! uint64);
-        drop app_u64(@s.out_bytes, o.flags);
-        drop app_u64(@s.out_bytes, 0u64);
-        drop app_u64(@s.out_bytes, o.offset);
-        drop app_u64(@s.out_bytes, o.size);
-        drop app_u32(@s.out_bytes, o.link =>! uint64);
-        drop app_u32(@s.out_bytes, o.info =>! uint64);
-        drop app_u64(@s.out_bytes, is (o.align > 0i64) : (o.align =>! uint64) : 0u64);
-        drop app_u64(@s.out_bytes, o.entsize =>! uint64);
     }
     // The ELF header.
     s.out_bytes[0i64] = 07Fhexu8;
@@ -398,10 +411,11 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
     s.out_bytes[4i64] = 2u8;
     s.out_bytes[5i64] = 1u8;
     s.out_bytes[6i64] = 1u8;
+    s.out_bytes[7i64] = s.osabi =>! uint8;
     drop set_u16(@s.out_bytes, 16i64, 1i64);          // ET_REL
     drop set_u16(@s.out_bytes, 18i64, 062i64);        // EM_X86_64
     s.out_bytes[20i64] = 1u8;                          // EV_CURRENT
-    drop set_u64(@s.out_bytes, 40i64, shoff);
+    drop set_u64(@s.out_bytes, 40i64, 64u64);          // the section table is right behind this
     drop set_u16(@s.out_bytes, 52i64, 64i64);
     drop set_u16(@s.out_bytes, 58i64, 64i64);
     drop set_u16(@s.out_bytes, 60i64, shnum);

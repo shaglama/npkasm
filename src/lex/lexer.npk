@@ -2,6 +2,10 @@
 // The line's bytes are already in the pool with backslash-newlines joined;
 // comments come off here, so a comment ending in a backslash has already
 // taken its next line with it.
+//
+// Nothing here reports an error. What can't be read becomes a Bad or BadNum
+// token, and whoever uses the line says so: a line in a dead %if branch, or
+// in a macro that's never called, may hold anything at all.
 
 mod:lexer;
 
@@ -27,100 +31,138 @@ func:is_ident_char = bool(uint8:b) pure never fails {
          b == 36u8 || b == 35u8 || b == 126u8;
 };
 
-func:digit_val = int64(uint8:b) pure never fails {
+pub func:digit_val = int64(uint8:b) pure never fails {
     if (b >= 48u8 && b <= 57u8) { pass (b - 48u8) => int64; }
     if (b >= 97u8 && b <= 102u8) { pass (b - 97u8) => int64 + 10i64; }
     if (b >= 65u8 && b <= 70u8) { pass (b - 65u8) => int64 + 10i64; }
     pass 0i64 - 1i64;
 };
 
-func:lower = uint8(uint8:b) pure never fails {
+pub func:lower = uint8(uint8:b) pure never fails {
     if (b >= 65u8 && b <= 90u8) { pass b + 32u8; }
     pass b;
 };
 
+pub fixed int64:NUM_OK = 0i64;
+pub fixed int64:NUM_NONE = 1i64;    // the spelling is no number
+pub fixed int64:NUM_BIG = 2i64;     // it needs more than 64 bits: the low 64 are given
+
 // A number's run of letters and digits is read whole, then read again the
 // way its prefix or suffix says (doc 01 section 2). `at` and `stop` are
-// pool offsets. The value comes back in `value`; false means an error has
-// been said.
-pub func:read_number = bool(Session->:s, Loc:loc, int64:at, int64:stop, uint64->:value) never fails {
+// pool offsets, and the value comes back in `value`.
+pub func:read_number = int64(Session->:s, int64:at, int64:stop, uint64->:value) never fails {
     int64:base = 10i64;
     int64:i = at;
     int64:last = stop;
-    if (stop - at >= 2i64 && s.text[at] == 48u8) {
-        uint8:p = raw lower(s.text[at + 1i64]);
-        if (p == 120u8 || p == 104u8) { base = 16i64; i = at + 2i64; }        // 0x 0h
-        else if (p == 98u8 || p == 121u8) { base = 2i64; i = at + 2i64; }     // 0b 0y
-        else if (p == 111u8 || p == 113u8) { base = 8i64; i = at + 2i64; }    // 0o 0q
-    }
-    if (base == 10i64 && last > i + 1i64) {
-        uint8:tail = raw lower(s.text[last - 1i64]);
-        if (tail == 104u8) { base = 16i64; last -= 1i64; }                     // ..h
-        else if (tail == 98u8 || tail == 121u8) { base = 2i64; last -= 1i64; } // ..b ..y
-        else if (tail == 111u8 || tail == 113u8) { base = 8i64; last -= 1i64; }// ..o ..q
-        else if (tail == 100u8) { last -= 1i64; }                              // ..d
+    bool:seen = false;
+    <-value = 0u64;
+    if (stop > at && s.text[at] == 36u8) { base = 16i64; i = at + 1i64; }     // $01f
+    else {
+        uint8:tail = is (stop - at >= 2i64) : raw lower(s.text[stop - 1i64]) : 0u8;
+        if (tail == 104u8 || (tail == 120u8 && (stop - at >= 3i64 || s.text[at] != 48u8))) { base = 16i64; last = stop - 1i64; }   // ..h ..x
+        else if ((stop - at >= 3i64 || tail == 120u8) && s.text[at] == 48u8 && raw prefix_base(s.text[at + 1i64]) != 0i64) {
+            base = raw prefix_base(s.text[at + 1i64]);                        // 0x 0b 0o 0d
+            i = at + 2i64;
+            seen = true;                                                      // and 0x by itself is 0
+        }
+        else if (tail == 98u8 || tail == 121u8) { base = 2i64; last = stop - 1i64; }   // ..b ..y
+        else if (tail == 111u8 || tail == 113u8) { base = 8i64; last = stop - 1i64; }  // ..o ..q
+        else if (tail == 100u8 || tail == 116u8) { last = stop - 1i64; }               // ..d ..t
     }
     uint64:v = 0u64;
     bool:over = false;
-    bool:seen = false;
     uint64:ubase = base =>! uint64;
     while (i < last) decreases last - i {
         uint8:c = s.text[i];
         if (c != 95u8) {
             int64:d = raw digit_val(c);
-            if (d < 0i64 || d >= base) {
-                drop err(s, loc, LEX_NUMBER, "this is no number");
-                <-value = 0u64;
-                pass false;
-            }
+            if (d < 0i64 || d >= base) { pass NUM_NONE; }
             if (v > (~0u64 - (d =>! uint64)) / ubase) { over = true; }
             v = v *% ubase +% (d =>! uint64);
             seen = true;
         }
         i += 1i64;
     }
-    if (!seen) {
-        drop err(s, loc, LEX_NUMBER, "this is no number");
-        <-value = 0u64;
-        pass false;
-    }
-    if (over) {
-        drop err(s, loc, LEX_NUMBER, "");
-        <-value = 0u64;
-        pass false;
-    }
+    if (!seen) { pass NUM_NONE; }
     <-value = v;
-    pass true;
+    pass is (over) : NUM_BIG : NUM_OK;
 };
 
-// One backtick escape, its bytes appended to the pool. `next` comes back
-// with the offset after the escape. False means an error has been said.
-func:read_escape = bool(Session->:s, Loc:loc, int64:base_at, int64:pos, int64:stop, int64->:next) never fails {
+// The base a letter after a leading 0 says, or 0.
+func:prefix_base = int64(uint8:c) pure never fails {
+    pick (raw lower(c)) {
+        (120u8) { pass 16i64; }, (104u8) { pass 16i64; },
+        (98u8) { pass 2i64; },  (121u8) { pass 2i64; },
+        (111u8) { pass 8i64; }, (113u8) { pass 8i64; },
+        (100u8) { pass 10i64; }, (116u8) { pass 10i64; },
+        (*) { pass 0i64; }
+    }
+};
+
+// What a Bad or BadNum token says when it's used: the code and, for some,
+// more words.
+pub fixed int64:BAD_CHAR = 0i64;
+pub fixed int64:BAD_CTX = 1i64;
+pub fixed int64:BAD_BRACE = 2i64;
+pub fixed int64:BAD_CC = 3i64;
+pub fixed int64:BAD_STRING = 4i64;
+pub fixed int64:BAD_NUL = 5i64;
+
+pub func:report_bad = NIL(Session->:s, Tok:t) never fails {
+    if (t.kind == TokKind.BadNum) {
+        uint64:v = 0u64;
+        int64:got = raw read_number(s, t.text_off, t.text_off + t.text_len, @v);
+        drop err(s, t.loc, is (got == NUM_BIG) : LEX_BIG : LEX_NUMBER, raw text_of(s, t.text_off, t.text_len));
+        pass NIL;
+    }
+    pick (t.num =>! int64) {
+        (0i64) { drop err(s, t.loc, LEX_CHARACTER, ""); },
+        (1i64) { drop err(s, t.loc, LEX_CHARACTER, "%$ wants a name after it"); },
+        (2i64) { drop err(s, t.loc, LEX_CHARACTER, "%{ wants a parameter's number or a name, and its }"); },
+        (3i64) { drop err(s, t.loc, LEX_CHARACTER, "%- wants an argument number after it"); },
+        (4i64) { drop err(s, t.loc, LEX_STRING, ""); },
+        (*) { drop err(s, t.loc, LEX_NUL, ""); }
+    }
+    pass NIL;
+};
+
+// One code point as UTF-8, at the end of the pool.
+pub func:push_utf8 = NIL(Session->:s, int64:v) never fails {
+    if (v < 128i64) {
+        drop list_push(@s.text, v =>! uint8);
+    } else if (v < 2048i64) {
+        drop list_push(@s.text, (192i64 + v / 64i64) =>! uint8);
+        drop list_push(@s.text, (128i64 + v % 64i64) =>! uint8);
+    } else if (v < 65536i64) {
+        drop list_push(@s.text, (224i64 + v / 4096i64) =>! uint8);
+        drop list_push(@s.text, (128i64 + (v / 64i64) % 64i64) =>! uint8);
+        drop list_push(@s.text, (128i64 + v % 64i64) =>! uint8);
+    } else {
+        drop list_push(@s.text, (240i64 + (v / 262144i64) % 8i64) =>! uint8);
+        drop list_push(@s.text, (128i64 + (v / 4096i64) % 64i64) =>! uint8);
+        drop list_push(@s.text, (128i64 + (v / 64i64) % 64i64) =>! uint8);
+        drop list_push(@s.text, (128i64 + v % 64i64) =>! uint8);
+    }
+    pass NIL;
+};
+
+// One backtick escape, its bytes appended to the pool; comes back with the
+// offset after it. A backslash before a character that starts no escape is
+// just that character, as NASM reads it.
+func:read_escape = int64(Session->:s, int64:base_at, int64:pos, int64:stop) never fails {
     int64:i = pos + 1i64;
-    if (i >= stop) { drop err(s, loc, LEX_STRING, ""); <-next = stop; pass false; }
+    if (i >= stop) { pass stop; }
     uint8:c = s.text[base_at + i];
     int64:simple = 0i64 - 1i64;
     pick (c) {
         (97u8) { simple = 7i64; }, (98u8) { simple = 8i64; }, (101u8) { simple = 27i64; },
         (102u8) { simple = 12i64; }, (110u8) { simple = 10i64; }, (114u8) { simple = 13i64; },
         (116u8) { simple = 9i64; }, (118u8) { simple = 11i64; },
-        (92u8) { simple = 92i64; }, (39u8) { simple = 39i64; }, (34u8) { simple = 34i64; },
-        (96u8) { simple = 96i64; }, (63u8) { simple = 63i64; },
         (*) { }
     }
     if (simple >= 0i64) {
         drop list_push(@s.text, simple =>! uint8);
-        <-next = i + 1i64;
-        pass true;
-    }
-    if (c == 120u8) {   // \xHH
-        if (i + 2i64 >= stop) { drop err(s, loc, LEX_STRING, ""); <-next = stop; pass false; }
-        int64:hi = raw digit_val(s.text[base_at + i + 1i64]);
-        int64:lo = raw digit_val(s.text[base_at + i + 2i64]);
-        if (hi < 0i64 || lo < 0i64) { drop err(s, loc, LEX_STRING, ""); <-next = stop; pass false; }
-        drop list_push(@s.text, (hi * 16i64 + lo) =>! uint8);
-        <-next = i + 3i64;
-        pass true;
+        pass i + 1i64;
     }
     if (c >= 48u8 && c <= 55u8) {   // \NNN, up to three octal digits
         int64:v = 0i64;
@@ -129,41 +171,25 @@ func:read_escape = bool(Session->:s, Loc:loc, int64:base_at, int64:pos, int64:st
             v = v * 8i64 + ((s.text[base_at + k] - 48u8) => int64);
             k += 1i64;
         }
-        drop list_push(@s.text, v =>! uint8);
-        <-next = k;
-        pass true;
+        drop list_push(@s.text, (v % 256i64) =>! uint8);
+        pass k;
     }
-    if (c == 117u8 || c == 85u8) {   // \uXXXX or \UXXXXXXXX, written as UTF-8
-        int64:digits = is (c == 117u8) : 4i64 : 8i64;
-        if (i + digits >= stop) { drop err(s, loc, LEX_STRING, ""); <-next = stop; pass false; }
-        int64:v = 0i64;
-        bool:bad = false;
-        for (int64:k in 1i64...digits + 1i64) {
-            int64:d = raw digit_val(s.text[base_at + i + k]);
-            if (d < 0i64) { bad = true; } else { v = v * 16i64 + d; }
-        }
-        if (bad || v > 1114111i64) { drop err(s, loc, LEX_STRING, ""); <-next = stop; pass false; }
-        if (v < 128i64) {
-            drop list_push(@s.text, v =>! uint8);
-        } else if (v < 2048i64) {
-            drop list_push(@s.text, (192i64 + v / 64i64) =>! uint8);
-            drop list_push(@s.text, (128i64 + v % 64i64) =>! uint8);
-        } else if (v < 65536i64) {
-            drop list_push(@s.text, (224i64 + v / 4096i64) =>! uint8);
-            drop list_push(@s.text, (128i64 + (v / 64i64) % 64i64) =>! uint8);
-            drop list_push(@s.text, (128i64 + v % 64i64) =>! uint8);
-        } else {
-            drop list_push(@s.text, (240i64 + v / 262144i64) =>! uint8);
-            drop list_push(@s.text, (128i64 + (v / 4096i64) % 64i64) =>! uint8);
-            drop list_push(@s.text, (128i64 + (v / 64i64) % 64i64) =>! uint8);
-            drop list_push(@s.text, (128i64 + v % 64i64) =>! uint8);
-        }
-        <-next = i + digits + 1i64;
-        pass true;
+    // \xHH, \uXXXX and \UXXXXXXXX, each taking as many digits as there are
+    int64:most = 0i64;
+    if (c == 120u8) { most = 2i64; } else if (c == 117u8) { most = 4i64; } else if (c == 85u8) { most = 8i64; }
+    int64:v = 0i64;
+    int64:k = i + 1i64;
+    while (k < stop && k <= i + most && raw digit_val(s.text[base_at + k]) >= 0i64) decreases stop - k {
+        v = v * 16i64 + (raw digit_val(s.text[base_at + k]));
+        k += 1i64;
     }
-    drop err(s, loc, LEX_STRING, "npkasm has no such escape");
-    <-next = stop;
-    pass false;
+    if (most == 0i64 || k == i + 1i64) {
+        drop list_push(@s.text, c);
+        pass i + 1i64;
+    }
+    if (c == 120u8) { drop list_push(@s.text, v =>! uint8); }
+    else { drop push_utf8(s, v % 2097152i64); }
+    pass k;
 };
 
 // Reads a %name, %%name, %$name or %$$name's name into (at, len) pool terms
@@ -175,67 +201,324 @@ func:scan_name = int64(Session->:s, int64:base_at, int64:pos, int64:stop) never 
     pass i;
 };
 
-// How far a decimal float spelling runs from `pos`: digits, then a
-// point and more digits, or an exponent — at least one of the two, and
-// nothing letter-like hard behind it (1e5h is an integer in hex dress).
-// 0 when it isn't one. Hexadecimal floats (0x1.8p3) are recognized too;
-// turning either into bits is src/parse/directives.npk's (WP-18).
-func:is_hex_digit = bool(uint8:b) never fails {
-    pass (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8) || (b >= 65u8 && b <= 70u8);
+func:is_number_char = bool(uint8:b) pure never fails {
+    pass (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) ||
+         b == 95u8 || b == 46u8;
 };
 
-func:scan_float = int64(Session->:s, int64:base_at, int64:pos, int64:stop) never fails {
-    // A hexadecimal float is 0x<hex>[.<hex>][p<digits>] (WP-18).
-    if (pos + 1i64 < stop && s.text[base_at + pos] == 48u8 &&
-        (s.text[base_at + pos + 1i64] == 120u8 || s.text[base_at + pos + 1i64] == 88u8)) {
-        int64:h = pos + 2i64;
-        while (h < stop && raw is_hex_digit(s.text[base_at + h])) decreases stop - h { h += 1i64; }
-        bool:pt = false;
-        if (h < stop && s.text[base_at + h] == 46u8) {
-            pt = true;
-            h += 1i64;
-            while (h < stop && raw is_hex_digit(s.text[base_at + h])) decreases stop - h { h += 1i64; }
-        }
-        if (!pt && h < stop && (s.text[base_at + h] != 112u8 && s.text[base_at + h] != 80u8)) { pass 0i64; }
-        if (h < stop && (s.text[base_at + h] == 112u8 || s.text[base_at + h] == 80u8)) {
-            h += 1i64;
-            if (h < stop && (s.text[base_at + h] == 43u8 || s.text[base_at + h] == 45u8)) { h += 1i64; }
-            int64:ds = h;
-            while (h < stop && s.text[base_at + h] >= 48u8 && s.text[base_at + h] <= 57u8) decreases stop - h { h += 1i64; }
-            if (h == ds) { pass 0i64; }
-        } else if (!pt) { pass 0i64; }
-        if (h < stop && raw is_ident_char(s.text[base_at + h])) { pass 0i64; }
-        pass h;
-    }
+func:is_digit = bool(uint8:b) pure never fails { pass b >= 48u8 && b <= 57u8; };
+
+// Where the number that starts at `pos` ends: letters, digits, _ and points,
+// and the sign of an exponent. `floats` comes back true when it reads as a
+// floating-point number: it has a point or an exponent in the place its
+// base puts one.
+func:scan_number = int64(Session->:s, int64:base_at, int64:pos, int64:stop, bool:dollar, bool->:floats) never fails {
+    <-floats = false;
+    // 0x, 0b and 0o floats take their exponent after a p, decimal ones after an e.
+    int64:pre = is (dollar) : 16i64 : 0i64;
+    if (!dollar && s.text[base_at + pos] == 48u8 && pos + 1i64 < stop) { pre = raw prefix_base(s.text[base_at + pos + 1i64]); }
+    bool:binary = pre != 0i64 && pre != 10i64;
+    int64:head = is (pre != 0i64 && !dollar) : pos + 2i64 : pos;
+    uint8:mark = is (binary) : 112u8 : 101u8;
     int64:i = pos;
-    while (i < stop && ((s.text[base_at + i] >= 48u8 && s.text[base_at + i] <= 57u8) || s.text[base_at + i] == 95u8)) decreases stop - i { i += 1i64; }
-    bool:floaty = false;
-    if (i < stop && s.text[base_at + i] == 46u8) {
-        // A point is a float's only with a digit after it: 1. is 1 then
-        // a local label's start otherwise.
-        if (i + 1i64 < stop && s.text[base_at + i + 1i64] >= 48u8 && s.text[base_at + i + 1i64] <= 57u8) {
-            floaty = true;
-            i += 1i64;
-            while (i < stop && ((s.text[base_at + i] >= 48u8 && s.text[base_at + i] <= 57u8) || s.text[base_at + i] == 95u8)) decreases stop - i { i += 1i64; }
+    int64:points = 0i64;
+    int64:exp_at = 0i64 - 1i64;
+    bool:plain = true;      // so far only digits, _ and one point, and an exponent
+    while (i < stop && raw is_number_char(s.text[base_at + i])) decreases stop - i {
+        uint8:c = s.text[base_at + i];
+        if (i >= head) {
+            if (c == 46u8) {
+                points += 1i64;
+                if (exp_at >= 0i64) { plain = false; }
+            } else if (exp_at < 0i64 && plain && (raw lower(c)) == mark) {
+                exp_at = i;
+                if (i + 1i64 < stop && (s.text[base_at + i + 1i64] == 43u8 || s.text[base_at + i + 1i64] == 45u8)) { i += 1i64; }
+            } else if (exp_at >= 0i64) {
+                if (!(raw is_digit(c)) && c != 95u8) { plain = false; }
+            } else if (c != 95u8) {
+                int64:d = raw digit_val(c);
+                if (d < 0i64 || d >= (is (binary) : pre : 10i64)) { plain = false; }
+            }
         }
+        i += 1i64;
     }
-    if (i < stop && (s.text[base_at + i] == 101u8 || s.text[base_at + i] == 69u8)) {
-        int64:j = i + 1i64;
-        if (j < stop && (s.text[base_at + j] == 43u8 || s.text[base_at + j] == 45u8)) { j += 1i64; }
-        int64:digits = j;
-        while (j < stop && s.text[base_at + j] >= 48u8 && s.text[base_at + j] <= 57u8) decreases stop - j { j += 1i64; }
-        if (j > digits) { floaty = true; i = j; }
-    }
-    if (!floaty) { pass 0i64; }
-    if (i < stop && raw is_ident_char(s.text[base_at + i])) { pass 0i64; }
+    if (binary && exp_at == i - 1i64) { plain = false; }    // a p at the very end says packed decimal
+    <-floats = plain && (points > 0i64 || exp_at >= 0i64) && points <= 1i64;
     pass i;
 };
 
-// Lexes the bytes of file `f` from `start` to `stop` (offsets in its joined
-// text, `stop` at its newline), appending the tokens and a Newline to `out`.
-pub func:lex_line = NIL(Session->:s, FileId:f, int64:start, int64:stop, List<Tok>->:out) never fails {
-    int64:base_at = s.files[f.i].at;
+// One %name, %%name, %$name, %{...}, parameter or operator that starts with
+// a percent sign: fills `t` in and says where it ends.
+func:lex_percent = int64(Session->:s, int64:base_at, int64:pos, int64:stop, Tok->:t) never fails {
+    uint8:c1 = is (pos + 1i64 < stop) : s.text[base_at + pos + 1i64] : 0u8;
+    uint8:c2 = is (pos + 2i64 < stop) : s.text[base_at + pos + 2i64] : 0u8;
+    if (c1 == 91u8) { t.kind = TokKind.SpliceOpen; t.text_len = 2i64; pass pos + 2i64; }       // %[
+    if (c1 == 123u8) {                                                                          // %{
+        // %{x} is %x with its end marked: the inside is read as if the
+        // braces weren't there. %{a:b} is a range of arguments.
+        int64:close = pos + 2i64;
+        while (close < stop && s.text[base_at + close] != 125u8) decreases stop - close { close += 1i64; }
+        t.text_len = close - pos;
+        if (close >= stop) { drop list_push(@s.lex_notes, LexNote{ code: MAC_OPEN_BRACE, loc: t.loc }); }
+        if (close == pos + 2i64) {
+            drop list_push(@s.lex_notes, LexNote{ code: MAC_EMPTY_BRACES, loc: t.loc });
+            t.kind = TokKind.Mod;
+            t.text_len = 1i64;
+            pass is (close < stop) : close + 1i64 : stop;
+        }
+        int64:after = is (close < stop) : close + 1i64 : stop;
+        int64:i = pos + 2i64;
+        int64:a = 0i64;
+        if (raw read_param(s, base_at, @i, close, @a)) {
+            if (i == close) {
+                if (s.text[base_at + pos + 2i64] == 43u8 || s.text[base_at + pos + 2i64] == 45u8) {
+                    t.kind = is (a < 0i64) : TokKind.CondNeg : TokKind.CondPos;
+                    t.num = (is (a < 0i64) : 0i64 - a : a) =>! uint64;
+                } else { t.kind = TokKind.Param; t.num = a =>! uint64; }
+                t.text_len = after - pos;
+                pass after;
+            }
+            if (s.text[base_at + i] == 58u8) {
+                i += 1i64;
+                int64:b = 0i64;
+                if (raw read_param(s, base_at, @i, close, @b) && i == close) {
+                    t.kind = TokKind.ParamRange;
+                    t.num = raw range_num(a, b);
+                    t.text_len = after - pos;
+                    pass after;
+                }
+            }
+        } else {
+            // A name: %{foo}, %{%foo}, %{$foo}, %{$$foo}, %{?}.
+            int64:k = pos + 2i64;
+            TokKind:kind = TokKind.PpName;
+            int64:below = 0i64;
+            if (k < close && s.text[base_at + k] == 37u8) { kind = TokKind.MacroLocal; k += 1i64; }
+            else {
+                while (k < close && s.text[base_at + k] == 36u8) decreases close - k { below += 1i64; k += 1i64; }
+                if (below == 1i64) { kind = TokKind.CtxRef; }
+                if (below > 1i64) { kind = TokKind.CtxParentRef; t.num = (below - 1i64) =>! uint64; }
+            }
+            if ((raw scan_name(s, base_at, k, close)) == close) {
+                t.kind = kind;
+                t.text_off = base_at + k;
+                t.text_len = close - k;
+                int64:tail = after;
+                while (kind != TokKind.PpName && tail < stop && raw is_ident_char(s.text[base_at + tail])) decreases stop - tail { tail += 1i64; }
+                if (tail > after) {
+                    // %{$a}b is the context's name ab.
+                    int64:joined = s.text.count;
+                    for (int64:j in k...close) { drop list_push(@s.text, s.text[base_at + j]); }
+                    for (int64:j in after...tail) { drop list_push(@s.text, s.text[base_at + j]); }
+                    t.text_off = joined;
+                    t.text_len = s.text.count - joined;
+                }
+                pass tail;
+            }
+        }
+        t.kind = TokKind.Bad;
+        t.num = BAD_BRACE =>! uint64;
+        pass after;
+    }
+    if (c1 == 37u8) {                                                                           // %%
+        int64:last = raw scan_name(s, base_at, pos + 2i64, stop);
+        if (last > 0i64) {
+            t.kind = TokKind.MacroLocal;
+            t.text_off = base_at + pos + 2i64;
+            t.text_len = last - pos - 2i64;
+            pass last;
+        }
+        t.kind = TokKind.DblMod;
+        t.text_len = 2i64;
+        pass pos + 2i64;
+    }
+    if (c1 == 36u8) {                                                                           // %$
+        int64:at = pos + 1i64;
+        while (at < stop && s.text[base_at + at] == 36u8) decreases stop - at { at += 1i64; }
+        int64:below = at - pos - 2i64;
+        int64:last = raw scan_name(s, base_at, at, stop);
+        t.kind = is (below > 0i64) : TokKind.CtxParentRef : TokKind.CtxRef;
+        t.num = below =>! uint64;
+        t.text_off = base_at + at;
+        t.text_len = is (last > 0i64) : last - at : 0i64;     // %$%1 gets its name later
+        pass is (last > 0i64) : last : at;
+    }
+    if (raw is_digit(c1)) {                                                                     // %1
+        int64:i = pos + 1i64;
+        int64:n = 0i64;
+        discard(raw read_param(s, base_at, @i, stop, @n));
+        t.text_len = i - pos;
+        if (i - pos == 3i64 && n == 0i64) { t.kind = TokKind.ParamLabel; }    // %00
+        else { t.kind = TokKind.Param; t.num = n =>! uint64; }
+        pass i;
+    }
+    if (c1 == 43u8 || c1 == 45u8) {                                                             // %+1 %-1 %+
+        if (raw is_digit(c2)) {
+            int64:i = pos + 2i64;
+            int64:n = 0i64;
+            discard(raw read_param(s, base_at, @i, stop, @n));
+            t.kind = is (c1 == 43u8) : TokKind.CondPos : TokKind.CondNeg;
+            t.num = n =>! uint64;
+            t.text_len = i - pos;
+            pass i;
+        }
+        t.text_len = 2i64;
+        if (c1 == 43u8) { t.kind = TokKind.Paste; }
+        else { t.kind = TokKind.Bad; t.num = BAD_CC =>! uint64; }
+        pass pos + 2i64;
+    }
+    if (c1 == 42u8 && c2 == 63u8) {                                                             // %*? %*??
+        int64:len = is (pos + 3i64 < stop && s.text[base_at + pos + 3i64] == 63u8) : 3i64 : 2i64;
+        t.kind = TokKind.PpName;
+        t.text_off = base_at + pos + 1i64;
+        t.text_len = len;
+        pass pos + 1i64 + len;
+    }
+    if (c1 == 33u8 && raw is_ident_start(c2)) {                                                 // %!NAME
+        t.kind = TokKind.PpName;
+        t.text_off = base_at + pos + 1i64;
+        int64:last = raw scan_name(s, base_at, pos + 2i64, stop);
+        t.text_len = last - pos - 1i64;
+        pass last;
+    }
+    if (c1 == 33u8 && (c2 == 39u8 || c2 == 34u8 || c2 == 96u8)) {                               // %!'NAME'
+        int64:last = raw lex_string(s, base_at, pos + 2i64, stop, c2, t);
+        if (t.kind != TokKind.Str) { pass last; }
+        int64:made = s.text.count;
+        drop list_push(@s.text, 33u8);
+        for (int64:j in 0i64...t.text_len) { drop list_push(@s.text, s.text[t.text_off + j]); }
+        t.kind = TokKind.PpName;
+        t.num = 0u64;
+        t.text_off = made;
+        t.text_len = s.text.count - made;
+        pass last;
+    }
+    if (raw is_ident_start(c1)) {
+        int64:last = raw scan_name(s, base_at, pos + 1i64, stop);
+        t.kind = TokKind.PpName;
+        t.text_off = base_at + pos + 1i64;
+        t.text_len = last - pos - 1i64;
+        pass last;
+    }
+    t.kind = TokKind.Mod;
+    t.text_len = 1i64;
+    pass pos + 1i64;
+};
+
+fixed int64:PARAM_MOST = 1048575i64;
+
+// [+-]digits, as a parameter's number; `at` moves past it. A number no macro
+// could have an argument for stops growing instead of overflowing.
+func:read_param = bool(Session->:s, int64:base_at, int64->:at, int64:stop, int64->:value) never fails {
+    int64:i = <-at;
+    bool:neg = false;
+    if (i < stop && (s.text[base_at + i] == 45u8 || s.text[base_at + i] == 43u8)) {
+        neg = s.text[base_at + i] == 45u8;
+        i += 1i64;
+    }
+    int64:from = i;
+    int64:n = 0i64;
+    while (i < stop && raw is_digit(s.text[base_at + i])) decreases stop - i {
+        n = n * 10i64 + ((s.text[base_at + i] - 48u8) => int64);
+        if (n > PARAM_MOST) { n = PARAM_MOST; }
+        i += 1i64;
+    }
+    if (i == from) { pass false; }
+    <-at = i;
+    <-value = is (neg) : 0i64 - n : n;
+    pass true;
+};
+
+// A range's two ends in one token number, and back again.
+pub func:range_num = uint64(int64:a, int64:b) pure never fails {
+    pass (((a + PARAM_MOST) << 32i64) | (b + PARAM_MOST)) =>! uint64;
+};
+pub func:range_from = int64(uint64:n) pure never fails { pass ((n >> 32u64) =>! int64) - PARAM_MOST; };
+pub func:range_to = int64(uint64:n) pure never fails { pass ((n & 0FFFFFFFFhexu64) =>! int64) - PARAM_MOST; };
+
+// One string, its quote at `pos`. A backtick string's bytes are made here
+// and put in the pool; the others stand where they are.
+func:lex_string = int64(Session->:s, int64:base_at, int64:pos, int64:stop, uint8:quote, Tok->:t) never fails {
+    t.kind = TokKind.Str;
+    t.num = quote => uint64;
+    int64:i = pos + 1i64;
+    if (quote == 96u8) {
+        int64:made = s.text.count;
+        while (i < stop && s.text[base_at + i] != 96u8) decreases stop - i {
+            if (s.text[base_at + i] == 92u8) {
+                i = raw read_escape(s, base_at, i, stop);
+            } else {
+                drop list_push(@s.text, s.text[base_at + i]);
+                i += 1i64;
+            }
+        }
+        t.text_off = made;
+        t.text_len = s.text.count - made;
+        // How it was written goes along, as far as there's room to say where.
+        int64:from = base_at + pos + 1i64;
+        if (from < 0FFFFFFFFhexi64 && i - from < 0FFFFFFhexi64) {
+            t.num = 96u64 | ((from =>! uint64) << 8u64) | (((i - from) =>! uint64) << 40u64);
+        }
+    } else {
+        while (i < stop && s.text[base_at + i] != quote) decreases stop - i { i += 1i64; }
+        t.text_off = base_at + pos + 1i64;
+        t.text_len = i - pos - 1i64;
+    }
+    if (i < stop) { pass i + 1i64; }
+    drop list_push(@s.lex_notes, LexNote{ code: MAC_OPEN_STRING, loc: t.loc });
+    t.kind = TokKind.Bad;
+    t.num = BAD_STRING =>! uint64;
+    t.text_off = base_at + pos;
+    t.text_len = stop - pos;
+    pass stop;
+};
+
+// The punctuation that starts with `c`; its length, or 0 for none.
+func:lex_punct = int64(uint8:c, uint8:c1, uint8:c2, TokKind->:kind) never fails {
+    if (c == 60u8) {
+        if (c1 == 61u8 && c2 == 62u8) { <-kind = TokKind.Cmp3; pass 3i64; }
+        if (c1 == 60u8 && c2 == 60u8) { <-kind = TokKind.RotL; pass 3i64; }
+        if (c1 == 60u8) { <-kind = TokKind.Shl; pass 2i64; }
+        if (c1 == 62u8) { <-kind = TokKind.NeCmp; pass 2i64; }
+        if (c1 == 61u8) { <-kind = TokKind.Le; pass 2i64; }
+        <-kind = TokKind.Lt;
+        pass 1i64;
+    }
+    if (c == 62u8) {
+        if (c1 == 62u8 && c2 == 62u8) { <-kind = TokKind.ShrA; pass 3i64; }
+        if (c1 == 62u8) { <-kind = TokKind.ShrL; pass 2i64; }
+        if (c1 == 61u8) { <-kind = TokKind.Ge; pass 2i64; }
+        <-kind = TokKind.Gt;
+        pass 1i64;
+    }
+    if (c == 47u8 && c1 == 47u8) { <-kind = TokKind.DblSlash; pass 2i64; }
+    if (c == 61u8 && c1 == 61u8) { <-kind = TokKind.EqCmp; pass 2i64; }
+    if (c == 33u8 && c1 == 61u8) { <-kind = TokKind.NeCmp; pass 2i64; }
+    if (c == 38u8 && c1 == 38u8) { <-kind = TokKind.DAmp; pass 2i64; }
+    if (c == 124u8 && c1 == 124u8) { <-kind = TokKind.DPipe; pass 2i64; }
+    if (c == 94u8 && c1 == 94u8) { <-kind = TokKind.DCaret; pass 2i64; }
+    pick (c) {
+        (44u8) { <-kind = TokKind.Comma; }, (58u8) { <-kind = TokKind.Colon; },
+        (91u8) { <-kind = TokKind.LBracket; }, (93u8) { <-kind = TokKind.RBracket; },
+        (40u8) { <-kind = TokKind.LParen; }, (41u8) { <-kind = TokKind.RParen; },
+        (123u8) { <-kind = TokKind.LBrace; }, (125u8) { <-kind = TokKind.RBrace; },
+        (43u8) { <-kind = TokKind.Plus; }, (45u8) { <-kind = TokKind.Minus; },
+        (42u8) { <-kind = TokKind.Star; }, (47u8) { <-kind = TokKind.Slash; },
+        (61u8) { <-kind = TokKind.Assign; }, (38u8) { <-kind = TokKind.Amp; },
+        (124u8) { <-kind = TokKind.Pipe; }, (94u8) { <-kind = TokKind.Caret; },
+        (126u8) { <-kind = TokKind.Tilde; }, (33u8) { <-kind = TokKind.Bang; },
+        (63u8) { <-kind = TokKind.Question; },
+        (*) { pass 0i64; }
+    }
+    pass 1i64;
+};
+
+// The tokens of the pool bytes from base_at + start to base_at + stop, put
+// at the end of `out` with no Newline after them. They stand in file `f` at
+// those offsets, or, with no file, all at `loc`.
+pub func:lex_span = NIL(Session->:s, FileId:f, int64:base_at, int64:start, int64:stop, Loc:loc, List<Tok>->:out) never fails {
     int64:pos = start;
+    int64:before = (<-out).count;
     while (pos < stop) decreases stop - pos {
         bool:space = false;
         while (pos < stop && raw is_space(s.text[base_at + pos])) decreases stop - pos {
@@ -244,295 +527,159 @@ pub func:lex_line = NIL(Session->:s, FileId:f, int64:start, int64:stop, List<Tok
         }
         if (pos >= stop) { break; }
         uint8:c = s.text[base_at + pos];
+        Tok:t = NO_TOK;
+        t.loc = is (f.i != 0i64) : raw loc_in_file(f, pos) : loc;
+        t.space_before = space;
+        t.text_off = base_at + pos;
         if (c == 59u8) {   // a comment takes the rest of the joined line
             for (int64:ci in pos...stop) {
                 if (s.text[base_at + ci] == 0u8) {
-                    drop err(s, raw loc_in_file(f, ci), LEX_NUL, "");
+                    t.kind = TokKind.Bad;
+                    t.num = BAD_NUL =>! uint64;
+                    if (f.i != 0i64) { t.loc = raw loc_in_file(f, ci); }
+                    drop list_push(out, t);
                     break;
                 }
             }
             break;
         }
-        Loc:loc = raw loc_in_file(f, pos);
-        Tok:t = NO_TOK;
-        t.loc = loc;
-        t.space_before = space;
-        t.text_off = base_at + pos;
-        bool:emit = true;
         int64:next = pos + 1i64;
-
-        if (c == 0u8) {
-            drop err(s, loc, LEX_NUL, "");
-            emit = false;
-        } else if (raw is_ident_start(c) && !(c == 63u8 && (pos + 1i64 >= stop || !(raw is_ident_char(s.text[base_at + pos + 1i64]))))) {
-            int64:last = raw scan_name(s, base_at, pos, stop);
-            t.text_len = last - pos;
-            Reg:r = raw reg_of(s, base_at + pos, t.text_len);
-            if (r.v != NO_REG.v) {
-                t.kind = TokKind.Reg;
-                t.num = r.v =>! uint64;
-            } else {
-                t.kind = TokKind.Ident;
-            }
-            next = last;
-        } else if (c >= 48u8 && c <= 57u8) {
-            // A float first: decimal digits, a point or an exponent. The
-            // integer run below would read 1e5 as letters; a float is the
-            // only token that holds a point.
-            int64:fend = raw scan_float(s, base_at, pos, stop);
-            if (fend > pos) {
-                t.kind = TokKind.FloatLit;
-                t.text_len = fend - pos;
-                next = fend;
-            } else {
-                int64:last = pos + 1i64;
-                while (last < stop && ((s.text[base_at + last] >= 48u8 && s.text[base_at + last] <= 57u8) ||
-                       (s.text[base_at + last] >= 65u8 && s.text[base_at + last] <= 90u8) ||
-                       (s.text[base_at + last] >= 97u8 && s.text[base_at + last] <= 122u8) ||
-                       s.text[base_at + last] == 95u8)) decreases stop - last { last += 1i64; }
-                t.kind = TokKind.Number;
-                t.text_len = last - pos;
-                uint64:v = 0u64;
-                discard(raw read_number(s, loc, base_at + pos, base_at + last, @v));
-                t.num = v;
-                next = last;
-            }
+        if (raw is_ident_start(c) && !(c == 63u8 && (pos + 1i64 >= stop || !(raw is_ident_char(s.text[base_at + pos + 1i64]))))) {
+            next = raw scan_name(s, base_at, pos, stop);
+            t.text_len = next - pos;
+            drop as_name(s, @t);
+        } else if (raw is_digit(c)) {
+            bool:floats = false;
+            next = raw scan_number(s, base_at, pos, stop, false, @floats);
+            t.text_len = next - pos;
+            drop as_number(s, @t, floats);
         } else if (c == 39u8 || c == 34u8 || c == 96u8) {
-            t.kind = TokKind.Str;
-            if (c == 96u8) {
-                // A backtick string's bytes are made here and put in the pool.
-                int64:made = s.text.count;
-                int64:i = pos + 1i64;
-                bool:closed = false;
-                while (i < stop) decreases stop - i {
-                    uint8:b = s.text[base_at + i];
-                    if (b == 96u8) { closed = true; i += 1i64; break; }
-                    if (b == 92u8) {
-                        int64:esc_next = stop;
-                        bool:ok = raw read_escape(s, loc, base_at, i, stop, @esc_next);
-                        i = esc_next;
-                        if (!ok) { break; }
-                    } else {
-                        drop list_push(@s.text, b);
-                        i += 1i64;
-                    }
-                }
-                if (!closed) { drop err(s, loc, LEX_STRING, ""); }
-                t.text_off = made;
-                t.text_len = s.text.count - made;
-                next = i;
-            } else {
-                int64:i = pos + 1i64;
-                while (i < stop && s.text[base_at + i] != c) decreases stop - i { i += 1i64; }
-                if (i >= stop) {
-                    drop err(s, loc, LEX_STRING, "");
-                    t.text_off = base_at + pos + 1i64;
-                    t.text_len = stop - pos - 1i64;
-                    next = stop;
-                } else {
-                    t.text_off = base_at + pos + 1i64;
-                    t.text_len = i - pos - 1i64;
-                    next = i + 1i64;
-                }
-            }
+            next = raw lex_string(s, base_at, pos, stop, c, @t);
         } else if (c == 37u8) {
-            // %: a directive, a parameter, a context name, a paste, a splice,
-            // signed modulo (%%), or plain modulo.
-            uint8:c1 = is (pos + 1i64 < stop) : s.text[base_at + pos + 1i64] : 0u8;
-            if (c1 == 91u8) {
-                t.kind = TokKind.SpliceOpen;
-                t.text_len = 2i64;
-                next = pos + 2i64;
-            } else if (c1 == 37u8) {
-                int64:last = raw scan_name(s, base_at, pos + 2i64, stop);
-                if (last > 0i64) {
-                    t.kind = TokKind.MacroLocal;
-                    t.text_off = base_at + pos + 2i64;
-                    t.text_len = last - pos - 2i64;
-                    next = last;
-                } else {
-                    t.kind = TokKind.DblMod;
-                    t.text_len = 2i64;
-                    next = pos + 2i64;
-                }
-            } else if (c1 == 36u8) {
-                uint8:c2 = is (pos + 2i64 < stop) : s.text[base_at + pos + 2i64] : 0u8;
-                int64:name_at = is (c2 == 36u8) : pos + 3i64 : pos + 2i64;
-                int64:last = raw scan_name(s, base_at, name_at, stop);
-                if (last > 0i64) {
-                    t.kind = is (c2 == 36u8) : TokKind.CtxParentRef : TokKind.CtxRef;
-                    t.text_off = base_at + name_at;
-                    t.text_len = last - name_at;
-                    next = last;
-                } else {
-                    drop err(s, loc, LEX_CHARACTER, "%$ wants a name after it");
-                    emit = false;
-                    next = name_at;
-                }
-            } else if (c1 == 123u8) {
-                // %{n} or %{a:b}
-                int64:i = pos + 2i64;
-                bool:neg_a = false;
-                if (i < stop && s.text[base_at + i] == 45u8) { neg_a = true; i += 1i64; }
-                int64:a = 0i64;
-                int64:a_from = i;
-                while (i < stop && s.text[base_at + i] >= 48u8 && s.text[base_at + i] <= 57u8) decreases stop - i {
-                    a = a * 10i64 + ((s.text[base_at + i] - 48u8) => int64);
-                    i += 1i64;
-                }
-                if (i == a_from) { drop err(s, loc, LEX_CHARACTER, "%{ wants an argument number"); }
-                if (neg_a) { a = 0i64 - a; }
-                if (i < stop && s.text[base_at + i] == 58u8) {
-                    i += 1i64;
-                    bool:neg_b = false;
-                    if (i < stop && s.text[base_at + i] == 45u8) { neg_b = true; i += 1i64; }
-                    int64:b = 0i64;
-                    int64:b_from = i;
-                    while (i < stop && s.text[base_at + i] >= 48u8 && s.text[base_at + i] <= 57u8) decreases stop - i {
-                        b = b * 10i64 + ((s.text[base_at + i] - 48u8) => int64);
-                        i += 1i64;
-                    }
-                    if (i == b_from) { drop err(s, loc, LEX_CHARACTER, "%{ wants a number after its :"); }
-                    if (neg_b) { b = 0i64 - b; }
-                    t.kind = TokKind.ParamRange;
-                    t.num = ((a + 64i64) * 256i64 + (b + 64i64)) =>! uint64;
-                } else {
-                    t.kind = TokKind.Param;
-                    t.num = a =>! uint64;
-                }
-                if (i < stop && s.text[base_at + i] == 125u8) { i += 1i64; }
-                else { drop err(s, loc, LEX_CHARACTER, "%{ wants its }"); }
-                t.text_len = i - pos;
-                next = i;
-            } else if (c1 >= 48u8 && c1 <= 57u8) {
-                int64:i = pos + 1i64;
-                int64:n = 0i64;
-                while (i < stop && s.text[base_at + i] >= 48u8 && s.text[base_at + i] <= 57u8) decreases stop - i {
-                    n = n * 10i64 + ((s.text[base_at + i] - 48u8) => int64);
-                    i += 1i64;
-                }
-                if (i - pos == 3i64 && n == 0i64) {
-                    t.kind = TokKind.ParamLabel;    // %00
-                } else {
-                    t.kind = TokKind.Param;
-                    t.num = n =>! uint64;
-                }
-                t.text_len = i - pos;
-                next = i;
-            } else if (c1 == 43u8) {
-                uint8:c2 = is (pos + 2i64 < stop) : s.text[base_at + pos + 2i64] : 0u8;
-                if (c2 >= 48u8 && c2 <= 57u8) {
-                    t.kind = TokKind.CondPos;
-                    t.num = (c2 - 48u8) =>! uint64;
-                    t.text_len = 3i64;
-                    next = pos + 3i64;
-                } else {
-                    t.kind = TokKind.Paste;
-                    t.text_len = 2i64;
-                    next = pos + 2i64;
-                }
-            } else if (c1 == 45u8) {
-                uint8:c2 = is (pos + 2i64 < stop) : s.text[base_at + pos + 2i64] : 0u8;
-                if (c2 >= 48u8 && c2 <= 57u8) {
-                    t.kind = TokKind.CondNeg;
-                    t.num = (c2 - 48u8) =>! uint64;
-                    t.text_len = 3i64;
-                    next = pos + 3i64;
-                } else {
-                    drop err(s, loc, LEX_CHARACTER, "%- wants an argument number after it");
-                    emit = false;
-                    next = pos + 2i64;
-                }
-            } else if (raw is_ident_start(c1)) {
-                int64:last = raw scan_name(s, base_at, pos + 1i64, stop);
-                t.kind = TokKind.PpName;
-                t.text_off = base_at + pos + 1i64;
-                t.text_len = last - pos - 1i64;
-                next = last;
-            } else {
-                t.kind = TokKind.Mod;
-                t.text_len = 1i64;
-            }
+            next = raw lex_percent(s, base_at, pos, stop, @t);
         } else if (c == 36u8) {
             uint8:c1 = is (pos + 1i64 < stop) : s.text[base_at + pos + 1i64] : 0u8;
-            if (c1 == 36u8) {
+            int64:past = pos + 1i64;
+            while (past < stop && s.text[base_at + past] == 36u8) decreases stop - past { past += 1i64; }
+            uint8:head = is (past < stop) : s.text[base_at + past] : 0u8;
+            if (c1 == 36u8 && !(raw is_ident_start(head)) && !(raw is_digit(head))) {
                 t.kind = TokKind.DblDollar;
                 t.text_len = 2i64;
                 next = pos + 2i64;
-            } else if (c1 >= 48u8 && c1 <= 57u8) {
-                // $01f: a hex number with a $ in front. NASM calls it obsolete.
-                int64:last = pos + 1i64;
-                while (last < stop && ((s.text[base_at + last] >= 48u8 && s.text[base_at + last] <= 57u8) ||
-                       (s.text[base_at + last] >= 65u8 && s.text[base_at + last] <= 70u8) ||
-                       (s.text[base_at + last] >= 97u8 && s.text[base_at + last] <= 102u8))) decreases stop - last { last += 1i64; }
-                t.kind = TokKind.Number;
-                t.text_len = last - pos;
-                uint64:v = 0u64;
-                bool:over = false;
-                for (int64:k in pos + 1i64...last) {
-                    int64:d = raw digit_val(s.text[base_at + k]);
-                    if (v > (~0u64 - (d =>! uint64)) / 16u64) { over = true; }
-                    v = v *% 16u64 +% (d =>! uint64);
-                }
-                if (over) { drop err(s, loc, LEX_NUMBER, ""); }
-                t.num = v;
-                next = last;
-            } else if (raw is_ident_start(c1)) {
-                // $eax: a name that would otherwise be a reserved word.
-                int64:last = raw scan_name(s, base_at, pos + 1i64, stop);
+            } else if ((raw is_digit(c1)) && !s.no_dollar_hex) {
+                // $01f: a hex number with a $ in front, which NASM calls obsolete.
+                bool:floats = false;
+                next = raw scan_number(s, base_at, pos + 1i64, stop, true, @floats);
+                t.text_len = next - pos;
+                drop as_number(s, @t, floats);
+            } else if (raw is_ident_start(c1) || raw is_digit(c1) || c1 == 36u8) {
+                // $eax: a name that would otherwise be a reserved word. The
+                // name in $$eax starts with a $.
+                next = pos + 1i64;
+                while (next < stop && raw is_ident_char(s.text[base_at + next])) decreases stop - next { next += 1i64; }
                 t.kind = TokKind.Ident;
+                t.escaped = true;
                 t.text_off = base_at + pos + 1i64;
-                t.text_len = last - pos - 1i64;
-                next = last;
+                t.text_len = next - pos - 1i64;
+                t.num = (raw intern_at(s, t.text_off, t.text_len)).i =>! uint64;
             } else {
                 t.kind = TokKind.Dollar;
                 t.text_len = 1i64;
             }
         } else {
-            // Punctuation, the long spellings first.
             uint8:c1 = is (pos + 1i64 < stop) : s.text[base_at + pos + 1i64] : 0u8;
             uint8:c2 = is (pos + 2i64 < stop) : s.text[base_at + pos + 2i64] : 0u8;
-            t.text_len = 1i64;
-            if (c == 60u8 && c1 == 61u8 && c2 == 62u8) { t.kind = TokKind.Cmp3; t.text_len = 3i64; }
-            else if (c == 60u8 && c1 == 60u8 && c2 == 60u8) { t.kind = TokKind.RotL; t.text_len = 3i64; }
-            else if (c == 62u8 && c1 == 62u8 && c2 == 62u8) { t.kind = TokKind.ShrA; t.text_len = 3i64; }
-            else if (c == 60u8 && c1 == 60u8) { t.kind = TokKind.Shl; t.text_len = 2i64; }
-            else if (c == 62u8 && c1 == 62u8) { t.kind = TokKind.ShrL; t.text_len = 2i64; }
-            else if (c == 47u8 && c1 == 47u8) { t.kind = TokKind.DblSlash; t.text_len = 2i64; }
-            else if (c == 61u8 && c1 == 61u8) { t.kind = TokKind.EqCmp; t.text_len = 2i64; }
-            else if (c == 33u8 && c1 == 61u8) { t.kind = TokKind.NeCmp; t.text_len = 2i64; }
-            else if (c == 60u8 && c1 == 62u8) { t.kind = TokKind.NeCmp; t.text_len = 2i64; }
-            else if (c == 60u8 && c1 == 61u8) { t.kind = TokKind.Le; t.text_len = 2i64; }
-            else if (c == 62u8 && c1 == 61u8) { t.kind = TokKind.Ge; t.text_len = 2i64; }
-            else if (c == 38u8 && c1 == 38u8) { t.kind = TokKind.DAmp; t.text_len = 2i64; }
-            else if (c == 124u8 && c1 == 124u8) { t.kind = TokKind.DPipe; t.text_len = 2i64; }
-            else if (c == 94u8 && c1 == 94u8) { t.kind = TokKind.DCaret; t.text_len = 2i64; }
-            else {
-                pick (c) {
-                    (44u8) { t.kind = TokKind.Comma; }, (58u8) { t.kind = TokKind.Colon; },
-                    (91u8) { t.kind = TokKind.LBracket; }, (93u8) { t.kind = TokKind.RBracket; },
-                    (40u8) { t.kind = TokKind.LParen; }, (41u8) { t.kind = TokKind.RParen; },
-                    (43u8) { t.kind = TokKind.Plus; }, (45u8) { t.kind = TokKind.Minus; },
-                    (42u8) { t.kind = TokKind.Star; }, (47u8) { t.kind = TokKind.Slash; },
-                    (61u8) { t.kind = TokKind.Assign; }, (60u8) { t.kind = TokKind.Lt; },
-                    (62u8) { t.kind = TokKind.Gt; }, (38u8) { t.kind = TokKind.Amp; },
-                    (124u8) { t.kind = TokKind.Pipe; }, (94u8) { t.kind = TokKind.Caret; },
-                    (126u8) { t.kind = TokKind.Tilde; }, (33u8) { t.kind = TokKind.Bang; },
-                    (63u8) { t.kind = TokKind.Question; },
-                    (*) {
-                        drop err(s, loc, LEX_CHARACTER, "");
-                        emit = false;
-                    }
-                }
+            t.text_len = raw lex_punct(c, c1, c2, @t.kind);
+            if (t.text_len == 0i64) {
+                t.kind = TokKind.Bad;
+                t.num = (is (c == 0u8) : BAD_NUL : BAD_CHAR) =>! uint64;
+                t.text_len = 1i64;
             }
             next = pos + t.text_len;
         }
-        if (emit) {
-            s.tokens_made += 1i64;
-            drop list_push(out, t);
-        }
+        drop list_push(out, t);
         pos = next;
     }
+    s.tokens_made += (<-out).count - before;
+    pass NIL;
+};
+
+// A word's token: a register when it spells one, and a name otherwise.
+pub func:as_name = NIL(Session->:s, Tok->:t) never fails {
+    StrId:id = raw intern_at(s, t.text_off, t.text_len);
+    Reg:r = raw reg_word(s, id);
+    if (r.v != NO_REG.v) {
+        t.kind = TokKind.Reg;
+        t.num = r.v =>! uint64;
+    } else {
+        t.kind = TokKind.Ident;
+        t.num = id.i =>! uint64;
+    }
+    pass NIL;
+};
+
+// A number's token, or BadNum when its spelling can't stand as one.
+pub func:as_number = NIL(Session->:s, Tok->:t, bool:floats) never fails {
+    if (floats) { t.kind = TokKind.FloatLit; t.num = 0u64; pass NIL; }
+    uint64:v = 0u64;
+    int64:got = raw read_number(s, t.text_off, t.text_off + t.text_len, @v);
+    t.kind = is (got == NUM_OK) : TokKind.Number : TokKind.BadNum;
+    t.num = v;
+    pass NIL;
+};
+
+// Two spellings joined into one and read again as one word or number.
+pub func:joined_word = Tok(Session->:s, Tok:a, Tok:b) never fails {
+    Tok:t = a;
+    t.text_off = s.text.count;
+    t.text_len = a.text_len + b.text_len;
+    for (int64:k in 0i64...a.text_len) { drop list_push(@s.text, s.text[a.text_off + k]); }
+    for (int64:k in 0i64...b.text_len) { drop list_push(@s.text, s.text[b.text_off + k]); }
+    t.painted = false;
+    if (a.kind == TokKind.CtxRef || a.kind == TokKind.CtxParentRef || a.kind == TokKind.MacroLocal ||
+        a.kind == TokKind.PpName) { pass t; }
+    if (raw is_digit(s.text[t.text_off])) {
+        bool:floats = false;
+        int64:stop = raw scan_number(s, 0i64, t.text_off, t.text_off + t.text_len, false, @floats);
+        drop as_number(s, @t, floats && stop == t.text_off + t.text_len);
+    } else { drop as_name(s, @t); }
+    pass t;
+};
+
+// Notes the first %[ from token `first` on that no ] ends.
+func:note_open = NIL(Session->:s, List<Tok>->:toks, int64:first) never fails {
+    int64:depth = 0i64;
+    Loc:open = NO_LOC;
+    for (int64:i in first...(<-toks).count) {
+        TokKind:k = (<-toks)[i].kind;
+        if (k == TokKind.SpliceOpen && depth == 0i64) { open = (<-toks)[i].loc; }
+        if (k == TokKind.SpliceOpen || (k == TokKind.LBracket && depth > 0i64)) { depth += 1i64; }
+        else if (k == TokKind.RBracket && depth > 0i64) { depth -= 1i64; }
+    }
+    if (depth > 0i64) { drop list_push(@s.lex_notes, LexNote{ code: MAC_OPEN_BRACKET, loc: open }); }
+    pass NIL;
+};
+
+// Says what the lexer noted of a line, now that it's known to count.
+// Strings that don't end are left for whoever uses them, but in a line that
+// is only kept, as a macro's is (`strings`).
+pub func:say_notes = NIL(Session->:s, bool:strings) never fails {
+    int64:left = 0i64;
+    for (int64:i in 0i64...s.lex_notes.count) {
+        LexNote:n = s.lex_notes[i];
+        if (n.code != MAC_OPEN_STRING || strings) { drop err(s, n.loc, n.code, ""); }
+        else { s.lex_notes[left] = n; left += 1i64; }
+    }
+    drop list_truncate(@s.lex_notes, left);
+    pass NIL;
+};
+
+// Lexes the bytes of file `f` from `start` to `stop` (offsets in its joined
+// text, `stop` at its newline), appending the tokens and a Newline to `out`.
+pub func:lex_line = NIL(Session->:s, FileId:f, int64:start, int64:stop, List<Tok>->:out) never fails {
+    int64:first = (<-out).count;
+    drop lex_span(s, f, s.files[f.i].at, start, stop, NO_LOC, out);
+    drop note_open(s, out, first);
     Tok:end_tok = NO_TOK;
     end_tok.kind = TokKind.Newline;
     end_tok.loc = raw loc_in_file(f, is (stop > start) : stop : start);

@@ -1,0 +1,289 @@
+;lines bin
+;; Lines nobody would write, which are read as NASM reads them.
+%if 1 'x|db 1|%endif
+%if 1'|db 1|%endif
+%if 'x|db 1|%endif
+%if 'x == 'x'|db 1|%endif
+%assign v 'a|db v
+%assign v 1 + 'a|db v
+%assign v 'a
+%ifidn 'a,'a|db 1|%endif
+%ifidn a,'a|db 1|%endif
+%ifidn a 'b, a 'b|db 1|%endif
+%ifstr 'a|db 1|%endif
+%ifempty 'a|db 1|%else|db 2|%endif
+%strlen n 'abc
+%strlen n 'abc|db n
+%strcat n 'abc' 'x|db n
+%strcat n 'abc|db n
+%strcat n 'abc','x|db n
+%substr n 'abc|db n
+^%substr n 'abc' 1 'x|db n
+%include 'x
+%include "x
+%use 'smartalign
+%pop 'a
+%push 'a
+^%push a 'b
+%push|%pop 'a
+%push|%pop a 'b
+%push|%pop|%pop a 'b
+%repl 'a
+%undef a 'b
+%undef 'b
+^%unmacro a 1 'b
+%unmacro a 'b
+%macro a 1 'b|%endmacro
+%macro a 'b|%endmacro
+%macro a 0-1 'b|%endmacro|a
+%macro a 0-1 'b|db %1|%endmacro|a
+%rotate 'a
+%macro z 1|%rotate 1 'a|%endmacro|z 1
+%defstr a 'b|db a
+%defstr a 'b' 'c|db a
+%deftok a 'b|db a
+%deftok a 'b' 'c|db a
+%xdefstr a 'b
+%error 'a
+%error 'a' 'b
+%warning 'a
+%warning a 'b
+%note 'a
+%fatal 'a
+%line 1 'a
+%line 1+1 'a
+%line 1+1 a'b
+%line 1 a'b
+%line 'a
+%assign a 1 'b|db a
+~nasm-crashes %exitrep 'a
+%rep 2|nop|%exitrep 'a|%endrep
+%rep 2|nop|%endrep 'a
+%macro a 0|nop|%exitmacro 'b|%endmacro|a
+%macro a 0|nop|%endmacro 'b|a
+%if 1|nop|%else 'a|%endif
+%if 1|nop|%endif 'a
+%ifdef a 'b|%endif
+%ifdef 'b|%endif
+%ifndef a 'b|db 1|%endif
+%defalias a 'b
+%defalias a b 'c
+%arg 'a
+%local a:dword 'b
+%stacksize flat 'a
+%stacksize flat64 'a
+%pathsearch a 'b
+%depend 'b
+~takes-more %pragma a 'b
+%pragma 'b
+%clear 'a
+^%aliases on 'a
+%define a(x 'b
+%define a 'b' 'c|db a
+%define 'a
+%xdefine a 'b|db 1
+%xdefine a 'b|db a
+%idefine a 'b|db A
+%null 'a
+dw 1p
+dd 1p
+dq 1p
+do 1p
+dy 1p
+dd 12p
+dd 0p12
+dd 0x1.8p
+dd 0x1p
+dd 0x1.p
+dd 0b1.1p
+dd 0x1.8p+
+dd 0x1.8p-
+dd 1.5e-
+dd 1.5e
+dd 1.5e_
+dd 1.5e_2
+dd 1e2_
+dd 1_e2
+dd 1e__
+dd $1e
+dd 1eh
+dd 1ed
+dd 1eq
+dd 0x1e
+dd 1e.5
+dd 1e5.
+dd 1.5x
+dd 1ee
+dd 0h1.8p
+dd 0d1.8e
+dd 0d1e
+dd 0d1e3
+dd 0t1e3
+dd 0o1.4p
+dd 0y1.1p
+dd 1e+-5
+dt 1e
+dt 1.e
+mov eax,__?float32?__(1e)
+mov eax,__?float32?__(1.5e)
+%if 1e|%endif
+%ifnum 1e|db 1|%endif
+%ifnum 8x|db 1|%endif
+%iftoken 1e+5|db 1|%endif
+%iftoken 1e+|db 1|%endif
+%iftoken 1e|db 1|%endif
+dd 1e+ 5
+dd 1e -5
+dd 1e-
+dd 1e- 5
+dd 1e-x
+dd 1e +5
+mov eax,
+mov eax,ebx,
+nop ,
+add eax,1 ,
+vaddps ymm0,ymm1,ymm2,
+call x,|x:
+,nop
+mov ,eax
+mov eax,,ebx
+ret ,
+jmp short x,|x:
+times 4
+times 4 ;c
+a: times 4
+times 3 a:
+times 3 a: nop
+strict
+strict:
+a: strict
+short
+near
+nosplit
+far
+rel
+abs
+to
+byte
+dword
+ptr
+seg
+nosplit nop
+a: byte
+^db 1 )
+^db )
+^db)
+db 1 2
+^db 1,2 )
+^dd )
+resb )
+db ]
+db 5]
+db ,
+db 1,,2
+db 0x
+db 0x + 1
+db 0h
+db 0b
+db 0y
+db 0d
+db 0o
+db 0q
+db 0t
+db $
+db 0
+dd 0x.p0
+mov eax,0x
+%assign v 0x|dd v
+%if 0x|db 1|%endif
+$$n
+$$n:
+$$n: dd $$n
+$$$n
+$n: dd $n
+.
+.: nop
+.|s
+section ]
+section .text ]
+section%7
+%7
+db %7
+%define s%0
+%define s %0|db s
+%define s %7
+%define s %7|db s
+%define s%7|db s
+mov eax,%1
+%assign v %1
+%if %1|%endif
+%if %0|%endif
+~elif %ifdef|%elif|%endif
+%ifdef|db 1|%elif 1|db 2|%endif
+%ifdef|db 1|%else|db 2|%endif
+%ifndef|db 1|%else|db 2|%endif
+%ifndef|db 1|%elif 1|db 2|%else|db 3|%endif
+%if|db 1|%else|db 2|%endif
+%if|db 1|%elif 1|db 2|%else|db 3|%endif
+%ifidn|db 1|%elif 1|db 2|%else|db 3|%endif
+%ifmacro|db 1|%elif 1|db 2|%else|db 3|%endif
+%ifctx|db 1|%elif 1|db 2|%else|db 3|%endif
+%ifstr|db 1|%elif 1|db 2|%else|db 3|%endif
+%ifempty|db 1|%elif 1|db 2|%else|db 3|%endif
+%iftoken|db 1|%elif 1|db 2|%else|db 3|%endif
+%ifid|db 1|%elif 1|db 2|%else|db 3|%endif
+%ifnum|db 1|%elif 1|db 2|%else|db 3|%endif
+%ifenv|db 1|%elif 1|db 2|%else|db 3|%endif
+%iffile|db 1|%elif 1|db 2|%else|db 3|%endif
+~elif %if 0|%elif|db 1|%else|db 2|%endif
+~elif %if 0|%elif|db 1|%elif 1|db 2|%endif
+%if 0|db 1|%elifdef|db 1|%elif 1|db 2|%endif
+~elif %if 0|db 1|%elifidn|db 1|%elif 1|db 2|%endif
+~elif %if 0|db 1|%elifmacro|db 1|%elif 1|db 2|%endif
+%if 0|db 1|%elifctx|db 1|%elif 1|db 2|%endif
+%if 0|db 1|%elifnum|db 1|%elif 1|db 2|%endif
+%if 1|db 1|%elif|db 3|%endif
+%if a|db 1|%elif|db 3|%endif
+%macro n 1|%endmacro|%defstr S"
+%macro n 1|%endmacro|%defstr S "abc|db S
+%assign v 1'
+%assign v 1'|db v
+%define x 'abc|db x
+%define x 'abc|nop
+%error "abc
+%warning abc'
+~half-line %push n %$
+~half-line %push n %$|nop
+%$
+~half-line db %$
+%define x %$|nop
+%rep 2'|nop|%endrep
+%undef x'
+%strlen n 'abc'|db n
+%xdefine x "a|nop
+^%substr q 'abc' 1'|db q
+%line 1 "a
+section h,$
+section .h $
+section .bss|cell resq 8|dq cell
+;lines elf64
+and r8,9,
+push rax,
+wrt
+~nobits-code section .bss|cell resq 8|tzcnt rcx,qword[cell]
+~nobits-code section .bss|cell resq 8|mov rcx,qword[cell]
+global m:data''$,4
+global a weak
+global a weak|a:
+global a,
+global a b
+global a:data hidden b|a:
+common i``
+common i`` 4
+common i' 4
+extern a,
+static a b
+global e:f
+global e:data (f)
+global e:data (f)|e:
+global e:function f

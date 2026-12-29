@@ -1,0 +1,245 @@
+// What time it is, for __?DATE?__, __?TIME?__ and their kin. A source that
+// asks is the only thing whose output depends on more than its input, so the
+// clock is read when the first one asks and not before; every later question
+// gets the same moment. SOURCE_DATE_EPOCH, when it's set, is taken for the
+// clock, in UTC throughout, so such a source can be built twice the same too.
+//
+// Local time follows TZ or /etc/localtime: a compiled zone file (RFC 9636),
+// and past its last change, or for a TZ that is one, a POSIX rule such as
+// CET-1CEST,M3.5.0,M10.5.0/3.
+
+mod:clock;
+
+use "../contracts/session.npk".*;
+
+fixed int64:DAY = 86400i64;
+
+pub struct:Moment = { int64:date; int64:time; };        // YYYYMMDD and HHMMSS
+
+// Whole days, below zero before 1970.
+func:days_of = int64(int64:seconds) never fails {
+    pass is (seconds >= 0i64) : seconds / DAY : 0i64 - (DAY - 1i64 - seconds) / DAY;
+};
+
+// The days from 1970-01-01 to a date. The year is taken from March on, so
+// that the leap day comes last.
+func:days_to = int64(int64:year, int64:month, int64:day) never fails {
+    int64:y = is (month <= 2i64) : year - 1i64 : year;
+    int64:m = (month + 9i64) % 12i64;
+    int64:days = 365i64 * y + y / 4i64 - y / 100i64 + y / 400i64;
+    pass days + (153i64 * m + 2i64) / 5i64 + day - 719469i64;
+};
+
+func:year_of = int64(int64:day) never fails {
+    int64:year = 1969i64 + day / 366i64;        // west of UTC, 1970 begins in 1969
+    while (year < 100000i64 && (raw days_to(year + 1i64, 1i64, 1i64)) <= day) decreases 100000i64 - year { year += 1i64; }
+    pass year;
+};
+
+pub func:moment_of = Moment(int64:seconds) never fails {
+    int64:day = raw days_of(seconds);
+    int64:rest = seconds - day * DAY;
+    int64:year = raw year_of(day);
+    int64:month = 12i64;
+    while (month > 1i64 && (raw days_to(year, month, 1i64)) > day) decreases month { month -= 1i64; }
+    int64:date = (year * 100i64 + month) * 100i64 + day - (raw days_to(year, month, 1i64)) + 1i64;
+    pass Moment{ date: date, time: (rest / 3600i64 * 100i64 + rest / 60i64 % 60i64) * 100i64 + rest % 60i64 };
+};
+
+// An environment variable's value; false when it isn't set.
+func:setting = bool(string:name, string->:value) never fails {
+    cstring[]:all = environ();
+    for (int64:i in 0i64...all.len) {
+        if (all[i].len <= name.len || all[i].ptr[name.len] != 61u8) { continue; }
+        bool:same = true;
+        for (int64:k in 0i64...name.len) { if (all[i].ptr[k] != name.ptr[k]) { same = false; break; } }
+        if (!same) { continue; }
+        string:whole = string_from_bytes(all[i].ptr, all[i].len) + "";
+        <-value = (string_slice(whole, name.len + 1i64, whole.len) ?| "") + "";
+        pass true;
+    }
+    pass false;
+};
+
+// --- POSIX rules -------------------------------------------------------------------
+
+func:is_digit = bool(string:t, int64:at) never fails { pass at < t.len && t.ptr[at] >= 48u8 && t.ptr[at] <= 57u8; };
+
+func:number_at = int64(string:t, int64->:at) never fails {
+    int64:v = 0i64;
+    while (raw is_digit(t, <-at)) unbounded {           // each turn passes a digit
+        if (v < 1000000i64) { v = v * 10i64 + ((t.ptr[<-at] - 48u8) => int64); }
+        <-at = (<-at) + 1i64;
+    }
+    pass v;
+};
+
+// [+-]hh[:mm[:ss]] in seconds.
+func:span_at = int64(string:t, int64->:at) never fails {
+    bool:down = (<-at) < t.len && t.ptr[<-at] == 45u8;
+    if (down || ((<-at) < t.len && t.ptr[<-at] == 43u8)) { <-at = (<-at) + 1i64; }
+    int64:v = (raw number_at(t, at)) * 3600i64;
+    int64:worth = 60i64;
+    while (worth > 0i64 && (<-at) < t.len && t.ptr[<-at] == 58u8) decreases worth {
+        <-at = (<-at) + 1i64;
+        v += (raw number_at(t, at)) * worth;
+        worth = worth / 60i64;
+    }
+    pass is (down) : 0i64 - v : v;
+};
+
+// Passes a zone's name: letters, or anything between < and >.
+func:skip_name = bool(string:t, int64->:at) never fails {
+    int64:from = <-at;
+    int64:i = from;
+    if (i < t.len && t.ptr[i] == 60u8) {
+        while (i < t.len && t.ptr[i] != 62u8) decreases t.len - i { i += 1i64; }
+        <-at = i + 1i64;
+        pass i < t.len;
+    }
+    while (i < t.len && ((t.ptr[i] | 32u8) >= 97u8 && (t.ptr[i] | 32u8) <= 122u8)) decreases t.len - i { i += 1i64; }
+    <-at = i;
+    pass i - from >= 3i64;
+};
+
+// When in `year` a change comes, in seconds of that year's local clock:
+// Mm.w.d, Jn or n, then perhaps /time.
+func:change_at = int64(string:t, int64->:at, int64:year) never fails {
+    int64:day = 0i64;
+    int64:new_year = raw days_to(year, 1i64, 1i64);
+    uint8:how = is ((<-at) < t.len) : t.ptr[<-at] : 0u8;
+    if (how == 77u8) {
+        <-at = (<-at) + 1i64;
+        int64:month = raw number_at(t, at);
+        <-at = (<-at) + 1i64;
+        int64:week = raw number_at(t, at);
+        <-at = (<-at) + 1i64;
+        int64:weekday = raw number_at(t, at);
+        if (month < 1i64 || month > 12i64) { month = 1i64; }
+        int64:first = raw days_to(year, month, 1i64);
+        int64:next = is (month == 12i64) : raw days_to(year + 1i64, 1i64, 1i64) : raw days_to(year, month + 1i64, 1i64);
+        // 1970-01-01 was a Thursday, day 4 of its week.
+        day = first + (weekday + 7i64 - (first + 4i64) % 7i64) % 7i64 + (week - 1i64) * 7i64;
+        while (day >= next) decreases day { day -= 7i64; }
+    } else {
+        bool:no_leap_day = how == 74u8;
+        if (no_leap_day) { <-at = (<-at) + 1i64; }
+        day = new_year + (raw number_at(t, at));
+        if (no_leap_day) {
+            day -= 1i64;
+            int64:march = raw days_to(year, 3i64, 1i64);
+            if (march - new_year == 60i64 && day - new_year >= 59i64) { day += 1i64; }
+        }
+    }
+    int64:time = 7200i64;
+    if ((<-at) < t.len && t.ptr[<-at] == 47u8) { <-at = (<-at) + 1i64; time = raw span_at(t, at); }
+    pass day * DAY + time;
+};
+
+// How far east of UTC a rule's clock is at a moment; false when it's no rule.
+func:rule_shift = bool(string:t, int64:seconds, int64->:shift) never fails {
+    int64:at = 0i64;
+    if (!(raw skip_name(t, @at))) { pass false; }
+    if (!(raw is_digit(t, at)) && !(at < t.len && (t.ptr[at] == 45u8 || t.ptr[at] == 43u8))) { pass false; }
+    int64:usual = 0i64 - (raw span_at(t, @at));         // a rule counts west as up
+    <-shift = usual;
+    if (at >= t.len) { pass true; }
+    if (!(raw skip_name(t, @at))) { pass false; }
+    int64:summer = usual + 3600i64;
+    if (at < t.len && t.ptr[at] != 44u8) { summer = 0i64 - (raw span_at(t, @at)); }
+    string:when_text = is (at < t.len) : (string_slice(t, at + 1i64, t.len) ?| "") + "" : "M3.2.0,M11.1.0";
+    int64:year = raw year_of(raw days_of(seconds + usual));
+    int64:p = 0i64;
+    int64:begins = (raw change_at(when_text, @p, year)) - usual;
+    p += 1i64;
+    int64:ends = (raw change_at(when_text, @p, year)) - summer;
+    bool:daylight = is (begins < ends) : seconds >= begins && seconds < ends : seconds >= begins || seconds < ends;
+    if (daylight) { <-shift = summer; }
+    pass true;
+};
+
+// --- zone files --------------------------------------------------------------------
+
+func:big_endian = int64(string:f, int64:at, int64:n) never fails {
+    if (at < 0i64 || at + n > f.len) { pass 0i64; }
+    uint64:v = 0u64;
+    for (int64:i in 0i64...n) { v = (v << 8u64) | (f.ptr[at + i] => uint64); }
+    if (n == 4i64 && v >= 2147483648u64) { v = v -% 4294967296u64; }
+    pass v =>! int64;
+};
+
+func:zone_shift = bool(string:path, int64:seconds, int64->:shift) never fails {
+    Result<cstring>:name = to_cstring(path);
+    if (name.is_error) { pass false; }
+    Result<string>:r = read_file(name.value);
+    if (r.is_error) { pass false; }
+    string:f = move(r.value);
+    if (f.len < 44i64 || f.ptr[0i64] != 84u8 || f.ptr[1i64] != 90u8 || f.ptr[2i64] != 105u8 || f.ptr[3i64] != 102u8) { pass false; }
+    // Version 2 and up say it all again with 8-byte times, and then a rule.
+    int64:head = 0i64;
+    int64:wide = 4i64;
+    if (f.ptr[4i64] >= 50u8) {
+        head = 44i64 + (raw big_endian(f, 32i64, 4i64)) * 5i64 + (raw big_endian(f, 36i64, 4i64)) * 6i64 +
+               (raw big_endian(f, 40i64, 4i64)) + (raw big_endian(f, 28i64, 4i64)) * 8i64 +
+               (raw big_endian(f, 24i64, 4i64)) + (raw big_endian(f, 20i64, 4i64));
+        wide = 8i64;
+    }
+    int64:changes = raw big_endian(f, head + 32i64, 4i64);
+    int64:kinds = raw big_endian(f, head + 36i64, 4i64);
+    int64:times = head + 44i64;
+    int64:rows = times + changes * (wide + 1i64);
+    if (head < 0i64 || changes < 0i64 || kinds < 1i64 || rows + kinds * 6i64 > f.len) { pass false; }
+    // The last change that has been.
+    int64:low = 0i64;
+    int64:high = changes;
+    while (low < high) decreases high - low {
+        int64:mid = (low + high) / 2i64;
+        if ((raw big_endian(f, times + mid * wide, wide)) <= seconds) { low = mid + 1i64; } else { high = mid; }
+    }
+    if (low == changes && wide == 8i64) {
+        int64:stop = f.len - 1i64;
+        int64:from = stop;
+        while (from > 0i64 && f.ptr[from - 1i64] != 10u8) decreases from { from -= 1i64; }
+        if (raw rule_shift((string_slice(f, from, stop) ?| "") + "", seconds, shift)) { pass true; }
+    }
+    int64:kind = is (low == 0i64) : 0i64 : f.ptr[times + changes * wide + low - 1i64] => int64;
+    if (kind >= kinds) { pass false; }
+    <-shift = raw big_endian(f, rows + kind * 6i64, 4i64);
+    pass true;
+};
+
+// How far east of UTC the clock on the wall is; 0 when nothing tells.
+pub func:local_shift = int64(int64:seconds) never fails {
+    int64:shift = 0i64;
+    string:zone = "";
+    if (!(raw setting("TZ", @zone))) { discard(raw zone_shift("/etc/localtime", seconds, @shift)); pass shift; }
+    if (zone.len > 0i64 && zone.ptr[0i64] == 58u8) { zone = (string_slice(zone, 1i64, zone.len) ?| "") + ""; }
+    if (zone.len == 0i64) { pass 0i64; }
+    string:path = is (zone.ptr[0i64] == 47u8) : zone + "" : "/usr/share/zoneinfo/" + zone;
+    if (raw zone_shift(path, seconds, @shift)) { pass shift; }
+    discard(raw rule_shift(zone, seconds, @shift));
+    pass shift;
+};
+
+// --- the clock ---------------------------------------------------------------------
+
+// Settles what time it is, once.
+pub func:read_clock = NIL(Session->:s) never fails {
+    if (s.clock_read) { pass NIL; }
+    s.clock_read = true;
+    string:given = "";
+    if (raw setting("SOURCE_DATE_EPOCH", @given)) {
+        int64:at = 0i64;
+        while (raw is_digit(given, at)) unbounded {     // each turn passes a digit
+            if (s.clock < 1000000000000i64) { s.clock = s.clock * 10i64 + ((given.ptr[at] - 48u8) => int64); }
+            at += 1i64;
+        }
+        pass NIL;
+    }
+    wild int8->:now = alloc(16i64);
+    int64:r = sys(228i64, 0i64, now) ?| (0i64 - 1i64);      // clock_gettime, of the day's clock
+    if (r == 0i64) { s.clock = <-(#ptr_add<int64>(now, 0i64)); }
+    dalloc(now);
+    s.clock_shift = raw local_shift(s.clock);
+    pass NIL;
+};

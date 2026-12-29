@@ -22,7 +22,7 @@ NPKASM = ROOT / "build" / "npkasm"
 
 
 def run_npkasm(cwd, main):
-    r = subprocess.run([str(NPKASM), "--json-diag", main],
+    r = subprocess.run([str(NPKASM), "-felf64", "--json-diag", main],
                        capture_output=True, text=True, cwd=cwd)
     return r.returncode, json.loads(r.stderr)
 
@@ -145,7 +145,8 @@ for with_arg in (0, 1):
             bad = len(lines) + 1
             lines.append("    frobnicate rax" if with_arg else "    frobnicate")
             (td / "main.asm").write_text("\n".join(lines) + "\n")
-            return "main.asm", "NPKASM-SYN-003", ("main.asm", bad, 5), []
+            # Alone on its line an unknown word is a label, which gets a warning.
+            return "main.asm", "NPKASM-SYN-003" if with_arg else "NPKASM-SYN-008", ("main.asm", bad, 5), []
 
 
 for label_pad in (0, 4):
@@ -272,7 +273,7 @@ def main():
             main_name, code, place, trace = build(td)
             rc, report = run_npkasm(td, main_name)
             jsonschema.validate(report, report_schema)
-            if rc != 1 or not report["diagnostics"]:
+            if rc != (code != "NPKASM-SYN-008") or not report["diagnostics"]:
                 print(f"AT-03 FAIL: case {n} ({build.__name__}): rc={rc}, report={report}")
                 return 1
             d = report["diagnostics"][0]

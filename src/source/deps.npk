@@ -1,0 +1,57 @@
+// What -M and its kin write: a rule for make that names each file the
+// source needs.
+
+mod:deps;
+
+use "../contracts/handles.npk".*;
+use "../contracts/session.npk".*;
+use "./intern.npk".*;
+
+func:asked = bool(Session->:s) never fails { pass s.opt.deps_only || s.opt.deps_too; };
+
+// The source needs this file.
+pub func:depends_on = NIL(Session->:s, string:path) never fails {
+    if (!(raw asked(s))) { pass NIL; }
+    StrId:name = raw intern(s, path);
+    for (int64:i in 0i64...s.deps.count) { if (s.deps[i].i == name.i) { pass NIL; } }
+    drop list_push(@s.deps, name);
+    pass NIL;
+};
+
+// Whether a file that can't be found is only one that's needed.
+pub func:missing_is_fine = bool(Session->:s, string:wanted) never fails {
+    if (!s.opt.deps_only && !s.opt.deps_missing) { pass false; }
+    drop depends_on(s, wanted);
+    pass true;
+};
+
+// A name as make reads it.
+pub func:for_make = string(string:name) never fails {
+    string:t = "";
+    int64:from = 0i64;
+    for (int64:i in 0i64...name.len) {
+        uint8:c = name.ptr[i];
+        if (c != 32u8 && c != 9u8 && c != 35u8 && c != 36u8) { continue; }
+        t = t + (string_slice(name, from, i) ?| "") + (is (c == 36u8) : "$" : "\\");
+        from = i;
+    }
+    pass t + (string_slice(name, from, name.len) ?| "");
+};
+
+// The rule, with lines of 63 characters at most.
+pub func:deps_text = string(Session->:s, string:output) never fails {
+    string:t = is (s.opt.deps_target.len > 0i64) : s.opt.deps_target + "" : raw for_make(output);
+    t = t + " :";
+    int64:width = t.len;
+    for (int64:i in 0i64...s.deps.count) {
+        string:name = raw for_make(raw name_of(s, s.deps[i]));
+        if (width + 1i64 + name.len > 63i64 && width > 1i64) { t = t + " \\\n "; width = 1i64; }
+        width += 1i64 + name.len;
+        t = t + " " + name;
+    }
+    t = t + "\n\n";
+    if (s.opt.deps_phony) {
+        for (int64:i in 0i64...s.deps.count) { t = t + (raw for_make(raw name_of(s, s.deps[i]))) + " :\n\n"; }
+    }
+    pass t;
+};

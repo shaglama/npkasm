@@ -21,7 +21,7 @@ def asm(tmp, source, extra=()):
     out = os.path.join(tmp, "t.o")
     with open(src, "w") as f:
         f.write(source)
-    r = subprocess.run([NPKASM, src, "-o", out, *extra], capture_output=True, text=True)
+    r = subprocess.run([NPKASM, "-felf64", src, "-o", out, *extra], capture_output=True, text=True)
     return r, out
 
 

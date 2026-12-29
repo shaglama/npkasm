@@ -51,12 +51,12 @@ def main():
     bad = []
     with tempfile.TemporaryDirectory() as tmp:
         for case in GOOD:
-            mine = one(tmp, [npkasm], case)
+            mine = one(tmp, [npkasm, "-felf64"], case)
             theirs = one(tmp, ["nasm", "-f", "elf64"], case)
             if mine is None or theirs is None or mine != theirs:
                 bad.append(f"{case}: nasm={theirs} npkasm={mine}")
         for case in BAD:
-            mine = one(tmp, [npkasm], case)
+            mine = one(tmp, [npkasm, "-felf64"], case)
             if mine is not None:
                 bad.append(f"{case}: npkasm accepted what doc 01 refuses")
     assert not bad, "AT-09 fail:\n" + "\n".join(str(b) for b in bad[:20])

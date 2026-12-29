@@ -1,0 +1,465 @@
+;lines bin
+;; Data, numbers, floats and expressions.
+dd word
+dd word, 5
+dd 5, word
+dd word 5
+dd byte
+dd qword
+dd strict
+dd strict word
+dd word word 5
+dq near
+dd word|nop
+dd (word)
+dd 2 dup (word)
+dd word 5, word 6
+dd dword
+db byte
+dd tword
+dd word,
+dd ,word
+dd word word
+resb word
+resb word 5
+times word 5 nop
+times word nop
+resb byte 5
+resb qword 5
+resb word word 5
+resb 5 word
+resb 2, 3
+resw word 2
+dd 5, word, 6
+dd word, word
+dd 5, word|dd 6
+dd (1, word)
+dd word (1, 2)
+dd word word (1,2)
+dd word 2 dup (5)
+dd 2 dup word (5)
+dd 2 dup word word (5)
+dd word 2 dup word
+dd (word 5)
+dd (5, word)
+dd %(5, word)
+db word ?
+dd word ?, 5
+dd word 'abc'
+dd word word 'abc'
+dd word 1.5
+dd word word 1.5
+x: dd word
+section .bss|resd word 3
+times 2 dd word
+times 2 dd 5, word
+dd word dup (5)
+^dq (1<0x8000000000000000)
+^dq 1<0x8000000000000000
+dq 1<2
+dq (1<2)<<3
+dq 1<<0
+^dq (1<0x8000000000000000)<<0
+dq 5<"x"
+dq (((((0xfffffffffff)|'')%'a')+0xf)<<0xff)<"x"
+dq 0xffffffffffffffff<1
+dq 0xffffffffffffffff>1
+^dq 1<<64
+^dq 1<<65
+^dq 1>>64
+^dq (1<<63)<1
+^dq 1 < (1<<63)
+^dq 0x7000000000000000 < -0x7000000000000000
+^dq 0x7000000000000000 > -0x7000000000000000
+^dq 0x7000000000000000 >= -0x7000000000000000
+~spaceship dq 0x7000000000000000 <=> -0x7000000000000000
+^dq -0x7000000000000000 <= 0x7000000000000000
+~spaceship dq 0x7fffffffffffffff <=> -1
+^%if 0x7000000000000000 < -0x7000000000000000|dq 1|%else|dq 0|%endif
+db 8x
+db 12x
+db 0e
+db 1e
+db 5e
+dd 1e
+dd 0e
+dq 1e
+db 1ex
+db 8z
+db 12z
+db 1_x
+db 0xg
+db 0b2
+db 2b
+db 8o
+db 9q
+db 12a
+db 1g
+db 0g
+db 0a
+db 7r
+db 1p
+dt 1p
+db 0p
+db 1.
+dd 1.
+dd 1.e
+dd 1e+
+dd 1e5
+db 1e5
+mov eax,1e
+%assign v 8x|dd v
+%macro m 1|db %1|%endmacro|m 5,
+%macro m 1|db %1|%endmacro|m 5,,
+%macro m 1|db %1|%endmacro|m 5,,,
+%macro m 1|db 1,%1|%endmacro|m ,
+%macro m 1|db 1,%1|%endmacro|m ,,
+%macro m 1|db 1,%1,%0|%endmacro|m 5, 
+%macro m 2|db 1,%1,%2,%0|%endmacro|m 5,6,
+%macro m 2|db 1,%1,%2,%0|%endmacro|m 5,6,,
+%macro m 2|db 1,%1,%2,%0|%endmacro|m 5,
+%macro m 2|db 1,%1,%2,%0|%endmacro|m ,
+%macro m 1-3|db 1,%0|%endmacro|m ,,,
+%macro m 1-3|db 1,%0|%endmacro|m ,,,,
+%macro m 1-3|db 1,%0|%endmacro|m 1,2,3,
+%macro m 1-3|db 1,%0|%endmacro|m 1,2,3,,
+%macro m 1-3|db 1,%0|%endmacro|m 1,2,3,,4
+%macro m 0|db 1,%0|%endmacro|m ,
+%macro m 0|db 1,%0|%endmacro|m ,,
+%macro m 0-1|db 1,%0|%endmacro|m ,
+%macro m 0-1|db 1,%0|%endmacro|m ,,
+%macro m 1|db 1,%0|%endmacro|m section,
+%macro m 1|db 1,%0|%endmacro|m {},
+%macro m 1|db 1,%0|%endmacro|m 1,{}
+%macro m 1+|db 1,%0|%endmacro|m 1,
+%macro m 1-*|db 1,%0|%endmacro|m 1,
+%macro m 1-*|db 1,%0|%endmacro|m 1,,
+%macro m 1|db 1,%0|%endmacro|%macro m 2|db 2,%0|%endmacro|m 1,
+%macro m 1|db 1,%0|%endmacro|%macro m 2|db 2,%0|%endmacro|m 1,,
+%macro m 1|db 1,%0|%endmacro|%macro m 2|db 2,%0|%endmacro|m 1,2,
+%macro m 2|db 2,%0|%endmacro|m 1
+%macro m 2|db 2,%0|%endmacro|m 1,2,3
+%macro m 2|db 2,%0|%endmacro|m
+%strcat C|db C
+%strcat C|db C,1
+%strcat S,""|db S,1
+%strcat S,"a"|db S,1
+%strcat S,|db S,1
+%strcat S "a",,"b"|db S,1
+%strcat S "a",|db S,1
+%strcat S "a" "b"|db S,1
+%substr B 'abcd' 2,|db B
+%substr B 'abcd' 2,,|db B
+%substr B 'abcd' ,2|db B
+^%substr B 'abcd' 2,1,|db B
+^%substr B 'abcd' 2,1 3|db B
+%substr B 'abcd'|db B
+%substr B 'abcd',2|db B
+^%substr B 'abcd' 2 2|db B
+struc a b|endstruc
+^struc a, 4 b|.x: resb 1|endstruc|db a.x
+struc a, 4|.x: resb 1|endstruc|db a.x
+struc a 4|.x: resb 1|endstruc|db a.x
+struc a, 4,|.x: resb 1|endstruc|db a.x
+struc a, 4, 5|.x: resb 1|endstruc|db a.x
+struc a,|.x: resb 1|endstruc|db a.x
+struc a:|endstruc
+struc 'a'|endstruc
+struc a.b|.x: resb 1|endstruc|db a.b.x
+struc eax|.x: resb 1|endstruc|db 1
+struc 5|endstruc
+^istruc a
+struc a|.x: resb 1|endstruc|istruc a b|iend
+struc a|.x: resb 1|endstruc|istruc a,b|iend
+struc a|.x: resb 1|endstruc|istruc a|at a.x, db 5|iend
+struc a|.x: resb 1|endstruc|istruc a|at a.x|db 5|iend
+struc a|.x: resb 1|endstruc|istruc a|at .x db 5|iend
+struc a|.x: resb 1|endstruc|istruc a|at .x, db 5 b|iend
+^struc a|.x: resb 1|endstruc|istruc a|at .x,|iend
+struc a|.x: resb 1|endstruc|istruc a|at .y, db 5|iend
+struc a|.x: resb 1|endstruc 5
+^db 1 ) 2, 3
+^db 1 ), 3
+^db 1 )) 
+db 1 ]
+db 1 }
+^db 1 )|db 2
+^db 1 ) ; c
+^a: db 1 ) + 4
+resb 4 )
+^dd 1.5 )
+^db 'a' )
+^db 1, )
+mov eax,1 )
+mov eax,(1))
+mov eax,[ebx+1)]
+^db (1))
+times 4) nop
+equ 4)
+a equ 4)
+mov eax,near ebx
+mov eax,far ebx
+mov eax,short ebx
+mov eax,byte ebx
+mov short eax,ebx
+mov eax,strict ebx
+mov eax,word ebx
+mov eax,dword ebx
+mov eax,to ebx
+mov eax,rel ebx
+mov eax,abs ebx
+mov eax,abs 4
+mov eax,rel 4
+mov eax,short 4
+mov eax,near 4
+mov eax,far 4
+add eax,near 4
+mov eax,near [4]
+mov eax,far [4]
+mov eax,short [4]
+push short 4
+push near 4
+push far 4
+~spaceship dq 1 <=> 2
+dq 2 <=> 1
+dq 1<=>1
+~spaceship %assign v 1 <=> 2|dq v
+~spaceship %if (1 <=> 2) == -1|db 1|%else|db 0|%endif
+~spaceship dq -5 <=> 5
+dq 5 <=> -5
+db 0x_
+db 0x__
+db 0b_
+db 0o_
+db 0d_
+db 0_h
+db 0h_
+db 0y_
+dd 0x|nop
+mov eax,ebx,,
+mov eax,ebx, ;c
+mov eax,{evex}
+nop,
+vaddps ymm0{k1},ymm1,ymm2,{rn-sae}
+vaddps zmm0{k1},zmm1,zmm2,{rn-sae},
+times x
+times a|a:
+x equ 5|times x
+a: times 2|jmp a
+times 2 times 3
+times 2 a
+times 2 a:
+strict|nop
+a: strict|jmp a
+strict 5
+strict: nop
+strict equ 5|db strict
+dup
+dup:
+ptr:
+ptr nop
+equ 5
+byte:
+byte nop
+a: far
+short:
+seg:
+seg nop
+to:
+rel:
+near:
+nosplit:
+$byte:
+$short
+abs: nop
+tword
+oword
+yword
+zword
+qword
+tbyte
+resz
+a equ
+a: equ
+^dw 1 )
+^a dw 1 )|dw a
+~half-line db 1 ) garbage 'x
+db (1
+~takes-more db 2 dup (1))
+^db (1),(2))
+a: section
+a section
+times 2 section
+~half-line [section]|db 1
+~half-line [section]|db 1|section .text|db 2
+~half-line section .data|db 1|[section]|db 2|section .text|db 3
+~half-line [segment]|db 1
+[default]|mov eax,[x]|x:
+[cpu]|nop
+[sectalign]|nop
+[map all]
+[list 5]
+[foo]
+[db 5]
+[nop]
+[ section .data ]|db 1
+[section .data]|db 1
+[section .data] nop
+[section .data] ; c
+[section .data
+section [x]
+section a]b
+section a] b
+bits 64]
+bits [64]
+default rel]
+absolute 5]
+align 4]
+align [4]
+struc a]
+osabi 3]
+cpu x64]
+float daz]
+sectalign 4]
+..foo equ 5
+..@foo equ 5|db ..@foo
+..foo: db 1
+..@foo: db 1
+~spaceship a: db 1|b: dd a==b, a==a, a<b, a>b, a<>b, a<=b, b>=a, a<=>b
+a: dd a==5
+a: dd a<5
+a: dd a && 1
+a: dd !a
+a: dd a ? 1 : 2
+section .data|d: db 1|section .text|a: dd a==d
+section .data|d: db 1|section .text|a: dd a!=d
+a: dd a<=>5
+a: times (a==$) db 1
+a: dd a*1
+a: dd a*2
+a: dd a/1
+a: dd ~a
+a: dd a&-1
+a: dd a*2-a
+a: dd 2*a-a
+a: dd (a+a)-a
+b: dd 1|a: dd a-b+a-b
+a: dd -b+a|b:
+a: dd -(b-a)|b:
+a: dd a-(b-4)|b:
+a: dd 0-a+b|b:
+a: dd a*0
+a: dd a-a*1
+section .data|d: db 1|section .text|a: dd d-a+a-$
+section .data|d: db 1|section .text|a: dd d-$$
+section .data|d: db 1|section .text|a: dd a-d
+section .data|d: db 1|e: db 2|section .text|a: dd e-d
+a: mov eax,[a*2-a]
+a: mov eax,[ebx+a-a+4]
+a: mov eax,[ebx-a+b]|b:
+a: mov eax,b-a|b:
+a: add eax,-b+a|b:
+a: jmp a+2*3
+a: jmp 2*a-a
+a: resb (a==$)
+x equ $|db 1|dd $-x, x-$
+x equ -y|y equ 5|db x
+~takes-more x equ y*2|y: db 1|dd x-y
+absolute 5|q: resb 1|section .text|dd q, -q, q*2, q==5
+push -a|a:
+%if a|%endif|a:
+db 1,2,3|%if $-$$ == 3|db 9|%endif
+l1: jmp l2|%assign k $-l1|db k|times 200 nop|l2:
+l1: jmp l2|%assign k $-l1|times k db 7|times 124 nop|l2:
+l1: jmp l2|%rep 3|%assign k $-l1|db k|jmp l3|%endrep|times 120 nop|l2:|times 125 nop|l3:
+%if $ > 0|%endif
+%if x == 1|%endif
+x equ 1|%if x == 1|db 1|%endif
+x equ y|y equ 1|%if x == 1|db 1|%endif
+a: db 1|%ifdef a|db 2|%endif|%ifn a-$$|db 3|%endif
+^dq 1.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001
+dd 0x1.00000000000000000000000000000000000000000000000000000000000000000000000000001
+dd 1.000000000000000000000000000000000000000000001
+dd 1.00000000000000000000000000000000000000000000000001
+dd 1.000000000000000000000000000000000000000000000000001
+^dd 1.0000000000000000000000000000000000000000000000000001
+^dd 10000000000000000000000000000000.0000000000000000000000001
+^dt 1.00000000000000000000000000000000000000000000000000000000001
+dt 1e5000
+do 1e5000
+dd 1e-50
+dd 1e-46
+dt 1e-5000
+db 1e-10
+mov eax,__float32__(1e40)
+mov eax,__float32__(1e-60)
+dd 0b1.1
+dd 0
+dd 0.0
+dd 0.0e-500
+dd 1e99999999999
+dd 1e-99999999999
+section .text|resb 0
+section .text|resb 1
+section .text|times 0 resb 1
+section .text|times 3 resb 1
+section .text|times 3 resb 0
+section .text|resb 1|resw 0|resw 1
+section .text|align 16, resb 1
+section .text|nop|align 16, resb 1
+section .text|nop|alignb 16
+section .text|alignb 16
+section .data|resq 0
+section .data|dd 1, ?
+section .data|db 0 dup (?)
+section .data|db 2 dup (?)
+section .data|db ?, ?, ?
+section .data|db 2 dup (?, 1, ?)
+section .data|times 0 db ?
+section .data|times 3 db ?
+section .data|align 16, resb 1|nop|align 16, resb 1
+section .data|nop|align 16, resb 1
+section .data|nop|align 16, resb 0
+section .data|db 2 dup (?,?)
+section .data|db ?, 2 dup (?), ?
+section .data|db 2 dup (?), ?
+section .data|db 2 dup (2 dup (?), ?)
+~takes-more section .data|db 2 dup (2 dup (?))
+section .data|db 2 dup (?, 1)
+section .data|db 2 dup (1, ?)
+section .data|db 2 dup (3 dup (?), 1)
+section .data|db ?, 1, ?, ?
+section .data|dw ?, ?, dword ?
+section .data|dw ?, ?, byte ?, ?
+section .data|db 0 dup (?), ?
+section .data|db ?, 0 dup (1), ?
+;lines elf64
+jmp near rax
+~far-register jmp far rax
+call near rax
+jmp far [rax]
+jmp near [rax]
+lea rax,[rbx],
+wrt:
+global a]|a:
+global [a]|a:
+extern a]
+common a 4]
+static a]
+global ..foo|..foo: db 1
+~dotdot-extern extern ..foo
+extern ..foo|dd ..foo
+extern ..@foo|dd ..@foo
+common ..foo 4
+extern x|a: dd x==a
+extern x|a: dd x==x
+extern x|a: dd x<a
+extern x|a: dd x-x
+extern x|a: dd x-x+1
+extern x|a: dd x*2-x
+extern x|a: dd x-a
+extern x|a: dd a-x
+extern x|a: dd -x
+extern x,y|a: dd x-y
+extern x,y|a: dd x+y-x
+extern x|%if x == 1|%else|db 1|%endif

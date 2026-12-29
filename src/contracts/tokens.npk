@@ -2,9 +2,15 @@
 // section 2, PORT-04), as npkcee does.
 //
 // A token's spelling lives in the session's one byte pool: `text_off` and
-// `text_len` say where. A number's value is in `num`; a register's Reg is
-// in `num` too. `space_before` says whether anything stood in front of the
-// token on its line, which -E and listings need.
+// `text_len` say where. What `num` holds goes by the kind: a number's value,
+// a register's Reg, a string's quote character (0 for one npkasm made), and
+// for a name its StrId, or 0 when nobody has interned it yet. `space_before`
+// says whether anything stood in front of the token on its line, which -E,
+// listings and token joining need.
+//
+// A spelling the lexer can't read is a token too, of kind Bad or BadNum. It
+// is an error only once the line it's in is really used: the same text in a
+// dead %if branch, or in a macro nobody calls, never matters.
 
 mod:tokens;
 
@@ -19,22 +25,25 @@ pub enum:TokKind = {
     FloatLit;       // a floating-point spelling; its text is in the pool
     Str;            // a string's bytes, in the pool
     Reg;            // a register; `num` holds its Reg value
+    BadNum;         // digits and letters that read as no number
+    Bad;            // no token at all; `num` holds the code to report
 
     // Only the preprocessor makes or reads these.
     PpName;         // %name: a directive or a single-line macro use
     Param;          // %1 .. %{10}, and %0; `num` is the argument number
     ParamLabel;     // %00: a label written before the macro call
-    ParamRange;     // %{a:b}; `num` is (a + 64) * 256 + (b + 64), -1 as 63
+    ParamRange;     // %{a:b}; `num` holds both ends (lexer.npk's range_num)
     CondPos;        // %+1: the argument as a condition code
     CondNeg;        // %-1: the opposite condition code
     MacroLocal;     // %%name inside a macro body
     CtxRef;         // %$name: a name in the current %push context
-    CtxParentRef;   // %$$name: a name in the context below
+    CtxParentRef;   // %$$name: a name in the context below; `num` says how
+                    // many contexts below
     Paste;          // %+: join the two neighbouring tokens
     SpliceOpen;     // %[ : work out what follows, here and now
 
     // Punctuation and operators.
-    Comma; Colon; LBracket; RBracket; LParen; RParen;
+    Comma; Colon; LBracket; RBracket; LParen; RParen; LBrace; RBrace;
     Plus; Minus; Star; Slash; DblSlash; Mod; DblMod;
     Dollar; DblDollar;
     Assign; EqCmp; NeCmp; Lt; Le; Gt; Ge; Cmp3;
@@ -51,8 +60,10 @@ pub struct:Tok = {
     int64:text_len;
     uint64:num;
     bool:space_before;
+    bool:painted;       // a macro's name inside its own expansion: it stays
+    bool:escaped;       // $name: never a register, instruction or macro
 };
 
 pub fixed Tok:NO_TOK = Tok{
     kind: TokKind.End, loc: NO_LOC, text_off: 0i64, text_len: 0i64,
-    num: 0u64, space_before: false };
+    num: 0u64, space_before: false, painted: false, escaped: false };

@@ -1,0 +1,1451 @@
+;lines bin
+;; The preprocessor: single-line and multi-line macros, tests, functions, strings, contexts.
+~nasm-hangs %define a 1|%defalias b a|%aliases off|%ifdef b|db 1|%else|db 2|%endif
+~nasm-hangs %define a 1|%defalias b a|%aliases off|%ifdef b|db 1|%else|db 2|%endif|%aliases on
+%define a 1|%defalias b a|%aliases off|%aliases on|db b
+%define a 1|%defalias b a|%aliases off|%ifidn b,1|db 1|%else|db 2|%endif
+%define a 1|%defalias b a|%aliases off|%ifdefalias b|db 1|%else|db 2|%endif
+%define a 1|%defalias b a|%aliases off|%undef b|%ifdefalias b|db 1|%else|db 2|%endif|db a
+%define a 1|%defalias b a|%aliases off|%undefalias b|%ifdefalias b|db 1|%else|db 2|%endif|db a
+%defalias b a|%define b 5|db a,b
+%defalias b a|%define b 5|%undef b|%ifdef a|db 1|%endif|db 2
+~takes-more %defalias b a|%define b(x) x+1|db a(3),b(4)
+%defalias b a|%idefine b 5|db A
+%defalias b a|%xdefine b 5|db a
+%defalias b a|%assign b 5|db a
+%defalias b a|%defstr b 5|db a
+%defalias b a|%deftok b '5'|db a
+%defalias b a|%defalias c b|%define c 9|db a,b,c
+%defalias b a|%defalias c b|%defalias a c|db 1
+%define b 6|%defalias b a|%ifdef b|db 1|%else|db 2|%endif
+%define __BITS__ 5|db __?BITS?__
+%undef __BITS__|%ifdef __?BITS?__|db 1|%endif|%ifdef __BITS__|db 2|%endif|db 3
+~nasm-hangs %aliases off|%ifdef __BITS__|db 1|%endif|db 2
+~nasm-hangs %define a 1|%push x|%define %$c 1|%clear context define|%ifdef a|db 1|%endif|%ifdef %$c|db 2|%endif|%pop
+~nasm-hangs %define a 1|%push x|%define %$c 1|%clear ctx all|%ifdef a|db 1|%endif|%ifdef %$c|db 2|%endif|%pop
+~nasm-hangs %define a 1|%push x|%define %$c 1|%push y|%define %$d 1|%clear context|%ifdef a|db 1|%endif|%ifdef %$$c|db 2|%endif|%ifdef %$d|db 3|%endif|%pop|%pop
+~nasm-hangs %define a 1|%defalias b a|%clear defalias|%ifdef a|db 1|%endif|%ifdef b|db 2|%endif
+~nasm-hangs %define a 1|%defalias b a|%clear define|%ifdef a|db 1|%endif|%ifdef b|db 2|%endif|%ifdefalias b|db 3|%endif|%define a 7|db b
+~nasm-hangs %define a 1|%clear define macro|%ifdef a|db 1|%endif
+~nasm-hangs %define a 1|%clear define, macro|%ifdef a|db 1|%endif
+~nasm-hangs %define a 1|%clear macro define|%ifdef a|db 1|%endif
+~nasm-hangs %define a 1|%clear GLOBAL Define|%ifdef a|db 1|%endif
+~nasm-hangs %define a define|%clear a|%ifdef a|db 1|%endif
+%iffoo a|db 1|%else|db 2|%endif
+%iffoo|db 1|%elif 1|db 2|%endif|db 3
+%if 1|db 1|%eliffoo|db 2|%else|db 3|%endif
+~elif %if 0|db 1|%eliffoo|db 2|%else|db 3|%endif
+%if 0|%iffoo|db 1|%endif|%endif|db 3
+%elsefoo|db 1
+%ifx 1|%if 1|db 1|%endif|db 2|%endif|db 3
+%IfFoo 1|db 2|%endif|db 3
+%ifndif 1|db 2|%endif|db 3
+%macro f 1|db 1|%endmacro|%imacro F 1|db 2|%endmacro|f 0|F 0
+%imacro F 1|db 1|%endmacro|%macro f 1|db 2|%endmacro|f 0|F 0
+%macro f 1|db 1|%endmacro|%imacro F 2|db 2|%endmacro|f 0|F 0,0|f 0,0
+%imacro F 2|db 1|%endmacro|%macro f 1|db 2|%endmacro|f 0|F 0,0|f 0,0
+%macro f 1|db 1|%endmacro|%imacro f 1|db 2|%endmacro|f 0|F 0
+%macro F 1|db 1|%endmacro|%imacro f 1|db 2|%endmacro|f 0|F 0
+%macro F 1|db 1|%endmacro|%imacro f 1|db 2|%endmacro|%unmacro F 1|f 0|F 0
+%macro F 1|db 1|%endmacro|%imacro f 1|db 2|%endmacro|%unimacro F 1|f 0
+%macro F 1|db 1|%endmacro|%imacro f 1|db 2|%endmacro|%unmacro f 1|F 0
+%macro f 1|db 1|%endmacro|%macro f 1-2|db 2|%endmacro|f 0|f 0,0
+%macro f 1-2|db 1|%endmacro|%macro f 1|db 2|%endmacro|f 0|f 0,0
+%macro f 1+|db 1|%endmacro|%macro f 2|db 2|%endmacro|f 0|f 0,0
+%macro f 2|db 1|%endmacro|%macro f 1+|db 2|%endmacro|f 0|f 0,0
+%macro f 1|db 1|%endmacro|%macro f 1|db 2|%endmacro|f 0|%unmacro f 1|f 0
+%macro f 1|db 1|%endmacro|%macro f 1-2|db 2|%endmacro|%unmacro f 1|f 0
+%macro f 1|db 1|%endmacro|%macro f 1-2|db 2|%endmacro|%unmacro f 1-2|f 0
+^%imacro f 1|db 1|%endmacro|%imacro F 1|db 2|%endmacro|f 0|F 0
+%macro mov 2|db 9|%endmacro|mov ax,bx|MOV ax,bx
+%imacro mov 2|db 9|%endmacro|mov ax,bx|MOV ax,bx
+%macro f 0|db 1|%endmacro|%macro f 0|db 2|%endmacro|f|F
+%macro f 1-3 7|db %2|%endmacro|%macro f 2|db 9|%endmacro|f 0|f 0,0|f 0,1,2
+%define f(x) x|%idefine F(x) 2|db f(1),F(1)
+%define f(x) x|%idefine F(x,y) 2|db f(1),F(1,2)
+%define f(x) x|%idefine F 2|db f(1)
+%idefine F 2|%define f(x) 1|db 1
+%idefine F 2|%idefine f 1|db f
+%define f 1|%define f 2|db f
+%define f 1|%idefine g 2|db f
+%define F 1|%idefine f 2|db f,F
+%define f 1|%iassign F 2|db f,F
+%define f 1|%idefstr F 2|db 1
+%idefine F(x) 1|%define f(x,y) 1|db 1
+%idefine F() 1|%define f(x) 1|db 1
+%define f(x+) x|%define f(x,y) y|db f(1,2)
+%define f(x+) x|%define f(x) x|db f(1)
+%define f(x+) x|%define f(x+) x|db f(1)
+%define f(x+) x|%define f() 1|db f()
+%define f(x+) x|%define f 1|db f
+%define f(x+) x|%define f(x,y+) y|db f(1,2)
+%define f(x,y+) x|%define f(x) y|db 1
+%define f(x,y+) x|%define f(x,y,z) y|db 1
+%define f(x,y) x|%define f(x+) x|db 1
+%define f(x+) x|%idefine F(x,y) y|db 1
+%idefine f(x+) x|%define f(x,y) y|db 1
+%idefine f(x+) x|%define F(x+) y|db 1
+%defalias a b|%idefalias A c|db 1
+%define F 1|%idefine f 2|db F
+%define F 1|%idefine f 2|db f
+%define F 1|%idefine F 2|db f
+%define F 1|%idefine F 2|db F
+%idefine F 2|%define f 1|db f
+%idefine F 2|%define f 1|db F
+%idefine f 2|%define f 1|db f
+%idefine f 2|%define f 1|db F
+%define F 1|%idefine f 2|%undef F|db F
+%define F 1|%idefine f 2|%undef f|db F
+%define F 1|%idefine f 2|%undef f|db f
+%define f 1|%idefine f 2|%undef f|db f
+%idefine f 2|%define f 1|%undef f|db f
+%idefine f 2|%define f 1|%undef F|db f
+%idefine f 2|%define f 1|%undef F|db F
+%idefine F(x) 2|%define f(x,y) 1|db F(1),f(1,2)
+%idefine F(x) 2|%define f(x) 1|db F(1),f(1)
+%define f(x) 1|%idefine F(x) 2|db F(1),f(1)
+%define f(x) 1|%idefine f(x) 2|db F(1),f(1)
+%define f(x) 1|%idefine F(x) 2|%define f(x) 3|db F(1),f(1)
+%define f 1|%idefine F 2|%define f 3|db F,f
+%define f 1|%idefine F 2|%define F 3|db F,f
+%define f 1|%define F 3|%idefine F 2|db F,f
+%define f 1|%idefine F 2|%idefine F 3|db F,f
+%define f 1|%idefine F 2|%idefine f 3|db F,f
+%define f(x+) x|%define f(x) 9|db f(1,2)
+%define f(x+) x|%define f(x) 9|db f(1)
+%define f(x) 9|%define f(x+) x|db f(1),f(1,2)
+%define f(x) 9|%define f(x+) x|%undef f|db f(1)
+%define f(x,y+) 1|%define f(x) 2|db f(1),f(1,2),f(1,2,3)
+%define f(x+) 1|%define f(x,y) 2|db f(1),f(1,2),f(1,2,3)
+%define f(x,y) 2|%define f(x+) 1|db f(1),f(1,2),f(1,2,3)
+%define f(x) 1|%idefine f(x,y) 2|db f(1),f(1,2),F(1,2)
+%idefine f(x) 1|%define f(x,y) 2|db f(1),f(1,2),F(1)
+%idefine f(x) 1|%define f(x,y) 2|db F(1,2)
+%define f(x) 1|%idefine f 2|db f
+%define f(x) 1|%idefine f 2|db f(1)
+%idefine f 1|%define f(x) 2|db f(1)
+%idefine f 1|%define f(x) 2|db f
+%idefine f 1|%define f(x) 2|db F
+%define f(x) 1|%define f 2|db 1
+%define f 1|%define f(x) 2|db 1
+%define f(x,y+) 1|%idefine f(x) 2|db f(1),f(1,2)
+%define f(x) 1|%idefine f() 2|db f(1),f()
+%define f() 1|%idefine f(x) 2|db f(1),f()
+%idefine f(x) 1|%define f() 2|db f(1),f()
+%idefine f(x) 1|%idefine F(x+) 2|db f(1),f(1,2)
+%define f 1|%idefine f 2|%define f 3|%undef f|db f
+%define f(x) 1|%define f(x,y) 2|%define f(x) 3|db f(1),f(1,2)
+%define f(x+) 1|%define f(x,y) 2|%define f(x+) 3|db f(1),f(1,2)
+%define F 1|%idefine f 2|%ifdef F|db F|%endif
+%define F 1|%idefine f 2|%ifidef f|db F|%endif
+%define f(x) 1|%ifidef F|db 1|%endif
+%define f 1|%xdefine f f+1|db f
+%idefine f 1|%xdefine F f+1|db f,F
+%define f 1|%ixdefine F f+1|db f,F
+%assign f 1|%iassign F f+1|%assign f F+1|db f,F
+%define A(=a/x) a|dd A(20)|%defstr q A(20)|db q
+%define A(=a/u) %str(a)|db A(-20)
+%define A(=a/s) %str(a)|db A(-20)
+%define A(=a/ux) %str(a)|db A(-20)
+%define A(=a/x) %str(a)|db A(-20)
+%define A(=a/o) %str(a)|db A(20)
+%define A(=a/b) %str(a)|db A(20)
+%define A(=a/d) %str(a)|db A(20)
+%define A(=a/q) %str(a)|db A(20)
+%define A(=a/h) %str(a)|db A(20)
+%define A(=a/y) %str(a)|db A(20)
+%define A(=a/t) %str(a)|db A(20)
+~nasm-crashes %define A(=a/z) %str(a)|db A(20)
+%define A(=a/xu) %str(a)|db A(-20)
+%define A(=a/X) %str(a)|db A(250)
+%define A(=a/ x) %str(a)|db A(250)
+%define A(=a /x) %str(a)|db A(250)
+%define A(=a/x/u) %str(a)|db A(250)
+%define A(=a/) %str(a)|db A(250)
+%define A(a/x) %str(a)|db A(250)
+%define A(a=) %str(a)|db A(250+1)
+%define A(a&) a|db A(250+1)
+%define A(a&&) a|db A("x")
+%define A(&=a) a|db A(1+1)
+%define A(=&a) a|db A(1+1)
+%define A(=&&a) a|db A(1+1)
+%define A(a!) %str(a)|db A( 1 )
+%define A(!a) %str(a)|db A( 1 )
+%define A(a) %str(a)|db A( 1 )
+%define A(!a, b) %str(a) , %str(b)|db A( 1 , 2 )
+%define A(&!a) a|db A( 1 )
+%define A(&a) a|db A( 1 )
+%define A(=a+) %str(a)|db A(1,2)
+%define A(+a) %str(a)|db A(1,2)
+%define A(a+=) %str(a)|db A(1,2)
+%define A(a/x=) %str(a)|db A(18)
+%define A(=a/16) %str(a)|db A(18)
+%define A(=a/x,=b/o) %str(a),%str(b)|db A(18,18)
+%define A(=(a)) %str(a)|db A(18)
+%define A(a b) %str(a)|db A(18)
+%define A(&&&a) a|db A(18)
+%define A(==a) a|db A(18)
+%define A(a!!) %str(a)|db A( 1 )
+%define A(=) 5|db A(18)
+%define A(&) 5|db A(18)
+%define A(,a) a|db A(18,19)
+%define A(a,) a|db A(18,19)
+%define A(+) 5|db A(18,19)
+%define A(a,+) a|db A(18,19,20)
+%define A(!) 5|db A(18)
+%define A(a,a) a|db A(18,19)
+%define A( ) 5|db A()
+%define A(,) 5|db A(1,2)
+%define A(=a,b,c/x) c|db A(18,19,20)
+%define A(-a) a|db A(1)
+%define A('a') 6|db A(1)
+%define A(5) 6|db A(1)
+%define A(a.b) a.b|db A(1)
+%define A(=a/x/u) %str(a)|db A(-20)
+%define A(=a/u/x) %str(a)|db A(-20)
+%define A(=a/su) %str(a)|db A(-20)
+%define A(=a/us) %str(a)|db A(-20)
+%define A(=a/xo) %str(a)|db A(-20)
+%define A(=a/ox) %str(a)|db A(-20)
+%define A(=a/H) %str(a)|db A(0xab)
+%define A(=a/D) %str(a)|db A(0xab)
+%define A(=a/B) %str(a)|db A(5)
+%define A(=a/U) %str(a)|db A(-5)
+%define A(=a/S) %str(a)|db A(-5)
+%define A(=a/UX) %str(a)|db A(-5)
+%define A(=a/x) %str(a)|db A(0)
+%define A(=a/b) %str(a)|db A(0)
+%define A(=a/x) %str(a)|db A(0x8000000000000000)
+%define A(&!a) a|db A({ 1 })
+%define A(&!a) a|db A({1})
+%define A(&a) a|db A({1})
+%define A(&!a) a|db A( {1} )
+%define A(&!a) a|db A(1)
+%define A(&!a) a|db A(1 )
+%define A(&!a) a|db A( 1)
+%define A(&!a) a|db '<',A(),'>'
+%define A(&!a) a|db '<',A(  ),'>'
+%define A(&!a) a|db A(  1   +  2  )
+%define A(&!a,&b) a,b|db A( {1, 2} , { 3 , 4} )
+%define A(!a,&b) a,b|db A( 1 , { 3 , 4} )
+%define A(!a) a|db A({1})
+%define A(!a) a|db A({1,2})
+%define A(&&!a) a|db A( "x" )
+%define A(&&!a) a|db A( "x")
+%define A(&&!a) a|db A("x")
+%define A(&!a+) a|db A( 1 , 2 )
+%define A(!a+) %str(a)|db A( 1 , {2} )
+%define A(a+) %str(a)|db A( 1 , {2} )
+%define A(&a+) a|db A( 1 , {2} )
+%define A(&a+) a|db A( {1} , {2} )
+%define A(&!a+) a|db A( {1} , {2} )
+%define A(=!a) a|db A( 1+1 )
+%define A(=a!/x) %str(a)|db A( 1+1 )
+%define A(=a/x!) %str(a)|db A( 1+1 )
+%define A(=a/x+) %str(a)|db A( 17,1 )
+%define A(+a,b) a|db A(1,2)
+%define A(a+,b) a|db A(1,2)
+%define A(&a,=a) a|db A(1,2)
+%define A(a,b,a) a|db A(1,2,3)
+%define A(=a&) a|db A(1+4)
+%define A(=&a/x) a|db A(1+40)
+%define A(&=a/x) a|db A(1+40)
+%define A(&&=a/x) a|db A(1+40)
+%define A(=a/x) dd a|A(1+40)
+~nasm-crashes %define A(=a/i) dd a|A(1+40)
+%define A(=a/5) dd a|A(1+40)
+%define A(=a/"x") dd a|A(1+40)
+%define A(=/x) 5|db A(1+40)
+%define A(/x=b) %str(b)|db A(1+40)
+%define A(=eax) %str(eax)|db A(1+40)
+%define A(&eax/x) %str(eax)|db A(1+40)
+%define A(a b,c) %str(a)|db A(1+40,3)
+%define A(a "x",c) %str(a)|db A(1+40,3)
+%define A(,) 7|db A(1+40,3)
+%define A(a,) 7|db A(1+40,3)
+%define A(a,b,) a|db A(1+40,3)
+%define A(a,b,) a|db A(1+40,3,)
+~nasm-crashes %define A(=a/a) %str(a)|db A(0x1b)
+~nasm-crashes %define A(=a/c) %str(a)|db A(0x1b)
+~nasm-crashes %define A(=a/e) %str(a)|db A(0x1b)
+~nasm-crashes %define A(=a/f) %str(a)|db A(0x1b)
+~nasm-crashes %define A(=a/g) %str(a)|db A(0x1b)
+~nasm-crashes %define A(=a/i) %str(a)|db A(0x1b)
+~nasm-crashes %define A(=a/j) %str(a)|db A(0x1b)
+~nasm-crashes %define A(=a/k) %str(a)|db A(0x1b)
+~nasm-crashes %define A(=a/l) %str(a)|db A(0x1b)
+~nasm-crashes %define A(=a/m) %str(a)|db A(0x1b)
+~nasm-crashes %define A(=a/n) %str(a)|db A(0x1b)
+~nasm-crashes %define A(=a/p) %str(a)|db A(0x1b)
+~nasm-crashes %define A(=a/r) %str(a)|db A(0x1b)
+~nasm-crashes %define A(=a/v) %str(a)|db A(0x1b)
+~nasm-crashes %define A(=a/w) %str(a)|db A(0x1b)
+~nasm-crashes %define A(=a/z) %str(a)|db A(0x1b)
+%define A(a/) 5|db A(1)
+%define A(=a/xq) %str(a)|db A(20)
+~nasm-crashes %define A(=a/x5) %str(a)|db A(20)
+~nasm-crashes %define A(=a/xz) %str(a)|db A(20)
+%define A(&a+) a|db A( {1}, 2 )
+%define A(&a+) a|db A( 2, {1} )
+%define A(&b,&a+) a|db A( 2, {1}, 3, {4} )
+%define A(&b,&a+) a|db A( 2, {1}, 3 )
+%define A(&b,&a+) a|db A( 2, 3, {1} )
+%define A(b,a+) a|db A( 2, 3, {1} )
+%define A(b,a+) a|db A( 2, {3, 1} )
+%define A(b,a+) a|db A( 2, {3}, 1 )
+%define A(=!a) a|db A({1+1})
+%define A(=a) a|db A({1+1})
+%define A(=a/d) a|db A(5)
+%define A(=a/t) a|dt A(5)
+%define A(&a/) a|db A(5)
+%define A(=&a/h) a|db A(-5)
+%idefine A(=a/x) %str(a)|db a(20)
+%xdefine A(=a/x) %str(a)|db A(20)
+%define F(=a) a|%define A(=a/x) %str(F(a))|db A(20)
+%define hexs(=x/x) %str(x)|db hexs(1), hexs(2)
+%hex(5)|x: db 1
+db %str(%hex(20)),%str(%hex(-20)),%str(%hex(0x8000000000000000))
+%define A(=a/x) a|mov eax, A(5)|mov eax, A(-5)
+%define A(&a+) a|db A({1}, {2}, {3})
+%define A(&a+) a|db A({1}, {2}, 3)
+%define A(&a+) a|db A({1}, 2, {3},4)
+%define A(&a+) a|db A({1,5}, 2, {{3}})
+%define A(&a+) a|db A(1, {2}, {3})
+%define A(&a+) a|db A({1} x, {2}, {3})
+%define A(&a+) a|db A(x {1}, {2}, {3})
+%define A(&a) a|db A(x {1})
+%define A(&a) a|db A({1} x)
+%define A(&a) a|db A({1} {2})
+%define A(&a) a|db A({{1}})
+%define A(&a) a|db A({1)})
+%define A(&a+) a|db A({}, {}, {})
+%define A(a+) a|db A({1}, {2})
+%define A(a+) a|db A({1}, 2)
+~ifdifi db %isdifi(a,b)
+~ifdifi db %isdifi(a,A)
+~ifdifi db %isdifi(a,a)
+~ifdifi db %isndifi(a,b)
+~ifdifi db %isndifi(a,A)
+~ifdifi db %isndifi(a,a)
+db %isdif(a,a)
+db %isndif(a,b)
+db %isndif(a,a)
+%ifdif a,b|db 1|%endif
+~ifdifi %ifdifi a,b|db 1|%endif
+~ifdifi %ifndifi a,b|db 1|%else|db 2|%endif
+~ifdifi %ifndifi a,A|db 1|%else|db 2|%endif
+%ifndif a,b|db 1|%else|db 2|%endif
+%define e|dd 5 %+ e
+%define e|dd 5 %+ e, 6
+%define e|dd 5 %+ e + 1
+%define e|%define foo 7|dd foo %+ e
+%define e|dd e %+ 5
+%define e|dd 1 + e %+ 5
+%define e|dd (e %+ 5)
+%define e|dd (5 %+ e)
+%define e|%define x 5 %+ e|dd x
+%define e|dd %str(5 %+ e)
+%define e|foo equ 7|dd foo %+ e
+%define e|foo equ 7|dd foo %+ e|dd 8
+dd __?PTR?__
+%ifdef __?PTR?__|db 1|%endif
+bits 32|%ifidn __?PTR?__,dword|db 1|%else|db 2|%endif
+%defstr a __?PTR?__|db a
+bits 16|%defstr a __?PTR?__|db a
+bits 32|%defstr a __?PTR?__|db a
+bits 64|%defstr a __?PTR?__|db a
+%defstr a __?ptr?__|db a
+%ifdef __?ptr?__|db 1|%endif
+%ifdef __PTR__|db 1|%endif
+%defstr a __?BITS?__|db a
+%undef __?PTR?__|%ifdef __?PTR?__|db 1|%endif
+bits 64|mov __?PTR?__ [rax], 1
+bits 32|mov __?PTR?__ [eax], 1
+bits 64|%xdefine a __?PTR?__|bits 16|%defstr b a|db b
+d__?PTR?__ 5
+bits 32|resb __?PTR?__
+%define __?PTR?__ 5|db __?PTR?__
+bits 16|cpu 8086|%defstr a __?PTR?__|db a
+[bits 32]|%defstr a __?PTR?__|db a
+use32|%defstr a __?PTR?__|db a
+dd 5 %+
+%define x 5 %+|dd x
+%define x 5 %+|%define e|dd x e
+%define x 5 %+|%define e|dd x e, 6
+%define x 5 %+|dd x 6
+%define e|dd 5 %+ e %+
+%define e|dd 5 %+ e e
+%define e|dd 5 %+ %+ e
+%define e|dd 5 %+ e %+ e
+%define e|%define q %+ e|dd 5 q
+%define e()|dd 5 %+ e()
+%macro m 1|dd 5 %+ %1|%endmacro|m {}
+%macro m 0-1|dd 5 %+ %1|%endmacro|m
+%define e|dd %+ e
+%define e|dd e %+ e
+%define e|dd e %+
+%define e|dd %+ e 5
+%define e|%xdefine z 5 %+ e|dd z 6
+%define e|%xdefine z 5 %+ e|%defstr y z|db y
+%define e|%assign z 5 %+ e|dd z
+%define e|%if 5 %+ e|db 1|%endif
+%define e|%defstr y 5 %+ e|db y
+%define e|mov al %+ e, 5
+%define e|nop %+ e
+%define e|x %+ e: nop
+%define e|x %+ e nop
+%define e|x %+ e
+%ifdef __?float16?__|db 1|%else|db 2|%endif
+%ifdef __float16__|db 1|%else|db 2|%endif
+%ifdef __?Infinity?__|db 1|%else|db 2|%endif
+%ifdef __Infinity__|db 1|%else|db 2|%endif
+%ifdef __?utf16?__|db 1|%else|db 2|%endif
+%ifidn __float16__,__?float16?__|db 1|%else|db 2|%endif
+%ifidn __infinity__,__?Infinity?__|db 1|%else|db 2|%endif
+%ifidn __INFINITY__,__?Infinity?__|db 1|%else|db 2|%endif
+dd __INFINITY__
+dd __?INFINITY?__
+dd __infinity__
+dd __Infinity__,__NaN__,__QNaN__,__SNaN__
+dd __qnan__
+dd __nan__
+dw __utf16__('ab')
+dw __UTF16__('ab')
+dw __?UTF16?__('ab')
+dw __float16__(1.5)
+~bfloat16 dw __bfloat16__(1.5)
+db __FLOAT8__(1.5)
+%undef __?DEFAULT?__|db __?DEFAULT?__
+%define __?DEFAULT?__ 5|db __?DEFAULT?__
+%ifdef __?DEFAULT?__|db 1|%endif
+%ifdef __DEFAULT__|db 1|%endif
+%ifdef __?default?__|db 1|%endif
+float daz|%defstr d __?FLOAT?__|db d|%defstr d __?FLOAT_DAZ?__|db d|%defstr d __?FLOAT_ROUND?__|db d
+float up|%defstr d __?FLOAT?__|db d|%defstr d __?FLOAT_DAZ?__|db d|%defstr d __?FLOAT_ROUND?__|db d
+float zero|%defstr d __?FLOAT?__|db d
+float default|%defstr d __?FLOAT?__|db d
+~float-state [float down]|%defstr d __?FLOAT?__|db d
+float near, daz|%defstr d __?FLOAT?__|db d
+%if __?NASM_VERSION_ID?__ > 0x02100000|db 1|%endif
+%ifidn __?NASM_VER?__,"3.01"|db 1|%endif
+%ifidn __?NASM_VER?__,'3.01'|db 1|%endif
+%ifdef __?NASM_HAS_IFDIRECTIVE?__|%ifdirective db|db 1|%endif|%endif
+%ifdirective %if|db 1|%endif
+%ifdirective section|db 1|%endif
+%ifdirective .text|db 1|%endif
+%ifdirective mov|db 1|%else|db 2|%endif
+[default rel]|%defstr d __?DEFAULT?__|db d
+default rel|[default abs]|%defstr d __?DEFAULT?__|db d
+%ifmacro default|db 1|%else|db 2|%endif
+%ifmacro float|db 1|%else|db 2|%endif
+%ifmacro section|db 1|%else|db 2|%endif
+%ifmacro sectalign|db 1|%else|db 2|%endif
+%ifmacro bits|db 1|%else|db 2|%endif
+%ifmacro __?DEFAULT?__|db 1|%else|db 2|%endif
+%ifdirective absolute|db 1|%endif|%ifdirective align|db 2|%endif|%ifdirective struc|db 3|%endif|%ifdirective istruc|db 4|%endif
+%ifdirective %macro|db 1|%endif|%ifdirective %include|db 2|%endif|%ifdirective %foo|db 3|%endif|%ifdirective incbin|db 4|%endif
+%ifdirective db|db 1|%endif|%ifdirective resb|db 2|%endif|%ifdirective times|db 3|%endif|%ifdirective equ|db 4|%endif
+%ifdirective warning|db 1|%endif|%ifdirective list|db 2|%endif|%ifdirective debug|db 3|%endif|%ifdirective pragma|db 4|%endif
+%ifdirective %if foo|db 1|%endif|%ifdirective [section]|db 2|%endif|%ifdirective SECTION|db 3|%endif|%ifdirective %IF|db 4|%endif
+%ifdirective %ifdef|db 1|%endif|%ifdirective %ifndefi|db 2|%endif|%ifdirective %elifn|db 3|%endif|%ifdirective %pragma|db 4|%endif
+%ifdirective %line|db 1|%endif|%ifdirective %clear|db 2|%endif|%ifdirective %note|db 3|%endif|%ifdirective %aliases|db 4|%endif
+%ifdirective map|db 1|%endif|%ifdirective limit|db 2|%endif|%ifdirective module|db 3|%endif|%ifdirective import|db 4|%endif
+%ifdirective endstruc|db 1|%endif|%ifdirective at|db 2|%endif|%ifdirective unimacro|db 3|%endif|%ifdirective %unimacro|db 4|%endif
+%ifdirective subsections_via_symbols|db 1|%endif|%ifdirective group|db 2|%endif|%ifdirective uppercase|db 3|%endif|%ifdirective prefix|db 4|%endif
+%ifdirective end|db 1|%endif|%ifdirective .if|db 2|%endif|%ifdirective %.|db 3|%endif|%ifdirective %{if}|db 4|%endif
+%ifdirective dw|db 1|%endif|%ifdirective do|db 2|%endif|%ifdirective dup|db 3|%endif|%ifdirective reso|db 4|%endif
+^db %realpath("t.asm") > "/"
+%ifdef %realpath|db 1|%endif|%ifdef %foo|db 2|%endif|%ifdef %strlen|db 3|%endif|%ifdef %is|db 4|%endif|%ifdef %define|db 5|%endif
+%ifdef %isdef|db 1|%endif|%ifdef %isidn|db 2|%endif|%ifdef %isfile|db 3|%endif|%ifdef %isdirective|db 4|%endif|%ifdef %isnidn|db 5|%endif
+%ifdef %b2hs|db 1|%endif|%ifdef %chr|db 2|%endif|%ifdef %depend|db 3|%endif|%ifdef %selbits|db 4|%endif|%ifdef %cond|db 5|%endif
+%ifdef %count|db 1|%endif|%ifdef %eval|db 2|%endif|%ifdef %abs|db 3|%endif|%ifdef %map|db 4|%endif|%ifdef %tok|db 5|%endif
+%ifdef %str|db 1|%endif|%ifdef %num|db 2|%endif|%ifdef %null|db 3|%endif|%ifdef %pathsearch|db 4|%endif|%ifdef %hs2b|db 5|%endif
+%ifdef %find|db 1|%endif|%ifdef %findi|db 2|%endif|%ifdef %hex|db 3|%endif|%ifdef %ord|db 4|%endif|%ifdef %sel|db 5|%endif
+~nasm-hangs %define a 1|%defalias b a|%clear define|%ifdef a|db 1|%endif|%ifdef b|db 2|%endif|%ifdefalias b|db 3|%endif
+~nasm-hangs %define a 1|%defalias b a|%clear alldefine|%ifdef a|db 1|%endif|%ifdefalias b|db 3|%endif
+~nasm-hangs %define a 1|%macro m 0|db 9|%endmacro|%clear macro|%ifdef a|db 1|%endif|%ifmacro m|db 2|%endif
+~nasm-hangs %define a 1|%macro m 0|db 9|%endmacro|%clear all|%ifdef a|db 1|%endif|%ifmacro m|db 2|%endif
+%define a 1|%macro m 0|db 9|%endmacro|%clear|%ifdef a|db 1|%endif|%ifmacro m|db 2|%endif
+~nasm-hangs %define a 1|%push x|%define %$c 1|%clear context define|%ifdef a|db 1|%endif|%ifdef %$c|db 2|%endif
+~nasm-hangs %define a 1|%push x|%define %$c 1|%clear ctx all|%ifdef a|db 1|%endif|%ifdef %$c|db 2|%endif
+^%define a 1|%push x|%define %$c 1|%clear|%ifdef a|db 1|%endif|%ifdef %$c|db 2|%endif
+%define a 1|%clear foo|%ifdef a|db 1|%endif
+%clear|db __?BITS?__
+%clear|db __BITS__
+~nasm-hangs %clear define|db __BITS__
+~nasm-hangs %clear defalias|db __BITS__
+%ifdefalias __BITS__|db 1|%endif|%ifdefalias __?BITS?__|db 2|%endif
+~nasm-hangs %clear all|db __?NASM_MAJOR?__
+~clear %clear|bits 32|mov ax,bx
+~clear %clear|struc a|.x resb 1|endstruc|db a_size
+~clear %clear|align 4
+~clear %clear|section .data|db 1
+%undefalias __BITS__|db __BITS__
+%aliases off|db __BITS__
+%define f(x,y+) x|db f(1)
+%define f(x,y+) x y|db f(1)
+%define f(x,y,z+) x|db f(1)
+%define f(x,y,z+) x|db f(1,2)
+%define f(x+) x|db f()
+%define f(x,y+) 1|%define f(x) 2|db f(1)
+%define f(x,y+) 1|%define f(x) 2|db f(1,2)
+%define f(x,y+) 1|%define f(x) 2|%define f(x,y) 3|db f(1,2)
+%define f(x,y,z+) 1|%define f(x) 2|db f(1),f(1,2,3)
+%define f(x,y,z+) 1|%define f(x,y) 2|db f(1,2),f(1,2,3)
+%define f(x,y+) 1|%define f(x,y) 2|db f(1,2),f(1,2,3)
+%define f(x) 1|%define f(x,y+) 2|db f(1),f(1,2),f(1,2,3)
+%define f(x,y) 1|%define f(x,y+) 2|db f(1),f(1,2),f(1,2,3)
+%define f(x) 1|%define f(x,y) 2|%define f(x,y+) 3|db f(1),f(1,2),f(1,2,3)
+%define f(x,y) 1|%define f(x) 2|%define f(x,y+) 3|db f(1),f(1,2),f(1,2,3)
+%define f(x,y+) 1|%define f(x,y,z) 2|db f(1),f(1,2),f(1,2,3),f(1,2,3,4)
+%define f(x,y+) 1|%define f(x,y+) 2|db f(1),f(1,2),f(1,2,3)
+%define f(x+) 1|%define f(x,y+) 2|db f(1),f(1,2),f(1,2,3)
+%define f(x,y+) 1|%define f(x+) 2|db f(1),f(1,2),f(1,2,3)
+%define f(x,y,z+) 1|%define f(x+) 2|db f(1),f(1,2),f(1,2,3)
+~idn-spaces %ifidn a , a|db 1|%else|db 0|%endif
+~idn-spaces %ifidn a ,a|db 1|%else|db 0|%endif
+%ifidn a, a|db 1|%else|db 0|%endif
+%ifidn a,a |db 1|%else|db 0|%endif
+~idn-spaces %ifidn a b ,a b|db 1|%else|db 0|%endif
+%ifidn a  b,a b|db 1|%else|db 0|%endif
+~idn-spaces %ifidn "a" ,"a"|db 1|%else|db 0|%endif
+~idn-spaces %ifidni A ,a|db 1|%else|db 0|%endif
+%ifidn  a,  a|db 1|%else|db 0|%endif
+%define q a |%ifidn q,a|db 1|%else|db 0|%endif
+~idn-spaces %define q a |%ifidn q ,a|db 1|%else|db 0|%endif
+%ifidn ,|db 1|%else|db 0|%endif
+%ifidn , |db 1|%else|db 0|%endif
+%ifidn  ,|db 1|%else|db 0|%endif
+%macro m 2|%ifidn %1,%2|db 1|%else|db 0|%endif|%endmacro|m a , a
+%macro m 2|%ifidn %1,%2|db 1|%else|db 0|%endif|%endmacro|m a, a 
+~idn-spaces %macro m 2|%ifidn %1 , %2|db 1|%else|db 0|%endif|%endmacro|m a,a
+%macro m 2|%ifidn %1, %2|db 1|%else|db 0|%endif|%endmacro|m a,a
+~idn-spaces %macro m 2|%ifidn %1, %2|db 1|%else|db 0|%endif|%endmacro|m {a },a
+%macro m 2|%ifidn %1, %2|db 1|%else|db 0|%endif|%endmacro|m { a},a
+%macro m 2|%ifidn %1,%2|db 1|%else|db 0|%endif|%endmacro|m {a},{ a}
+%macro m 1|%ifidn %1,|db 1|%else|db 0|%endif|%endmacro|m { }
+%macro m 1|%ifidn %1,|db 1|%else|db 0|%endif|%endmacro|m {}
+%macro m 1|%ifidn %1 ,|db 1|%else|db 0|%endif|%endmacro|m {}
+%ifdif a ,a|db 1|%else|db 0|%endif
+~idn-spaces %ifidn (a) ,(a)|db 1|%else|db 0|%endif
+%ifidn a, a ; c|db 1|%else|db 0|%endif
+%macro m 0-1|a%+%1: nop|%endmacro|m
+%macro m 0-1|a%+%1: nop|%endmacro|m b
+%macro m 0-1|%1%+a: nop|%endmacro|m
+%macro m 0-1|db 5 %+ %1|%endmacro|m
+%macro m 0-1|db 5 %+%1|%endmacro|m
+%macro m 0-1|db 5%+%1|%endmacro|m
+%macro m 0-1|db 5%+%1|%endmacro|m 6
+%macro m 0-1|%1%+%1|%endmacro|m
+%macro m 0-1|%1%+%1 nop|%endmacro|m
+%macro m 0-1|nop %1%+%1|%endmacro|m
+%macro m 1-2|%1%+%2: nop|%endmacro|m a
+%macro m 1-2|%1%+%2%+c: nop|%endmacro|m a
+%macro m 1-2|%1%+_%+%2: nop|%endmacro|m a
+%define x(a,b) a%+b|db x(1,2)
+%define x(a,b) a%+b|db x(1,)
+%define x(a,b) a%+b|db x(,2)
+%define x(a,b) a%+b|db x(,)
+%define x(a,b) a%+b|nop x(,)
+%define x(a,b) a%+b|nop|x(,)
+%define x(a) 1%+a|db x()
+%define x(a) 1%+a,2|db x()
+~takes-more %define e|%define x 1%+e|db x
+%define e|%define x e%+1|db x
+~takes-more %define e|%define x e%+e|nop x
+%define x 1%+|db x
+%define x %+1|db x
+%xdefine x 1%+|db x
+%xdefine x %+1|db x
+%xdefine x %+|nop
+%ifidn a%+,a|db 1|%endif
+%ifidn a%+ b,ab|db 1|%endif
+%if 1%+|db 1|%endif
+%assign v 1%+2|db v
+%assign v 1%+|db v
+^%strlen v 'a'%+|db v
+%defstr v a%+|db v
+%defstr v a%+b|db v
+%defstr v a %+ b|db v
+%rep 2%+|nop|%endrep
+~takes-more %macro m 1|db %1|%endmacro|m 1%+
+%macro m 1|db %1|%endmacro|m 1%+2
+%macro m 1|db %1|%endmacro|m %+2
+dd 1.%+5
+%+ db 5
+db %+
+a: %+
+a: %+ nop
+nop %+ ; c
+nop %+ %+
+db 1 %+ %+ 2
+db 1 %+ , 2
+db 1, %+ 2
+db (1 %+ )
+%strcat A,'a','b'|db A
+%strcat A|db A,1
+%strcat A,|db A,1
+%strcat A ,|db A,1
+%strcat A 'a',,'b'|db A
+%strcat A ,,'a'|db A
+%strcat A,5|db A
+%strcat A 'a' 'b'|db A
+%strcat A 'a','b',|db A
+%strcat A '',''|db A,1
+%strlen A,'abc'|db A
+^%strlen A 'abc',|db A
+%strlen A|db A
+^%strlen A 'abc' 'd'|db A
+%strlen A,|db A
+%substr A,'abc' 2|db A
+%substr A 'abc',2|db A
+%substr A 'abc' 2,|db A
+^%substr A 'abc' 2,2,|db A
+^%substr A 'abc' 2,2 3|db A
+%substr A 'abc' ,2,2|db A
+%substr A 'abc'|db A
+%substr A 'abc',|db A
+^%substr A 'abc' 2 2|db A
+%substr A|db A
+%substr A 5|db A
+%substr A 'abc' 2,x|db A
+%defstr A,b|db A
+%defstr A|db A,1
+%defstr A,|db A,1
+%deftok A,'5'|db A
+%deftok A '5',|db A
+%deftok A '5' 6|db A
+%deftok A|db A 5
+%deftok A 5|db A
+%idefstr a,b|db A
+%istrcat a 'x','y'|db A
+%istrlen a 'x'|db A
+%isubstr a 'xyz' 2|db A
+%pathsearch A 'a.bin'|db A
+%pathsearch A,'a.bin'|db A
+%pathsearch A a.bin|db A
+%pathsearch A|db A
+%depend 'a.bin'
+%depend a.bin
+%depend
+%macro m 1|db 1,%1|%endmacro|m 5,
+%macro m 1|db 1,%1|%endmacro|m 5,6,
+%macro m 2|db 1,%2|%endmacro|m 5,6,
+%macro m 2|db 1,%2|%endmacro|m 5,
+%macro m 1|db 1,%1|%endmacro|m 5,,
+%macro m 1|db 1,%1|%endmacro|m {},
+%macro m 1|db 1,%0|%endmacro|%macro m 2|db 2,%0|%endmacro|m 5,
+%macro m 1|section %1|%endmacro|m .data,
+%macro m 1+|db %1|%endmacro|m 5,
+%macro m 1+|db %1|%endmacro|m 5,6,
+%macro m 2+|db %2|%endmacro|m 5,
+%macro m 2+|db %1|%endmacro|m 5,6,
+%macro m 1-2 7|db %1,%2|%endmacro|m 5,
+%macro m 2-3 7|db %1,%2|%endmacro|m 5,6,
+%macro m 1-*|db %0|%endmacro|m 5,
+%macro m 1-*|db %0|%endmacro|m 5,,
+%macro m 1|db %0|%endmacro|m
+%macro m 1|db 4%1|%endmacro|m {5},
+%macro m 1|db 4%1|%endmacro|m 5, ;c
+%istrcat a 1|%istrcat a 'b' 1|%istrcat
+%istrlen a 1|%istrlen a 'b' 1|%istrlen
+%isubstr a 1|%isubstr a 'b' 1|%isubstr
+%ipathsearch a 1|%ipathsearch a 'b' 1|%ipathsearch
+%irealpath a 1|%irealpath a 'b' 1|%irealpath
+%idepend a 1|%idepend a 'b' 1|%idepend
+%idefstr a 1|%idefstr a 'b' 1|%idefstr
+%ideftok a 1|%ideftok a 'b' 1|%ideftok
+%idefalias a 1|%idefalias a 'b' 1|%idefalias
+%iassign a 1|%iassign a 'b' 1|%iassign
+%idefine a 1|%idefine a 'b' 1|%idefine
+%ixdefine a 1|%ixdefine a 'b' 1|%ixdefine
+%iundef a 1|%iundef a 'b' 1|%iundef
+%iundefalias a 1|%iundefalias a 'b' 1|%iundefalias
+%iundefall a 1|%iundefall a 'b' 1|%iundefall
+~nasm-crashes %imacro a 1|%imacro a 'b' 1|%imacro
+~nasm-crashes %irmacro a 1|%irmacro a 'b' 1|%irmacro
+%iunmacro a 1|%iunmacro a 'b' 1|%iunmacro
+%iif a 1|%iif a 'b' 1|%iif
+%iifdef a 1|%iifdef a 'b' 1|%iifdef
+%iifmacro a 1|%iifmacro a 'b' 1|%iifmacro
+%iifctx a 1|%iifctx a 'b' 1|%iifctx
+%iifidn a 1|%iifidn a 'b' 1|%iifidn
+%iifnum a 1|%iifnum a 'b' 1|%iifnum
+%iifstr a 1|%iifstr a 'b' 1|%iifstr
+%iiftoken a 1|%iiftoken a 'b' 1|%iiftoken
+%iifempty a 1|%iifempty a 'b' 1|%iifempty
+%iifenv a 1|%iifenv a 'b' 1|%iifenv
+%iiffile a 1|%iiffile a 'b' 1|%iiffile
+%iifpragma a 1|%iifpragma a 'b' 1|%iifpragma
+%iifusing a 1|%iifusing a 'b' 1|%iifusing
+%iifusable a 1|%iifusable a 'b' 1|%iifusable
+%iinclude a 1|%iinclude a 'b' 1|%iinclude
+%iuse a 1|%iuse a 'b' 1|%iuse
+%irequire a 1|%irequire a 'b' 1|%irequire
+%ipush a 1|%ipush a 'b' 1|%ipush
+%ipop a 1|%ipop a 'b' 1|%ipop
+%irepl a 1|%irepl a 'b' 1|%irepl
+%iarg a 1|%iarg a 'b' 1|%iarg
+%ilocal a 1|%ilocal a 'b' 1|%ilocal
+%istacksize a 1|%istacksize a 'b' 1|%istacksize
+%iline a 1|%iline a 'b' 1|%iline
+%irotate a 1|%irotate a 'b' 1|%irotate
+%irep a 1|%irep a 'b' 1|%irep
+%ierror a 1|%ierror a 'b' 1|%ierror
+%inote a 1|%inote a 'b' 1|%inote
+%iwarning a 1|%iwarning a 'b' 1|%iwarning
+%ifatal a 1|%ifatal a 'b' 1|%ifatal
+%ipragma a 1|%ipragma a 'b' 1|%ipragma
+%iclear a 1|%iclear a 'b' 1|%iclear
+%ialiases a 1|%ialiases a 'b' 1|%ialiases
+%iexitrep a 1|%iexitrep a 'b' 1|%iexitrep
+%iexitmacro a 1|%iexitmacro a 'b' 1|%iexitmacro
+%iendmacro a 1|%iendmacro a 'b' 1|%iendmacro
+%iendm a 1|%iendm a 'b' 1|%iendm
+%inull a 1|%inull a 'b' 1|%inull
+%icomment a 1|%icomment a 'b' 1|%icomment
+%iendcomment a 1|%iendcomment a 'b' 1|%iendcomment
+%ilet a 1|%ilet a 'b' 1|%ilet
+%istrlen a 'xyz'|db A
+%ipathsearch a 'a.bin'|db A
+%ipathsearch A 'a.bin'|db a
+%irealpath a 'a.bin'|%strlen n a|dw n
+%irealpath A 'a.bin'|%strlen n a|dw n
+%idefalias a b|b equ 5|db A
+%idefalias a b|b equ 5|db a
+%define v 1|%undef v\|%ifdef v|db 1|%else|db 2|%endif
+%define v \|db 1
+%define v \|db v
+%assign v 1\|db v
+%assign v \|db 1
+~half-line %push n %$|db 1
+^%push n\|db 1
+^%push \|db 1
+%pop \|db 1
+%push n|%pop n\|db 1
+%ifdef v\|db 1|%else|db 2|%endif
+%if 1\|db 1|%endif
+%if \|db 1|%endif
+%ifidn \,\|db 1|%endif
+%ifidn a,\|db 1|%else|db 2|%endif
+%ifnum 5\|db 1|%else|db 2|%endif
+%ifstr 'a'\|db 1|%else|db 2|%endif
+%iftoken \|db 1|%else|db 2|%endif
+%ifempty \|db 1|%else|db 2|%endif
+%ifid \|db 1|%else|db 2|%endif
+%rep 2\|db 1|%endrep
+%rep 2|db 1|%endrep\
+%macro m 0\|db 1|%endmacro|m
+~nasm-crashes %macro m 0|db 1|%endmacro\|m
+%macro m 1|db 1|%endmacro|m \
+%macro m 1|db %1|%endmacro|m \
+~nasm-crashes %macro m 0|db 1|%rotate 1\|%endmacro|m
+%error \
+%warning \|db 1
+%note \|db 1
+^%strlen n 'abc'\|db n
+%strcat n 'abc'\|db n
+%substr n 'abc' 2\|db n
+%substr n 'abc'\ 2|db n
+%defstr n \|db n
+%defstr n a\b|db n
+%deftok n '\'|db 1
+~half-line %line 5\|db 1
+%line 5+1 \|db 1
+%use smartalign\|db 1
+%include 'x'\
+%pragma \|db 1
+%pragma x \|db 1
+%clear \|db 1
+%defalias a b\|db 1
+%arg a:word\|db 1
+%stacksize flat\|db 1
+~nasm-crashes %exitrep \
+%define v(x) \|db 1
+%define v(x\) 1|db 1
+%define v\ 1|db 1
+%xdefine v \|db 1
+%xdefine v a\|db 1
+%unmacro m 1\|db 1
+^%depend 'x'\|db 1
+^%pathsearch n 'x'\|db n
+%local a:word\|db 1
+%else \
+%if 1|db 1|%endif \
+^%if 1|db 1|%else \|db 2|%endif
+%if 1|db 1|%elif \|db 2|%endif
+~elif %if 0|db 1|%elif 1\|db 2|%endif
+db 1 ; \
+\
+nop\
+db 'a'\
+db \|db 1
+db '\'
+x: \
+%macro m 1+|db 1|%endmacro|m 1%+
+%macro m 2|db %1|%endmacro|m 1%+,2
+%undef v ^|db 1
+%undef v #|db 1
+^%push n #|db 1
+^%push n `|db 1
+^%push n 'a|db 1
+%define v 1|%undef v#|%ifdef v|db 1|%else|db 2|%endif
+%define v #|db 1
+%define v #|db v
+%assign v 1#|db v
+%assign v #|db 1
+^%push n#|db 1
+%push #|db 1
+%pop #|db 1
+%push n|%pop n#|db 1
+%ifdef v#|db 1|%else|db 2|%endif
+%if 1#|db 1|%endif
+%if #|db 1|%endif
+%ifidn #,#|db 1|%endif
+%ifidn a,#|db 1|%else|db 2|%endif
+%ifnum 5#|db 1|%else|db 2|%endif
+%ifstr 'a'#|db 1|%else|db 2|%endif
+%iftoken #|db 1|%else|db 2|%endif
+%ifempty #|db 1|%else|db 2|%endif
+%ifid #|db 1|%else|db 2|%endif
+%rep 2#|db 1|%endrep
+~nasm-crashes %rep 2|db 1|%endrep#
+%macro m 0#|db 1|%endmacro|m
+~nasm-crashes %macro m 0|db 1|%endmacro#|m
+%macro m 1|db 1|%endmacro|m #
+%macro m 1|db %1|%endmacro|m #
+%macro m 0|db 1|%rotate 1#|%endmacro|m
+%error #
+%warning #|db 1
+%note #|db 1
+^%strlen n 'abc'#|db n
+%strcat n 'abc'#|db n
+^%substr n 'abc' 2#|db n
+%substr n 'abc'# 2|db n
+%defstr n #|db n
+%defstr n a#b|db n
+%deftok n '#'|db 1
+%line 5#|db 1
+%line 5+1 #|db 1
+%use smartalign#|db 1
+%include 'x'#
+%pragma #|db 1
+%pragma x #|db 1
+%clear #|db 1
+%defalias a b#|db 1
+%arg a:word#|db 1
+%stacksize flat#|db 1
+~nasm-crashes %exitrep #
+%define v(x) #|db 1
+%define v(x#) 1|db 1
+%define v# 1|db 1
+%xdefine v #|db 1
+%xdefine v a#|db 1
+^%unmacro m 1#|db 1
+%depend 'x'#|db 1
+%pathsearch n 'x'#|db n
+%local a:word#|db 1
+%else #
+%if 1|db 1|%endif #
+%if 1|db 1|%else #|db 2|%endif
+%if 1|db 1|%elif #|db 2|%endif
+^%if 0|db 1|%elif 1#|db 2|%endif
+db 1 ; #
+#
+nop#
+db 'a'#
+db #|db 1
+db '#'
+x: #
+%ifnum 5db 1|db 1|%else|db 2|%endif
+%ifnum 5db|db 1|%else|db 2|%endif
+%ifnum 5 1|db 1|%else|db 2|%endif
+%ifnum 5k|db 1|%else|db 2|%endif
+%ifnum 5k 1|db 1|%else|db 2|%endif
+%if 5k|db 1|%else|db 2|%endif
+%ifnum 09h|db 1|%else|db 2|%endif
+%ifnum 1.5|db 1|%else|db 2|%endif
+%ifnum 1.5 x|db 1|%else|db 2|%endif
+%ifnum x y|db 1|%else|db 2|%endif
+%ifnum - 5|db 1|%else|db 2|%endif
+%ifnum -5|db 1|%else|db 2|%endif
+%ifnum 8x|db 1|%else|db 2|%endif
+%ifstr 'a' 5k|db 1|%else|db 2|%endif
+%ifid a 5k|db 1|%else|db 2|%endif
+%ifid 5k|db 1|%else|db 2|%endif
+%iftoken 5k|db 1|%else|db 2|%endif
+%iftoken 1e+|db 1|%else|db 2|%endif
+%ifempty 5k|db 1|%else|db 2|%endif
+%ifidn 5k,5k|db 1|%else|db 2|%endif
+%ifdef a 5k|db 1|%else|db 2|%endif
+%ifctx 5k|db 1|%else|db 2|%endif
+%ifmacro a 5k|db 1|%else|db 2|%endif
+%ifenv 5k|db 1|%else|db 2|%endif
+%ifctx a|db 1|%else|db 2|%endif
+%ifctx|db 1|%else|db 2|%endif
+%push a|%ifctx|db 1|%else|db 2|%endif|%pop
+%push a|%ifctx a b|db 1|%else|db 2|%endif|%pop
+%push a|%ifctx b a|db 1|%else|db 2|%endif|%pop
+%push a|%ifctx b,a|db 1|%else|db 2|%endif|%pop
+%push a|%ifctx b 5|db 1|%else|db 2|%endif|%pop
+%push a|%ifctx a 5|db 1|%else|db 2|%endif|%pop
+%push a|%ifctx b 'a'|db 1|%else|db 2|%endif|%pop
+%ifctx 5|db 1|%else|db 2|%endif
+%ifctx 'a'|db 1|%else|db 2|%endif
+%push|%ifctx|db 1|%else|db 2|%endif|%pop
+%push|%ifctx a|db 1|%else|db 2|%endif|%pop
+%ifenv|db 1|%else|db 2|%endif
+%ifenv HOME|db 1|%else|db 2|%endif
+%ifenv %!HOME|db 1|%else|db 2|%endif
+%ifenv 'HOME'|db 1|%else|db 2|%endif
+%ifenv NOPE HOME|db 1|%else|db 2|%endif
+%ifenv NOPE,HOME|db 1|%else|db 2|%endif
+%ifenv NOPE 5|db 1|%else|db 2|%endif
+%ifenv HOME 5|db 1|%else|db 2|%endif
+%ifenv 5|db 1|%else|db 2|%endif
+%ifenv %!'HOME'|db 1|%else|db 2|%endif
+%ifenv %HOME|db 1|%else|db 2|%endif
+%ifenv ax|db 1|%else|db 2|%endif
+%ifenv +|db 1|%else|db 2|%endif
+%ifenv #|db 1|%else|db 2|%endif
+%ifctx #|db 1|%else|db 2|%endif
+%ifctx ax|db 1|%else|db 2|%endif
+%ifdefalias 5|db 1|%else|db 2|%endif
+%ifusable 5|db 1|%else|db 2|%endif
+%ifusing 5|db 1|%else|db 2|%endif
+%ifusable|db 1|%else|db 2|%endif
+%ifusing|db 1|%else|db 2|%endif
+%ifusable altreg x|db 1|%else|db 2|%endif
+%ifdirective 5|db 1|%else|db 2|%endif
+%ifdirective|db 1|%else|db 2|%endif
+%ifmacro 5|db 1|%else|db 2|%endif
+%ifmacro|db 1|%else|db 2|%endif
+%ifdefalias|db 1|%else|db 2|%endif
+%ifnum|db 1|%else|db 2|%endif
+%ifstr|db 1|%else|db 2|%endif
+%ifid|db 1|%else|db 2|%endif
+%iftoken|db 1|%else|db 2|%endif
+%ifnum +|db 1|%else|db 2|%endif
+%ifnum - - 5|db 1|%else|db 2|%endif
+%ifnum --5|db 1|%else|db 2|%endif
+%ifnum -5 x|db 1|%else|db 2|%endif
+%ifnum -1.5|db 1|%else|db 2|%endif
+%ifnum 5p|db 1|%else|db 2|%endif
+%ifnum ~5|db 1|%else|db 2|%endif
+%ifnum (5)|db 1|%else|db 2|%endif
+%if 5%2|db 1|%else|db 2|%endif
+%if 5 % 2|db 1|%else|db 2|%endif
+~elif %if 0|%elif 5%2|db 1|%else|db 2|%endif
+%ifdef a%1|db 1|%else|db 2|%endif
+%ifdef %%a|db 1|%else|db 2|%endif
+%macro m 1|%if 5%1|db 1|%endif|%endmacro|m 0
+%macro m 1|%ifidn %1,a|db 1|%endif|%endmacro|m a
+%if 0|%if 5%2|%endif|%endif|db 1
+%rep 2|%if 5%2|db 1|%endif|%endrep
+%ifdef %abs|db 1|%endif
+%ifdef %b2hs|db 1|%endif
+%ifdef __?BITS?__|db 1|%endif
+%ifdef %chr|db 1|%endif
+%ifdef %cond|db 1|%endif
+%ifdef %count|db 1|%endif
+%ifdef %depend|db 1|%endif
+%ifdef %eval|db 1|%endif
+%ifdef __?FILE?__|db 1|%endif
+%ifdef %find|db 1|%endif
+%ifdef %findi|db 1|%endif
+%ifdef __?FLOAT?__|db 1|%endif
+%ifdef __?float128h?__|db 1|%endif
+%ifdef __?float128l?__|db 1|%endif
+%ifdef __?float16?__|db 1|%endif
+%ifdef __?float32?__|db 1|%endif
+%ifdef __?float64?__|db 1|%endif
+%ifdef __?float8?__|db 1|%endif
+%ifdef __?float80e?__|db 1|%endif
+%ifdef __?float80m?__|db 1|%endif
+%ifdef __?FLOAT_DAZ?__|db 1|%endif
+%ifdef __?FLOAT_ROUND?__|db 1|%endif
+%ifdef %hex|db 1|%endif
+%ifdef %hs2b|db 1|%endif
+%ifdef __?ilog2c?__|db 1|%endif
+%ifdef __?ilog2e?__|db 1|%endif
+%ifdef __?ilog2f?__|db 1|%endif
+%ifdef __?ilog2w?__|db 1|%endif
+%ifdef __?infinity?__|db 1|%endif
+%ifdef %is|db 1|%endif
+%ifdef %isctx|db 1|%endif
+%ifdef %isdef|db 1|%endif
+%ifdef %isdefalias|db 1|%endif
+~ifdifi %ifdef %isdifi|db 1|%endif
+%ifdef %isdirective|db 1|%endif
+%ifdef %isempty|db 1|%endif
+%ifdef %isenv|db 1|%endif
+%ifdef %isfile|db 1|%endif
+%ifdef %isid|db 1|%endif
+%ifdef %isidn|db 1|%endif
+%ifdef %isidni|db 1|%endif
+%ifdef %ismacro|db 1|%endif
+%ifdef %isn|db 1|%endif
+%ifdef %isnctx|db 1|%endif
+%ifdef %isndef|db 1|%endif
+%ifdef %isndefalias|db 1|%endif
+~ifdifi %ifdef %isndifi|db 1|%endif
+%ifdef %isndirective|db 1|%endif
+%ifdef %isnempty|db 1|%endif
+%ifdef %isnenv|db 1|%endif
+%ifdef %isnfile|db 1|%endif
+%ifdef %isnid|db 1|%endif
+%ifdef %isnidn|db 1|%endif
+%ifdef %isnidni|db 1|%endif
+%ifdef %isnmacro|db 1|%endif
+%ifdef %isnnum|db 1|%endif
+%ifdef %isnstr|db 1|%endif
+%ifdef %isntoken|db 1|%endif
+%ifdef %isnum|db 1|%endif
+%ifdef %isnusable|db 1|%endif
+%ifdef %isnusing|db 1|%endif
+%ifdef %isstr|db 1|%endif
+%ifdef %istoken|db 1|%endif
+%ifdef %isusable|db 1|%endif
+%ifdef %isusing|db 1|%endif
+%ifdef __?LINE?__|db 1|%endif
+%ifdef %map|db 1|%endif
+%ifdef __?nan?__|db 1|%endif
+%ifdef __?NASM_HAS_IFDIRECTIVE?__|db 1|%endif
+%ifdef __?NASM_MAJOR?__|db 1|%endif
+%ifdef __?NASM_MINOR?__|db 1|%endif
+%ifdef __?NASM_PATCHLEVEL?__|db 1|%endif
+%ifdef __?NASM_SUBMINOR?__|db 1|%endif
+%ifdef __?NASM_VER?__|db 1|%endif
+%ifdef __?NASM_VERSION_ID?__|db 1|%endif
+%ifdef %null|db 1|%endif
+%ifdef %num|db 1|%endif
+%ifdef %ord|db 1|%endif
+%ifdef __?OUTPUT_FORMAT?__|db 1|%endif
+%ifdef __?PASS?__|db 1|%endif
+%ifdef %pathsearch|db 1|%endif
+%ifdef __?qnan?__|db 1|%endif
+%ifdef %realpath|db 1|%endif
+%ifdef __?SECT?__|db 1|%endif
+%ifdef %sel|db 1|%endif
+%ifdef %selbits|db 1|%endif
+%ifdef __?snan?__|db 1|%endif
+%ifdef %str|db 1|%endif
+%ifdef %strcat|db 1|%endif
+%ifdef %strlen|db 1|%endif
+%ifdef %substr|db 1|%endif
+%ifdef %tok|db 1|%endif
+%ifdef __?utf16?__|db 1|%endif
+%ifdef __?utf16be?__|db 1|%endif
+%ifdef __?utf16le?__|db 1|%endif
+%ifdef __?utf32?__|db 1|%endif
+%ifdef __?utf32be?__|db 1|%endif
+%ifdef __?utf32le?__|db 1|%endif
+%define a 1|db %[a
+%define a 1|db %[a,2
+%define a 1|db %[a+%[a],2
+%define a 1|db %[a] , %[a|db 3
+^%macro m 1|db %{1|%endmacro|m 1
+%macro m 1|db %{1,2|%endmacro|m 1
+%macro m 1+|db %{1,2|db 7|%endmacro|m 1
+^%macro m 1|db %1, %{1|%endmacro|m 5
+db 5 %{} 3
+%macro m 1|db 7 %{} %1|%endmacro|m 4
+%{
+~open-brace db %{
+db %[
+db %[]
+%[db] 5
+%{foo} 5
+%{5} 5
+db 5 %{a} 3
+%assign x 5 %{} 3|db x
+%define a 'abc|db 1
+%define a 'abc|db a
+%define a "abc|db 1
+%define a `abc|db 1
+%define a don't|db 1
+%macro m 0|db 'abc|%endmacro
+%macro m 0|db 'abc|%endmacro|m
+%macro m 1|db 1|%endmacro|m don't
+%if 0|db 'abc|%endif
+%if 0|don't|%else|db 1|%endif
+db 'abc
+%error don't
+%warning don't
+%note don't
+%ifidn 'a, 'a|db 1|%endif
+foo 'abc
+%null foo bar|db 1
+%null|db 1
+~nasm-hangs %define a 1|%defalias b a|%aliases off|%ifdef b|db 1|%else|db 2|%endif|%aliases on|db b
+%aliases|db 1
+%aliases foo|db 1
+%aliases 1|db 1
+%aliases OFF|db 1
+~nasm-hangs %aliases off|%defalias b a|%define a 1|%ifdef b|db 1|%else|db 2|%endif|%aliases on|db b
+%aliases off|%define a 1|%defalias b a|%define b 3|db a,b|%aliases on|db a,b
+~ifdifi %ifdifi a,B|db 1|%else|db 2|%endif
+~ifdifi %ifdifi a,A|db 1|%else|db 2|%endif
+%ifdif a,A|db 1|%else|db 2|%endif
+~ifdifi %if 0|%elifdifi a,b|db 1|%else|db 2|%endif
+%require|db 1
+db %str(1 , {2})
+db %str({1} , {2})
+db %str({1},2)
+db %str( 1 , 2 )
+db %str({ 1 })
+db %str({ 1 , 2 })
+db %str({1} x)
+db %strlen({'abc'})
+db %strlen( {'abc'} )
+db %strcat({'a'},{'b'})
+db %strcat({'a'} 'c',{'b'})
+db %null({1},{2}) 5
+db %num({1},{2},{3})
+db %count({1},{2,3})
+db %count({1} 2,{2,3})
+db %eval({1+1})
+db %eval({1}+1)
+db %eval(1+{1})
+db %tok({'1'})
+db %sel({1},{5},{6})
+db %sel(2,{5} ,{6})
+db %sel(2,{5} ,{6}+1)
+db %cond(1,{5,7},{6})
+db %cond(1,{5}+1,{6})
+db %find({'a'},{'b'},{'a'})
+db %substr({'abc'},{2})
+db %isidn({a},{a})
+db %isidn({a},a)
+db %isempty({})
+db %isempty( )
+db %hex({5})
+db %b2hs({'a'})
+db %ord({'a'},{1})
+db %chr({65},{66})
+db %chr({65}+1,{66})
+%define F(a) a+1|db %map(F,{1},{2})
+%define F(a,b) a+b|db %map(F:(3),{1},{2})
+db %str({1}, {2}, 3)
+db %str(1, {2}, {3})
+db %str()
+db %str( )
+db %str(  a   b )
+db %strlen({ abc })
+db %strlen( abc )
+db %strcat({ a },{b })
+db %strlen({ 'abc' })
+db %strlen({'abc' })
+db %strlen({ 'abc'})
+db %substr({ abc },1,9)
+db %find({ a},a,{ a})
+db %tok({ '1' })
+db %str({ 1} ,2)
+db %str(1 ,2 )
+db %str(,)
+db %str({},{})
+db %count()
+db %count( )
+db %count({})
+db %count(,)
+db %null() 1
+db %str({ %str(1) })
+%define Q {7}|db %str(Q)
+%define Q {7}|db %strlen(Q)
+%define Q {7}|db %sel(1,Q)
+%define Q 1,2|db %sel(2,3,4),%str(Q),%count(Q)
+db %is({1}=={1})
+db %is({1==1})
+db %is(1,2)
+db %isnum({5})
+db %isnum({ 5 })
+db %isnum(5,6)
+db %isstr({'a'})
+db %isid({a})
+~idn-spaces db %isidn(a , a)
+db %isidn({a,b},{a,b})
+db %isidn('a,b','a,b')
+db %istoken({a})
+db %istoken({a b})
+db %isempty({},{})
+db %isdef({a})
+db %isn({1})
+%define FOO|db %isdef(FOO)
+%define FOO|db %isdef({FOO})
+db %strcat({ a },{b})
+db %strcat({ a},{b })
+db %strcat({a},{b })
+db %strcat({a },{b})
+db %strcat({a },{ b})
+db %strcat({a }, b)
+db %strcat(a ,{b})
+db %strcat({a}, {b})
+db %strcat({a} , b)
+db %strcat(a,{b },c)
+db %strlen({abc })
+db %strlen({ abc})
+db %strlen( { abc})
+db %strlen({ abc} )
+db %find(a,{a })
+db %find(a,{ a})
+db %find({a },{ a})
+db %find({a },{a })
+db %find({a } ,{a })
+db %ord({ a},1)
+db %b2hs({ a},{ })
+db %b2hs(ab,{ c })
+db %b2hs(ab,{:})
+db %b2hs(ab,c)
+db %hs2b({ 61 },{6 2})
+db %tok({ '1'})
+db %tok({'1' })
+db %tok(1)
+db %findi(a,{ A})
+db %hs2b(616)
+db %hs2b(6)
+db %hs2b('6 16 1')
+db %hs2b('6z')
+db %hs2b('61,62-6-3')
+db %hs2b(6,1)
+db %str('a')
+db %str({'a' })
+db %str({ 'a'})
+db %str('a' 'b')
+db %b2hs(ab,{ })
+db %b2hs(ab, )
+db %b2hs(ab ,c)
+db %substr({abc },1,9)
+db %substr(abc ,1,9)
+db %substr( abc ,1,9)
+db %substr({ abc},1,9)
+db %substr({ abc } ,1,9)
+db %strcat({a },{ b },{ c },{ d })
+db %strcat(a , b , c , d )
+db %strcat({a} ,{ b} ,{ c} ,{ d} )
+db %strcat({a },b,c)
+db %strcat(a,{b },{c })
+db %strcat(a,{ b},{ c})
+db %find(a ,a)
+db %find(a ,a )
+db %find(a,a ,a)
+db %find(a ,a ,a)
+db %find({a },z,{a },a)
+db %find({ a},z,{ a},a)
+db %ord(a ,2)
+db %ord({a },2)
+db %tok({1 })
+db %tok({1 2})
+db %b2hs(a ,{:})
+db %b2hs({ab },{:})
+db %b2hs({ab },c)
+db %b2hs({ab },{ c})
+db %b2hs({ab },{ })
+db %b2hs({ab},{  })
+db %b2hs(ab ,{ })
+db %b2hs(ab,{c })
+db %strcat(a ,)
+db %strcat(,b)
+db %strcat({ },b)
+db %strcat({ },{ })
+db %strcat({ },{ },{ })
+db %strcat(a,{ },{ },b)
+db %strcat({a },{},{b})
+db %strcat('a' ,'b')
+db %strcat('a',{ 'b'})
+db %strcat({'a' },'b')
+%define F(&a,&b) a,b|db F({a },{ b })
+%define F(&a,&b) a,b|db F(a , b )
+%define F(&a,&b) a,b|db F({ a } , { b } )
+%define F(a,b) %str(a),%str(b)|db F({ a } , { b } )
+%define F(a,b) %strcat(a,b)|db F({ a } , { b } )
+%define F(&!a,&b) a,0,b|db F({ a } , { b } )
+%define F(&!a,&!b) a,0,b|db F( a , b )
+%define F(&a,&!b) a,0,b|db F(a , b )
+%define F(&a,&!b) a,0,b|db F(a ,b)
+%define F(&&a,&&b) a,0,b|db F('a' ,'b')
+%define F(&&a,&&b) a,0,b|db F('a','b' )
+%define F(&a,&b+) a,0,b|db F({ a } , { b } ,{ c })
+%define F(&a,b+) a,0,%str(b)|db F({ a } , { b } ,{ c })
+%define F(a) %str(a)|db F({ a } )
+%define F(a,b) %str([a b])|db F(1 , 2 )
+db %hs2b(g)
+db %hs2b('0x12')
+db %hs2b('1g2')
+db %hs2b('Ff')
+db %str(`a\x20b`)
+db %str(`a\n`)
+db %str(%chr(10))
+db %str(%chr(200))
+db %strcat(`a\n`,`\``)
+db %strlen(`a\x20b` 1)
+%defstr S `a\tb`|db S
+%xdefine S `a\tb`|%defstr T S|db T
+%substr S `a\tb\n` 2,2|db S|db %str(S)
+%strcat S `a\tb\n` 'c'|db S|db %str(S)
+%ifidn `a\x62`,"ab"|db 1|%endif
+%ifidn `a\n`,`a\x0a`|db 1|%endif
+db %isidn(`a\n`,`a\x0a`)
+db %tok(`a\x0a`),1|a:
+%macro m 1|db %str(%1)|%endmacro|m `x\t`
+%defstr v __?ALIGNMODE?__|%ifdef __?ALIGNMODE?__|db 1|%endif
+%defstr v __?BITS?__|%ifdef __?BITS?__|db 1|%endif
+%defstr v __?DEBUG_FORMAT?__|%ifdef __?DEBUG_FORMAT?__|db 1|%endif
+%defstr v __?DEFAULT?__|%ifdef __?DEFAULT?__|db 1|%endif
+%defstr v __?FILE?__|%ifdef __?FILE?__|db 1|%endif
+%defstr v __?FLOAT?__|%ifdef __?FLOAT?__|db 1|%endif
+%defstr v __?FLOAT_DAZ?__|%ifdef __?FLOAT_DAZ?__|db 1|%endif
+%defstr v __?FLOAT_ROUND?__|%ifdef __?FLOAT_ROUND?__|db 1|%endif
+%defstr v __?Infinity?__|%ifdef __?Infinity?__|db 1|%endif
+%defstr v __?LINE?__|%ifdef __?LINE?__|db 1|%endif
+%defstr v __?NASM_HAS_IFDIRECTIVE?__|%ifdef __?NASM_HAS_IFDIRECTIVE?__|db 1|%endif
+%defstr v __?NASM_MAJOR?__|%ifdef __?NASM_MAJOR?__|db 1|%endif
+%defstr v __?NASM_MINOR?__|%ifdef __?NASM_MINOR?__|db 1|%endif
+%defstr v __?NASM_PATCHLEVEL?__|%ifdef __?NASM_PATCHLEVEL?__|db 1|%endif
+%defstr v __?NASM_SNAPSHOT?__|%ifdef __?NASM_SNAPSHOT?__|db 1|%endif
+%defstr v __?NASM_SUBMINOR?__|%ifdef __?NASM_SUBMINOR?__|db 1|%endif
+%defstr v __?NASM_VER?__|%ifdef __?NASM_VER?__|db 1|%endif
+%defstr v __?NASM_VERSION_ID?__|%ifdef __?NASM_VERSION_ID?__|db 1|%endif
+%defstr v __?NaN?__|%ifdef __?NaN?__|db 1|%endif
+%defstr v __?OUTPUT_FORMAT?__|%ifdef __?OUTPUT_FORMAT?__|db 1|%endif
+%defstr v __?PASS?__|%ifdef __?PASS?__|db 1|%endif
+%defstr v __?QNaN?__|%ifdef __?QNaN?__|db 1|%endif
+%defstr v __?SECT?__|%ifdef __?SECT?__|db 1|%endif
+%defstr v __?SNaN?__|%ifdef __?SNaN?__|db 1|%endif
+%defstr v __?USE_ALTREG?__|%ifdef __?USE_ALTREG?__|db 1|%endif
+%defstr v __?USE_package?__|%ifdef __?USE_package?__|db 1|%endif
+%defstr v __?bfloat16?__|%ifdef __?bfloat16?__|db 1|%endif
+%defstr v __?float128h?__|%ifdef __?float128h?__|db 1|%endif
+%defstr v __?float128l?__|%ifdef __?float128l?__|db 1|%endif
+%defstr v __?float16?__|%ifdef __?float16?__|db 1|%endif
+%defstr v __?float32?__|%ifdef __?float32?__|db 1|%endif
+%defstr v __?float64?__|%ifdef __?float64?__|db 1|%endif
+%defstr v __?float80e?__|%ifdef __?float80e?__|db 1|%endif
+%defstr v __?float80m?__|%ifdef __?float80m?__|db 1|%endif
+%defstr v __?float8?__|%ifdef __?float8?__|db 1|%endif
+%defstr v __?foo?__|%ifdef __?foo?__|db 1|%endif
+%defstr v __?utf16?__|%ifdef __?utf16?__|db 1|%endif
+%defstr v __?utf16be?__|%ifdef __?utf16be?__|db 1|%endif
+%defstr v __?utf16le?__|%ifdef __?utf16le?__|db 1|%endif
+%defstr v __?utf32?__|%ifdef __?utf32?__|db 1|%endif
+%defstr v __?utf32be?__|%ifdef __?utf32be?__|db 1|%endif
+%defstr v __?utf32le?__|%ifdef __?utf32le?__|db 1|%endif
+%macro f 1|db 1|%endmacro|%unimacro f 1|f 0
+%macro f 1|db 1|%endmacro|%unimacro F 1|f 0
+%imacro f 1|db 1|%endmacro|%unmacro f 1|f 0
+%imacro f 1|db 1|%endmacro|%unmacro F 1|f 0
+%imacro f 1|db 1|%endmacro|%unimacro F 1|f 0
+%imacro f 1|db 1|%endmacro|%unimacro f 1|f 0
+%macro F 1|db 1|%endmacro|%imacro f 1|db 2|%endmacro|%unimacro F 1|F 0
+%macro F 1|db 1|%endmacro|%imacro f 1|db 2|%endmacro|%unimacro f 1|F 0
+%imacro f 1|db 1|%endmacro|%macro f 1|db 2|%endmacro|%unmacro f 1|f 0
+%imacro f 1|db 1|%endmacro|%macro f 1|db 2|%endmacro|%unimacro f 1|f 0
+%imacro f 1|db 1|%endmacro|%macro f 1|db 2|%endmacro|%macro f 1|db 3|%endmacro|%unmacro f 1|f 0
+%macro f 1|db 1|%endmacro|%macro f 1|db 2|%endmacro|%macro f 1|db 3|%endmacro|%unmacro f 1|f 0
+%macro f 1|db 1|%endmacro|%macro f 1-2|db 2|%endmacro|%macro f 1|db 3|%endmacro|%unmacro f 1|f 0
+%macro f 1|db 1|%endmacro|%ifmacro F|db 5|%endif
+%imacro f 1|db 1|%endmacro|%ifmacro F|db 5|%endif
+%imacro f 1|db 1|%endmacro|%ifmacro F 2|db 5|%endif
+%imacro f 1|db 1|%endmacro|%macro F 2|db 1|%endmacro|%ifmacro F 1|db 5|%endif
+%macro f 1|db 1|%endmacro|%macro f 3|db 2|%endmacro|f 0
+%macro f 1|db 1|%endmacro|%imacro f 3|db 2|%endmacro|f 0
+%macro f 1|db 1|%endmacro|%imacro f 1-3|db 2|%endmacro|f 0
+%macro f 1-*|db 1|%endmacro|%macro f 1+|db 2|%endmacro|f 0,1
+%macro f 1-*|db 1|%endmacro|%macro f 0|db 2|%endmacro|f 0,1
+%macro f 1-*|db 1|%endmacro|%macro f 0-1|db 2|%endmacro|f 0,1
+%imacro f 1|db 1|%endmacro|%imacro f 1|db 2|%endmacro|f 0
+%imacro f 1|db 1|%endmacro|%macro f 1|db 2|%endmacro|f 0
+%imacro f 1|db 1|%endmacro|%macro F 1|db 2|%endmacro|f 0
+%imacro f 1|db 1|%endmacro|%ifmacro f|db 5|%endif
+%imacro F 1|db 1|%endmacro|%ifmacro f|db 5|%endif
+%imacro F 1|db 1|%endmacro|%ifmacro F|db 5|%endif
+%imacro F 1|db 1|%endmacro|%ifmacro F 1|db 5|%endif
+%imacro F 1|db 1|%endmacro|%ifmacro f 1|db 5|%endif
+^%imacro f 1|db 1|%endmacro|%imacro F 1|db 1|%endmacro|%ifmacro F 1|db 5|%endif
+%macro f 1|db 1|%endmacro|%imacro F 2|db 1|%endmacro|%ifmacro f 2|db 5|%endif
+%imacro f 1|db 1|%endmacro|%imacro F 1|db 2|%endmacro|%unimacro f 1|f 0
+%imacro f 1|db 1|%endmacro|%imacro F 1|db 2|%endmacro|%unimacro F 1|f 0
+%define a 'abc
+; it's fine
+%define f(x) x|db f(1,2)
+%define f(x) x|db f()
+%define f(x,y) x|db f(1)
+%define f(x) x|db f|f:
+%idefine F(x) 2|%define f(x) x|db f(1),F(1)
+%idefine F 2|%define f 1|db f,F
+%define f 1|%idefine F 2|db f,F
+%define f(x,y) y|%define f(x+) x|db f(1,2)
+%define f(x) x|%define f 5|db f
+%define f 5|%define f(x) x|db f(1)
+%if 1|%else|%elif 1|%endif
+%if 1|%else|%else|%endif
+%if 0|%else|db 1|%else|db 2|%endif
+a equ 5|a equ 6
+a: nop|a: nop
+section .text align=3
+section .data align=3|db 1
+section foo align=6
+[section .text align=3]
+^bits 32 foo
+^[bits 32 foo]
+%pragma foo bar
+%pragma elf64 foo
+%pragma
+%pragma asm bar
+%pragma output foo
+%pragma preproc foo
+%pragma list foo
+%pragma limit foo 5
+%pragma limit passes foo
+[warning +foo]
+bits 32|o64 mov eax,ebx
+%rep 0|nop|%endrep foo
+%macro m 0|%endmacro foo
+%macro m 0 foo|%endmacro
+%macro m 0|%endmacro|m|%undef m|%unmacro m 5
+%unmacro zz 0
+%undef zz
+%undef zz foo
+%ifdef a b|%endif
+%ifndef|%endif
+%ifctx|%endif
+%push|%pop foo
+^%push a b
+%pop
+%strlen a
+%assign a
+%assign a 1 2
+%error foo
+%warning foo
+%note foo
+%rotate 1
+~nasm-crashes %exitrep
+%exitmacro
+%endrep
+%line 5
+%use foo
+%use altreg foo
+%include "zz"
+%define
+%define 5 6
+%defstr
+~takes-more %local a:dword
+%stacksize foo
+%stacksize flat|%arg a:dword
+section .foo bar
+section .foo bar=5
+section .text exec|section .text noexec
+section .foo exec|section .foo noexec
+section .bss|db 1
+section .foo nobits|db 1|resb 1
+section .foo|resb 1
+;lines elf64
+~nasm-hangs %define a 1|%push x|%define %$c 1|%clear global define|%ifdef a|db 1|%endif|%ifdef %$c|db 2|%endif|%pop
+~nasm-hangs %define a 1|%clear global|%ifdef a|db 1|%endif
+~nasm-hangs %define a 1|%clear global foo|%ifdef a|db 1|%endif
+%ifdirective default|db 1|%endif|%ifdirective float|db 2|%endif|%ifdirective extern|db 3|%endif|%ifdirective bits|db 4|%endif
+%ifdirective segment|db 1|%endif|%ifdirective global|db 2|%endif|%ifdirective org|db 3|%endif|%ifdirective cpu|db 4|%endif
+%ifdirective use32|db 1|%endif|%ifdirective static|db 2|%endif|%ifdirective required|db 3|%endif|%ifdirective common|db 4|%endif
+~nasm-hangs %define a 1|%push x|%define %$c 1|%clear global define|%ifdef a|db 1|%endif|%ifdef %$c|db 2|%endif
+~clear %clear|extern foo
+common a 5:4
+static a|a:

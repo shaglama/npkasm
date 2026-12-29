@@ -1,0 +1,170 @@
+// The parser's own words: what begins a statement, what can stand in front
+// of an operand, and the directives. A name's word is looked up once and
+// kept with the name (NameEntry.stmt), so the parser compares numbers.
+//
+// Each of these can still be a symbol's name when a $ stands in front of it.
+
+mod:keywords;
+
+use "../contracts/handles.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/tokens.npk".*;
+use "../source/intern.npk".*;
+
+pub fixed int64:KW_NONE = 0i64;
+
+// Data and reservations. The element widths are in width_of below.
+pub fixed int64:KW_DB      = 1i64;
+pub fixed int64:KW_DZ      = 8i64;
+pub fixed int64:KW_RESB    = 9i64;
+pub fixed int64:KW_RESZ    = 16i64;
+pub fixed int64:KW_INCBIN  = 17i64;
+pub fixed int64:KW_TIMES   = 18i64;
+
+// Prefixes.
+pub fixed int64:KW_LOCK     = 19i64;
+pub fixed int64:KW_REP      = 20i64;
+pub fixed int64:KW_REPE     = 21i64;
+pub fixed int64:KW_REPZ     = 22i64;
+pub fixed int64:KW_REPNE    = 23i64;
+pub fixed int64:KW_REPNZ    = 24i64;
+pub fixed int64:KW_XACQUIRE = 25i64;
+pub fixed int64:KW_XRELEASE = 26i64;
+pub fixed int64:KW_BND      = 27i64;
+pub fixed int64:KW_NOBND    = 28i64;
+pub fixed int64:KW_NOTRACK  = 29i64;
+pub fixed int64:KW_WAIT     = 30i64;
+pub fixed int64:KW_A16      = 31i64;
+pub fixed int64:KW_A32      = 32i64;
+pub fixed int64:KW_A64      = 33i64;
+pub fixed int64:KW_O16      = 34i64;
+pub fixed int64:KW_O32      = 35i64;
+pub fixed int64:KW_O64      = 36i64;
+
+// Structures.
+pub fixed int64:KW_STRUC    = 37i64;
+pub fixed int64:KW_ENDSTRUC = 38i64;
+pub fixed int64:KW_ISTRUC   = 39i64;
+pub fixed int64:KW_AT       = 40i64;
+pub fixed int64:KW_IEND     = 41i64;
+
+// Directives, with or without brackets around them.
+pub fixed int64:KW_SECTION   = 42i64;
+pub fixed int64:KW_SEGMENT   = 43i64;
+pub fixed int64:KW_ABSOLUTE  = 44i64;
+pub fixed int64:KW_GLOBAL    = 45i64;
+pub fixed int64:KW_WEAK      = 46i64;
+pub fixed int64:KW_EXTERN    = 47i64;
+pub fixed int64:KW_REQUIRED  = 48i64;
+pub fixed int64:KW_STATIC    = 49i64;
+pub fixed int64:KW_COMMON    = 50i64;
+pub fixed int64:KW_BITS      = 51i64;
+pub fixed int64:KW_USE16     = 52i64;
+pub fixed int64:KW_USE32     = 53i64;
+pub fixed int64:KW_USE64     = 54i64;
+pub fixed int64:KW_DEFAULT   = 55i64;
+pub fixed int64:KW_ORG       = 56i64;
+pub fixed int64:KW_ALIGN     = 57i64;
+pub fixed int64:KW_ALIGNB    = 58i64;
+pub fixed int64:KW_SECTALIGN = 59i64;
+pub fixed int64:KW_CPU       = 60i64;
+pub fixed int64:KW_FLOAT     = 61i64;
+pub fixed int64:KW_OSABI     = 62i64;
+pub fixed int64:KW_ALIGNMODE = 63i64;   // only after %use smartalign
+
+// Directives that need their brackets; elsewhere these are plain names.
+pub fixed int64:KW_LIST      = 64i64;
+pub fixed int64:KW_WARNING   = 65i64;
+pub fixed int64:KW_MAP       = 66i64;
+pub fixed int64:KW_DEBUG     = 67i64;
+pub fixed int64:KW_DOLLARHEX = 68i64;
+pub fixed int64:KW_PREFIX    = 69i64;   // for symbols other files see
+pub fixed int64:KW_GPREFIX   = 70i64;
+pub fixed int64:KW_SUFFIX    = 71i64;
+pub fixed int64:KW_POSTFIX   = 72i64;
+pub fixed int64:KW_GSUFFIX   = 73i64;
+pub fixed int64:KW_GPOSTFIX  = 74i64;
+pub fixed int64:KW_LPREFIX   = 75i64;   // and for the others
+pub fixed int64:KW_LSUFFIX   = 76i64;
+pub fixed int64:KW_LPOSTFIX  = 77i64;
+pub fixed int64:KW_PRAGMA    = 78i64;
+
+// Words inside a statement.
+pub fixed int64:KW_EQU     = 79i64;
+pub fixed int64:KW_BYTE    = 80i64;     // to KW_ZWORD, the sizes
+pub fixed int64:KW_WORD    = 81i64;
+pub fixed int64:KW_DWORD   = 82i64;
+pub fixed int64:KW_QWORD   = 83i64;
+pub fixed int64:KW_ZWORD   = 87i64;
+pub fixed int64:KW_STRICT  = 88i64;
+pub fixed int64:KW_SHORT   = 89i64;
+pub fixed int64:KW_NEAR    = 90i64;
+pub fixed int64:KW_FAR     = 91i64;
+pub fixed int64:KW_TO      = 92i64;
+pub fixed int64:KW_REL     = 93i64;
+pub fixed int64:KW_ABS     = 94i64;
+pub fixed int64:KW_NOSPLIT = 95i64;
+pub fixed int64:KW_WRT     = 96i64;
+pub fixed int64:KW_SEG     = 97i64;
+pub fixed int64:KW_DUP     = 98i64;
+pub fixed int64:KW_PTR     = 99i64;     // what %use masm makes of ptr
+fixed int64:KEYWORDS = 99i64;
+
+func:keyword_text = string(int64:i) never fails {
+    string[99]:words = [
+        "db", "dw", "dd", "dq", "dt", "do", "dy", "dz",
+        "resb", "resw", "resd", "resq", "rest", "reso", "resy", "resz", "incbin", "times",
+        "lock", "rep", "repe", "repz", "repne", "repnz", "xacquire", "xrelease", "bnd", "nobnd", "notrack", "wait",
+        "a16", "a32", "a64", "o16", "o32", "o64",
+        "struc", "endstruc", "istruc", "at", "iend",
+        "section", "segment", "absolute", "global", "weak", "extern", "required", "static", "common",
+        "bits", "use16", "use32", "use64", "default", "org", "align", "alignb", "sectalign",
+        "cpu", "float", "osabi", "alignmode",
+        "list", "warning", "map", "debug", "dollarhex", "prefix", "gprefix", "suffix", "postfix",
+        "gsuffix", "gpostfix", "lprefix", "lsuffix", "lpostfix", "pragma",
+        "equ", "byte", "word", "dword", "qword", "tword", "oword", "yword", "zword",
+        "strict", "short", "near", "far", "to", "rel", "abs", "nosplit", "wrt", "seg", "dup", "__?masm_ptr?__" ];
+    pass words[i - 1i64] + "";
+};
+
+// Whether %ifdirective knows a name that has no % in front: the directives
+// that stand in [brackets], and what NASM calls pseudo-instructions.
+pub func:is_directive = bool(Session->:s, Tok:t) never fails {
+    int64:kw = raw keyword(s, t);
+    if ((kw >= KW_DB && kw <= KW_DZ) || (kw >= KW_RESB && kw <= KW_RESZ) || kw == KW_INCBIN || kw == KW_EQU) { pass true; }
+    bool:flat = s.opt.format == OutFormat.Bin;
+    if (kw == KW_ORG || kw == KW_MAP) { pass flat; }
+    if (kw == KW_OSABI) { pass !flat; }
+    pass (kw >= KW_SECTION && kw <= KW_COMMON) || kw == KW_BITS || kw == KW_DEFAULT || kw == KW_SECTALIGN || kw == KW_CPU ||
+         kw == KW_FLOAT || kw == KW_LIST || kw == KW_WARNING || kw == KW_DEBUG || kw == KW_DOLLARHEX || (kw >= KW_PREFIX && kw <= KW_PRAGMA);
+};
+
+// Bytes in an element of db..dz, in a unit of resb..resz, or in what a
+// size word names. 0 for any other word.
+pub func:width_of = int64(int64:kw) pure never fails {
+    int64:which = 0i64 - 1i64;
+    if (kw >= KW_DB && kw <= KW_DZ) { which = kw - KW_DB; }
+    else if (kw >= KW_RESB && kw <= KW_RESZ) { which = kw - KW_RESB; }
+    else if (kw >= KW_BYTE && kw <= KW_ZWORD) { which = kw - KW_BYTE; }
+    if (which < 0i64) { pass 0i64; }
+    if (which == 4i64) { pass 10i64; }
+    pass is (which < 4i64) : 1i64 << which : 16i64 << (which - 5i64);
+};
+
+pub func:keyword_of = int64(Session->:s, StrId:name) never fails {
+    int32:known = s.names[name.i].stmt;
+    if (known != NOT_LOOKED_UP) { pass known => int64; }
+    StrId:low = raw fold_of(s, name);
+    int64:code = KW_NONE;
+    if (s.names[low.i].len <= 14i64) {
+        for (int64:i in 1i64...KEYWORDS + 1i64) { if (raw name_reads(s, low, raw keyword_text(i))) { code = i; break; } }
+    }
+    s.names[name.i].stmt = code =>! int32;
+    pass code;
+};
+
+// The word a token is, or KW_NONE.
+pub func:keyword = int64(Session->:s, Tok:t) never fails {
+    if (t.kind != TokKind.Ident || t.escaped) { pass KW_NONE; }
+    pass raw keyword_of(s, is (t.num != 0u64) : StrId{ i: t.num =>! int64 } : raw intern_at(s, t.text_off, t.text_len));
+};

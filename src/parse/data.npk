@@ -1,0 +1,195 @@
+// What stands behind db and its kin: numbers, strings, floats, ? and lists
+// repeated with dup, as NASM's manual writes them in section 3.2.1.
+//
+//     value  := expression | string | float | ? | list | type value
+//     list   := count dup [type] [%] ( value, ... )
+//             | type [%] ( value, ... ) | % ( value, ... )
+
+mod:data;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/tokens.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../source/diag.npk".*;
+use "../lex/keywords.npk".*;
+use "./expr.npk".*;
+
+func:push_item = NIL(Session->:s, DataKind:kind, int64:width, ExprId:e, int64:off, int64:len, Loc:loc) never fails {
+    drop list_push(@s.data_items, DataItem{
+        kind: kind, wrt: WrtKind.None, width: width =>! int8, expr: e, str_off: off, str_len: len, loc: loc });
+    pass NIL;
+};
+
+pub func:push_value = NIL(Session->:s, int64:width, ExprId:e, Loc:loc) never fails {
+    drop push_item(s, DataKind.ExprItem, width, e, 0i64, 0i64, loc);
+    pass NIL;
+};
+
+// The number of bytes from which on an `align` jumps over its padding.
+pub func:push_padding = NIL(Session->:s, int64:jump, Loc:loc) never fails {
+    drop push_item(s, DataKind.HoleItem, 1i64, NO_EXPR, jump, 0i64, loc);
+    pass NIL;
+};
+
+pub func:push_string = NIL(Session->:s, int64:width, int64:off, int64:len, Loc:loc) never fails {
+    drop push_item(s, DataKind.StrItem, width, NO_EXPR, off, len, loc);
+    pass NIL;
+};
+
+// Whether a value ends at `pos`: whatever comes next isn't part of it.
+func:value_ends = bool(List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    TokKind:k = (raw peek(toks, pos, stop)).kind;
+    pass pos >= stop || k == TokKind.Comma || k == TokKind.RParen || k == TokKind.Newline;
+};
+
+// 33p or 0p33, decimal digits packed two to a byte.
+pub func:is_bcd = bool(Session->:s, Tok:t) never fails {
+    if (t.kind != TokKind.BadNum || t.text_len < 2i64) { pass false; }
+    int64:from = 0i64;
+    int64:fin = t.text_len;
+    if ((s.text[t.text_off + fin - 1i64] | 32u8) == 112u8) { fin -= 1i64; }
+    else if (s.text[t.text_off] == 48u8 && (s.text[t.text_off + 1i64] | 32u8) == 112u8) { from = 2i64; }
+    else { pass false; }
+    if (from >= fin) { pass false; }
+    for (int64:i in from...fin) {
+        uint8:c = s.text[t.text_off + i];
+        if ((c < 48u8 || c > 57u8) && c != 95u8) { pass false; }
+    }
+    pass true;
+};
+
+// A float or packed decimal, its sign with it. False when none stands here.
+func:take_float = bool(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, int64:width) never fails {
+    int64:p = <-pos;
+    bool:minus = false;
+    Tok:t = raw peek(toks, p, stop);
+    Loc:loc = t.loc;
+    while (p < stop && (t.kind == TokKind.Minus || t.kind == TokKind.Plus)) decreases stop - p {
+        if (t.kind == TokKind.Minus) { minus = !minus; }
+        p += 1i64;
+        t = raw peek(toks, p, stop);
+    }
+    int64:special = raw special_float(s, t);
+    if (raw is_bcd(s, t)) {
+        if (width != 10i64) { drop err(s, loc, SYN_TOKEN, "packed decimal goes with dt only"); }
+        drop push_item(s, is (minus) : DataKind.MinusBcd : DataKind.BcdItem, width, NO_EXPR, t.text_off, t.text_len, loc);
+    } else if (t.kind == TokKind.FloatLit || special != 0i64) {
+        drop push_item(s, is (minus) : DataKind.MinusFloat : DataKind.FloatItem, width, ExprId{ i: special },
+                       t.text_off, t.text_len, loc);
+    } else { pass false; }
+    <-pos = p + 1i64;
+    pass true;
+};
+
+func:is_open = bool(List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    TokKind:k = (raw peek(toks, pos, stop)).kind;
+    pass k == TokKind.LParen || (k == TokKind.Mod && (raw peek(toks, pos + 1i64, stop)).kind == TokKind.LParen);
+};
+
+// The size words in front of a value, of which the last counts: how wide it
+// is, or `width` when there are none.
+pub func:take_sizes = int64(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, int64:width) never fails {
+    while (true) unbounded {                    // each turn takes a word
+        int64:kw = raw keyword(s, raw peek(toks, <-pos, stop));
+        if (kw < KW_BYTE || kw > KW_ZWORD) { pass width; }
+        width = raw width_of(kw);
+        <-pos += 1i64;
+    }
+    pass width;
+};
+
+// [type] [%] ( value, ... ), repeated `times` over.
+func:parse_list = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, int64:width, ExprId:times, Loc:loc) never fails {
+    int64:start = <-pos;
+    width = raw take_sizes(s, toks, pos, stop, width);
+    if (<-pos > start && raw value_ends(toks, <-pos, stop)) { pass NIL; }
+    if (!(raw is_open(toks, <-pos, stop))) {
+        drop err(s, (raw peek(toks, <-pos, stop)).loc, SYN_TOKEN, "a list in ( ) was wanted here");
+        <-pos = stop;
+        pass NIL;
+    }
+    if ((raw peek(toks, <-pos, stop)).kind == TokKind.Mod) { <-pos += 1i64; }
+    <-pos += 1i64;
+    int64:group = s.data_items.count;
+    drop push_item(s, DataKind.GroupItem, width, times, 0i64, 0i64, loc);
+    if (s.nesting >= 200i64) {
+        drop err(s, loc, SYN_TOKEN, "there are too many lists inside one another");
+        <-pos = stop;
+        pass NIL;
+    }
+    s.nesting += 1i64;
+    drop parse_values(s, toks, pos, stop, width);
+    s.nesting -= 1i64;
+    if ((raw peek(toks, <-pos, stop)).kind == TokKind.RParen) { <-pos += 1i64; }
+    else { drop err(s, loc, SYN_TOKEN, "( wants its )"); }
+    s.data_items[group].str_len = s.data_items.count - group - 1i64;
+    pass NIL;
+};
+
+// One value of a line. A size word with nothing behind it is none, when it's
+// the last thing on its line or in its list.
+func:parse_value = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, int64:width) never fails {
+    Loc:loc = (raw peek(toks, <-pos, stop)).loc;
+    int64:start = <-pos;
+    width = raw take_sizes(s, toks, pos, stop, width);
+    Tok:t = raw peek(toks, <-pos, stop);
+    if (<-pos > start) {
+        if (raw is_open(toks, <-pos, stop)) { drop parse_list(s, toks, pos, stop, width, NO_EXPR, loc); pass NIL; }
+        if (<-pos >= stop || t.kind == TokKind.RParen) { pass NIL; }
+    }
+    if (t.kind == TokKind.Question) {
+        <-pos += 1i64;
+        drop push_item(s, DataKind.HoleItem, width, NO_EXPR, 0i64, 0i64, loc);
+        pass NIL;
+    }
+    if (t.kind == TokKind.Mod && raw is_open(toks, <-pos, stop)) {
+        drop parse_list(s, toks, pos, stop, width, NO_EXPR, loc);
+        pass NIL;
+    }
+    start = <-pos;
+    if (raw take_float(s, toks, pos, stop, width)) { pass NIL; }
+    // A string by itself is its bytes; in an expression it's a number.
+    int64:off = 0i64;
+    int64:len = 0i64;
+    if (raw read_string(s, toks, pos, stop, @off, @len)) {
+        if (raw value_ends(toks, <-pos, stop)) { drop push_string(s, width, off, len, loc); pass NIL; }
+        <-pos = start;
+    }
+    ExprId:e = raw parse_expr(s, toks, pos, stop, 0i64);
+    if ((raw keyword(s, raw peek(toks, <-pos, stop))) == KW_DUP) {
+        <-pos += 1i64;
+        drop parse_list(s, toks, pos, stop, width, raw as_count(s, e, loc, false), loc);
+        pass NIL;
+    }
+    if (width > 8i64) { drop err(s, loc, SYN_TOKEN, "an integer fills at most 8 bytes: a float or a string was wanted here"); }
+    drop push_value(s, width, e, loc);
+    int64:at = s.data_items.count - 1i64;
+    WrtKind:wrt = raw parse_wrt(s, toks, pos, stop);
+    s.data_items[at].wrt = wrt;
+    pass NIL;
+};
+
+// Values with commas between them, up to the line's end or a ). An empty one
+// after the last comma counts for nothing.
+func:parse_values = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, int64:width) never fails {
+    while ((<-pos) < stop && (raw peek(toks, <-pos, stop)).kind != TokKind.RParen) unbounded {
+        drop parse_value(s, toks, pos, stop, width);
+        if ((raw peek(toks, <-pos, stop)).kind != TokKind.Comma) { break; }
+        <-pos += 1i64;
+    }
+    pass NIL;
+};
+
+// Everything behind db..dz, as statement `stmt`'s items.
+pub func:parse_data = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, StmtId:stmt, int64:width) never fails {
+    int64:first = s.data_items.count;
+    Loc:loc = s.stmts[stmt.i].loc;
+    drop parse_values(s, toks, pos, stop, width);
+    s.stmts[stmt.i].data_first = first;
+    s.stmts[stmt.i].data_count = s.data_items.count - first;
+    if (s.data_items.count == first) { drop err(s, loc, SYN_NO_DATA, ""); }
+    pass NIL;
+};

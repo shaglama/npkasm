@@ -24,6 +24,8 @@ func:kind_name = string(TokKind:k) never fails {
         (TokKind.Ident) { pass "Ident"; }, (TokKind.Number) { pass "Number"; },
         (TokKind.FloatLit) { pass "FloatLit"; }, (TokKind.Str) { pass "Str"; },
         (TokKind.Reg) { pass "Reg"; }, (TokKind.PpName) { pass "PpName"; },
+        (TokKind.BadNum) { pass "BadNum"; }, (TokKind.Bad) { pass "Bad"; },
+        (TokKind.LBrace) { pass "LBrace"; }, (TokKind.RBrace) { pass "RBrace"; },
         (TokKind.Param) { pass "Param"; }, (TokKind.ParamLabel) { pass "ParamLabel"; },
         (TokKind.ParamRange) { pass "ParamRange"; }, (TokKind.CondPos) { pass "CondPos"; },
         (TokKind.CondNeg) { pass "CondNeg"; }, (TokKind.MacroLocal) { pass "MacroLocal"; },
@@ -69,7 +71,7 @@ func:main = int32(cstring[]:argv) {
     if (cr.is_error) { exit 2i32; }
     Result<string>:r = read_file(cr.value);
     if (r.is_error) { exit 2i32; }
-    FileId:f = raw add_file(@s, path, path, move(r.value), NO_LOC);
+    FileId:f = raw add_file(@s, path, move(r.value), NO_LOC);
     NioW:out = raw nio_stdout();
     List<Tok>:toks = raw list_init::<Tok>(64i64);
     int64:pos = 0i64;
@@ -80,10 +82,15 @@ func:main = int32(cstring[]:argv) {
         while (last < flen && s.text[base_at + last] != 10u8) decreases flen - last { last += 1i64; }
         drop list_clear(@toks);
         drop lex_line(@s, f, pos, last, @toks);
+        drop say_notes(@s, true);
         for (int64:i in 0i64...toks.count) {
             Tok:t = toks[i];
             string:text = is (t.kind == TokKind.Str) : raw hex_of(@s, t) : raw text_of(@s, t.text_off, t.text_len);
-            nio_line(@out, `&{raw kind_name(t.kind)} &{t.num} &{text}`) ?! E9;
+            // Only some kinds have a number of their own; the rest use the field
+            // for what a user never sees (an interned name, a quote character).
+            uint64:num = is (t.kind == TokKind.Ident || t.kind == TokKind.Str || t.kind == TokKind.PpName) : 0u64 : t.num;
+            nio_line(@out, `&{raw kind_name(t.kind)} &{num} &{text}`) ?! E9;
+            if (t.kind == TokKind.Bad || t.kind == TokKind.BadNum) { drop report_bad(@s, t); }
         }
         pos = last + 1i64;
     }

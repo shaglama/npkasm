@@ -54,27 +54,40 @@ GOOD = [
     ("`\\x41\\101`", [("Str", 0, b"AA".hex())]),
     ("`caf\\u00e9`", [("Str", 0, "café".encode().hex())]),
     ("''", [("Str", 0, "")]),
+    # A backslash in front of anything it has no meaning for is dropped, and a
+    # hexadecimal escape takes what digits there are, as in NASM.
+    ("`a\\qb`", [("Str", 0, b"aqb".hex())]),
+    ("`a\\x4`", [("Str", 0, b"a\x04".hex())]),
+    ("`a\\xzz`", [("Str", 0, b"axzz".hex())]),
+    ("`a\\u12`", [("Str", 0, b"a\x12".hex())]),
+    ("`a\\U00110000`", [("Str", 0, "61f4908080")]),
+    ("0b", [("Number", 0, "0b")]),
     ("rax", [("Reg", reg(GPR64, 0), "rax")]),
     ("R15D", [("Reg", reg(GPR32, 15), "R15D")]),
     ("spl", [("Reg", reg(GPR8, 4), "spl")]),
     ("ah", [("Reg", reg(GPR8HI, 4), "ah")]),
     ("xmm7", [("Reg", reg(XMM, 7), "xmm7")]),
     ("ymm15", [("Reg", reg(YMM, 15), "ymm15")]),
-    ("rip", [("Reg", reg(RIP, 0), "rip")]),
+    # NASM has no register of this name: `[rel x]` is how to say it.
+    ("rip", [("Ident", 0, "rip")]),
     ("fs", [("Reg", reg(SEG, 4), "fs")]),
     ("%define", [("PpName", 0, "define")]),
     ("%1", [("Param", 1, "%1")]),
     ("%{10}", [("Param", 10, "%{10}")]),
     ("%0", [("Param", 0, "%0")]),
     ("%00", [("ParamLabel", 0, "%00")]),
-    ("%{2:-1}", [("ParamRange", (2 + 64) * 256 + (-1 + 64), "%{2:-1}")]),
+    ("%{2:-1}", [("ParamRange", (2 + 0xFFFFF) << 32 | (-1 + 0xFFFFF), "%{2:-1}")]),
     ("%+1", [("CondPos", 1, "%+1")]),
     ("%-2", [("CondNeg", 2, "%-2")]),
     ("%%lab", [("MacroLocal", 0, "lab")]),
     ("%$ctx", [("CtxRef", 0, "ctx")]),
-    ("%$$ctx", [("CtxParentRef", 0, "ctx")]),
+    ("%$$ctx", [("CtxParentRef", 1, "ctx")]),
+    ("%$$$ctx", [("CtxParentRef", 2, "ctx")]),
+    ("%$", [("CtxRef", 0, "")]),
+    ("%{a}", [("PpName", 0, "a")]),
     ("a %+ b", [("Ident", 0, "a"), ("Paste", 0, "%+"), ("Ident", 0, "b")]),
     ("%[", [("SpliceOpen", 0, "%[")]),
+    ("{x}", [("LBrace", 0, "{"), ("Ident", 0, "x"), ("RBrace", 0, "}")]),
     ("a,b:c", [("Ident", 0, "a"), ("Comma", 0, ","), ("Ident", 0, "b"),
                ("Colon", 0, ":"), ("Ident", 0, "c")]),
     ("[x]", [("LBracket", 0, "["), ("Ident", 0, "x"), ("RBracket", 0, "]")]),
@@ -115,27 +128,23 @@ GOOD = [
 
 # (source bytes, the code that must appear on the error stream)
 BAD = [
-    # numbers too big, in each base (LEX-003)
-    (b"18446744073709551616", "NPKASM-LEX-003"),
-    (b"99999999999999999999999999", "NPKASM-LEX-003"),
-    (b"0x10000000000000000", "NPKASM-LEX-003"),
-    (b"0h10000000000000000", "NPKASM-LEX-003"),
-    (b"10000000000000000h", "NPKASM-LEX-003"),
-    (b"$10000000000000000", "NPKASM-LEX-003"),
-    (b"0b1" + b"0" * 64, "NPKASM-LEX-003"),
-    (b"0o2" + b"0" * 21, "NPKASM-LEX-003"),
+    # numbers too big, in each base: a warning (LEX-006)
+    (b"18446744073709551616", "NPKASM-LEX-006"),
+    (b"99999999999999999999999999", "NPKASM-LEX-006"),
+    (b"0x10000000000000000", "NPKASM-LEX-006"),
+    (b"0h10000000000000000", "NPKASM-LEX-006"),
+    (b"10000000000000000h", "NPKASM-LEX-006"),
+    (b"$10000000000000000", "NPKASM-LEX-006"),
+    (b"0b1" + b"0" * 64, "NPKASM-LEX-006"),
+    (b"0o2" + b"0" * 21, "NPKASM-LEX-006"),
     # numbers that aren't (LEX-003)
     (b"0b2", "NPKASM-LEX-003"),
     (b"0b102", "NPKASM-LEX-003"),
     (b"0o8", "NPKASM-LEX-003"),
     (b"0o189", "NPKASM-LEX-003"),
     (b"12z", "NPKASM-LEX-003"),
-    (b"0x", "NPKASM-LEX-003"),
-    (b"0b", "NPKASM-LEX-003"),
-    (b"0o", "NPKASM-LEX-003"),
     (b"1hh", "NPKASM-LEX-003"),
     (b"12bb", "NPKASM-LEX-003"),
-    (b"9e", "NPKASM-LEX-003"),   # e is no suffix, so no float either
     (b"0xg", "NPKASM-LEX-003"),
     (b"0x1g", "NPKASM-LEX-003"),
     # strings that don't end (LEX-002)
@@ -144,15 +153,6 @@ BAD = [
     (b"`unterminated", "NPKASM-LEX-002"),
     (b"'a", "NPKASM-LEX-002"),
     (b"`a\\", "NPKASM-LEX-002"),
-    # escapes there aren't (LEX-002)
-    (b"`bad\\q`", "NPKASM-LEX-002"),
-    (b"`bad\\w`", "NPKASM-LEX-002"),
-    (b"`bad\\x4`", "NPKASM-LEX-002"),
-    (b"`bad\\xzz`", "NPKASM-LEX-002"),
-    (b"`bad\\u12`", "NPKASM-LEX-002"),
-    (b"`bad\\uzzzz`", "NPKASM-LEX-002"),
-    (b"`bad\\U00110000`", "NPKASM-LEX-002"),
-    (b"`bad\\U0000zzzz`", "NPKASM-LEX-002"),
     # a NUL outside a string (LEX-004)
     (b"a\x00b", "NPKASM-LEX-004"),
     (b"\x00", "NPKASM-LEX-004"),
@@ -160,9 +160,6 @@ BAD = [
     (b"a \x00 b", "NPKASM-LEX-004"),
     # characters that start no token (LEX-001)
     (b"a \\ b", "NPKASM-LEX-001"),
-    (b"{", "NPKASM-LEX-001"),
-    (b"}", "NPKASM-LEX-001"),
-    (b"{}", "NPKASM-LEX-001"),
     (b"#", "NPKASM-LEX-001"),
     (b"a # b", "NPKASM-LEX-001"),
     (b"\x01", "NPKASM-LEX-001"),
@@ -171,17 +168,19 @@ BAD = [
     (b"\x1f", "NPKASM-LEX-001"),
     (b"%-", "NPKASM-LEX-001"),
     (b"%-x", "NPKASM-LEX-001"),
-    (b"%$", "NPKASM-LEX-001"),
-    (b"%$$", "NPKASM-LEX-001"),
-    (b"%$1", "NPKASM-LEX-001"),
-    (b"%{", "NPKASM-LEX-001"),
-    (b"%{1", "NPKASM-LEX-001"),
-    (b"%{a}", "NPKASM-LEX-001"),
+    # one that the line's end closes, and an empty one
+    (b"%{", "NPKASM-MAC-027"),
+    (b"%{1", "NPKASM-MAC-027"),
+    (b"%{1:2", "NPKASM-MAC-027"),
+    (b"%[a", "NPKASM-MAC-028"),
+    (b"%{}", "NPKASM-MAC-029"),
     (b"%{1:}", "NPKASM-LEX-001"),
     (b"%{:2}", "NPKASM-LEX-001"),
-    (b"%{1:2", "NPKASM-LEX-001"),
     (b"\x7f", "NPKASM-LEX-001"),
 ]
+
+
+WARNINGS = {"NPKASM-LEX-006", "NPKASM-MAC-027", "NPKASM-MAC-028", "NPKASM-MAC-029"}
 
 
 def main():
@@ -209,7 +208,7 @@ def main():
             f = td / f"b{n}.asm"
             f.write_bytes(src + b"\n")
             r = subprocess.run([str(exe), str(f)], capture_output=True, text=True)
-            if code not in r.stderr or r.returncode == 0:
+            if code not in r.stderr or (r.returncode == 0) != (code in WARNINGS):
                 print(f"AT-04 FAIL: {src!r} should give {code}, stderr was {r.stderr.strip()!r}")
                 return 1
     print(f"AT-04 pass: {len(GOOD)} token-table rows lex as stated; {len(BAD)} wrong tokens give their codes")

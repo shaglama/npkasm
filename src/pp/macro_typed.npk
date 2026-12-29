@@ -20,9 +20,9 @@ use "../source/intern.npk".*;
 use "../source/diag.npk".*;
 use "../source/pool.npk".*;
 use "../lex/reg_keywords.npk".*;
-use "../parse/parser.npk".*;
+use "../parse/expr.npk".*;
 use "./expr_eval.npk".*;
-use "./ctx_and_loops.npk".*;
+use "./expand.npk".*;
 use "./macro_core.npk".*;
 
 // One kind word's bit, or 0 if the word names no kind.
@@ -43,6 +43,8 @@ func:kind_bit = int64(Session->:s, Tok:t) never fails {
     if (raw text_reads_ci(s, t.text_off, t.text_len, "expr")) { pass MPK_EXPR; }
     pass 0i64;
 };
+
+pub func:is_kind_word = bool(Session->:s, Tok:t) never fails { pass (raw kind_bit(s, t)) != 0i64; };
 
 // How a set of kinds reads in a message.
 pub func:kinds_text = string(int64:kinds) never fails {
@@ -70,7 +72,7 @@ pub func:parse_contract = int64(Session->:s, List<Tok>->:toks, int64:p, int64:nt
         if (t.kind == TokKind.RParen) { pass at + 1i64; }
         if (t.kind == TokKind.Comma) { at += 1i64; continue; }
         if (idx >= nparams) {
-            drop err(s, t.loc, MAC_DIRECTIVE, "the contract has more entries than the macro has parameters");
+            drop err(s, t.loc, MAC_SYNTAX, "the contract has more entries than the macro has parameters");
             pass at;
         }
         // [name:] Kind[|Kind]* [= default]
@@ -84,7 +86,7 @@ pub func:parse_contract = int64(Session->:s, List<Tok>->:toks, int64:p, int64:nt
         while (reading && at < ntoks) decreases ntoks - at {
             int64:bit = raw kind_bit(s, (<-toks)[at]);
             if (bit == 0i64) {
-                drop err(s, (<-toks)[at].loc, MAC_DIRECTIVE, "this isn't a kind word");
+                drop err(s, (<-toks)[at].loc, MAC_SYNTAX, "this isn't a kind word");
                 if ((<-toks)[at].kind != TokKind.RParen && (<-toks)[at].kind != TokKind.Comma) {
                     at += 1i64;
                 }
@@ -127,7 +129,7 @@ pub func:parse_contract = int64(Session->:s, List<Tok>->:toks, int64:p, int64:nt
         s.macro_params[dst].loc = t.loc;
         idx += 1i64;
     }
-    drop err(s, loc, MAC_DIRECTIVE, "the contract's ( wants its )");
+    drop err(s, loc, MAC_SYNTAX, "the contract's ( wants its )");
     pass at;
 };
 
@@ -169,39 +171,44 @@ func:classify = int64(Session->:s, List<Tok>->:toks, string->:what) never fails 
     nl.kind = TokKind.Newline;
     drop list_push(toks, nl);
     bool:was = s.silent;
+    int64:exprs = s.exprs.count;
     s.silent = true;
+    s.pp_expr = true;
     int64:pos = 0i64;
-    ExprId:e = raw parse_expr(s, toks, @pos, n, 0i64);
-    Value:v = raw eval_pp_expr(s, e);
+    discard(raw parse_expr(s, toks, @pos, n, 0i64));
+    s.pp_expr = false;
     s.silent = was;
     drop list_truncate(toks, n);
-    if (pos >= n && e.i != 0i64) {
+    bool:known = true;      // no address in it
+    for (int64:i in exprs...s.exprs.count) {
+        ExprOp:op = s.exprs[i].op;
+        if (op == ExprOp.Sym || op == ExprOp.Dollar || op == ExprOp.DollarDollar) { known = false; }
+    }
+    drop list_truncate(@s.exprs, exprs);
+    if (n > 0i64 && pos >= n) {
         <-what = "an expression";
-        if (v.class == ValueClass.Abs) { pass MPK_IMM | MPK_EXPR; }
-        pass MPK_EXPR;
+        pass is (known) : MPK_IMM | MPK_EXPR : MPK_EXPR;
     }
     pass 0i64;
 };
 
-// Checks one call's arguments against the macro's contracts. `args` is
-// the flat argument store with its ranges, exactly as the invocation
-// collected them (defaults already in place).
-pub func:check_args = NIL(Session->:s, MacroId:mid, List<Tok>->:args,
-                          List<int64>->:arg_first, List<int64>->:arg_count, int64:nargs) never fails {
+// Checks a call's arguments against the macro's contracts: `nargs` of them,
+// whose places start at `range_base` in pp.arg_first, defaults included.
+pub func:check_args = NIL(Session->:s, MacroId:mid, PpState->:pp, int64:range_base, int64:nargs) never fails {
     MacroDef:def = s.macros[mid.i];
-    if (def.params_count == 0i64) { pass NIL; }
     List<Tok>:expanded = raw list_init::<Tok>(16i64);
     for (int64:a in 0i64...nargs) {
         if (a >= def.params_count) { break; }
         MacroParam:prm = s.macro_params[def.params_first + a];
         if (prm.kinds == 0i64 || (prm.kinds & MPK_ANY) != 0i64) { continue; }
+        int64:first = pp.arg_first[range_base + a];
+        int64:count = pp.arg_count[range_base + a];
         drop list_clear(@expanded);
-        drop expand_into(s, args, (<-arg_first)[a], (<-arg_count)[a], @expanded);
+        drop expand_tokens(s, @pp.arg_toks, first, count, @expanded);
         string:what = "";
         int64:got = raw classify(s, @expanded, @what);
         if ((got & prm.kinds) == 0i64) {
-            Loc:at = def.loc;
-            if ((<-arg_count)[a] > 0i64) { at = (<-args)[(<-arg_first)[a]].loc; }
+            Loc:at = is (count > 0i64) : pp.arg_toks[first].loc : def.loc;
             string:pname = is (prm.name.i != 0i64) : " (`" + raw name_of(s, prm.name) + "`)" : "";
             string:detail = "macro " + raw name_of(s, def.name) +
                 ` parameter &{a + 1i64}` + pname +
@@ -220,45 +227,41 @@ pub func:traced = bool(Session->:s, StrId:name) never fails {
 
 // One trace line, its write failure absorbed the diag way.
 func:trace_line = NIL(Session->:s, string:text) never fails {
-    Result<NIL>:r = nio_line(@s.err, text);
+    Result<NIL>:r = put_line(s, text);
     if (r.is_error) { s.broken_output = true; }
     pass NIL;
 };
 
-// The trace of one call, on the diagnostic stream: what went in, and
-// each line that came out of the body.
-pub func:trace_call = NIL(Session->:s, MacroId:mid, Loc:called,
-                          List<Tok>->:args, List<int64>->:arg_first, List<int64>->:arg_count, int64:nargs,
-                          int64:exp_first, int64:exp_count) never fails {
-    StrId:name = s.macros[mid.i].name;
-    string:head = `[trace &{raw name_of(s, name)} @ &{raw place_text(s, called)}] %0 = &{nargs}, args = (`;
+// Tokens as --trace-macro shows them, taken off the pool again.
+func:shown = string(Session->:s, List<Tok>->:toks, int64:first, int64:count) never fails {
+    int64:keep = s.text.count;
+    int64:at = raw push_text_of(s, toks, first, count);
+    string:text = raw text_of(s, at, s.text.count - at);
+    drop list_truncate(@s.text, keep);
+    pass text;
+};
+
+// The trace of one call, on the diagnostic stream: what went in; each line
+// that comes out, as it's read; and the end, once every line has been.
+pub func:trace_call = NIL(Session->:s, MacroId:mid, Loc:called, PpState->:pp, int64:range_base, int64:nargs) never fails {
+    string:head = `[trace &{raw name_of(s, s.macros[mid.i].name)} @ &{raw place_text(s, called)}] %0 = &{nargs}, args = (`;
     for (int64:a in 0i64...nargs) {
         if (a > 0i64) { head = head + ", "; }
-        head = head + `&{a + 1i64}: `;
-        for (int64:k in 0i64...(<-arg_count)[a]) {
-            Tok:t = (<-args)[(<-arg_first)[a] + k];
-            if (k > 0i64 && t.space_before) { head = head + " "; }
-            head = head + raw text_of(s, t.text_off, t.text_len);
-        }
+        head = head + `&{a + 1i64}: &{raw shown(s, @pp.arg_toks, pp.arg_first[range_base + a], pp.arg_count[range_base + a])}`;
     }
-    head = head + ")";
-    drop trace_line(s, head);
-    int64:i = 0i64;
-    while (i < exp_count) decreases exp_count - i {
-        string:line = "";
-        int64:seen = 0i64;
-        while (i < exp_count && s.exp_tokens[exp_first + i].kind != TokKind.Newline) decreases exp_count - i {
-            Tok:t = s.exp_tokens[exp_first + i];
-            if (seen > 0i64 && t.space_before) { line = line + " "; }
-            if (t.kind == TokKind.PpName) { line = line + "%"; }
-            line = line + raw text_of(s, t.text_off, t.text_len);
-            seen += 1i64;
-            i += 1i64;
-        }
-        i += 1i64;
-        if (seen > 0i64) { drop trace_line(s, "  emits `" + line + "`"); }
+    drop trace_line(s, head + ")");
+    pass NIL;
+};
+
+pub func:trace_emits = NIL(Session->:s, List<Tok>->:line) never fails {
+    if ((<-line).count > 1i64) {
+        drop trace_line(s, "  emits `" + raw shown(s, line, 0i64, (<-line).count) + "`");
     }
-    drop trace_line(s, `[end trace &{raw name_of(s, name)}]`);
+    pass NIL;
+};
+
+pub func:trace_end = NIL(Session->:s, MacroId:mid) never fails {
+    drop trace_line(s, `[end trace &{raw name_of(s, s.macros[mid.i].name)}]`);
     pass NIL;
 };
 
@@ -266,162 +269,4 @@ pub func:trace_call = NIL(Session->:s, MacroId:mid, Loc:called,
 pub func:place_text = string(Session->:s, Loc:loc) never fails {
     Place:p = raw place_of(s, loc);
     pass `&{raw name_of(s, p.name)}:&{p.line}:&{p.column}` + "";
-};
-
-// Runs one collected block here and now: its lines are read and
-// processed exactly as the main stream's are, until the frame is done.
-func:drain_block = NIL(Session->:s, PpState->:pp, int64:first, int64:count) never fails {
-    int64:depth = pp.frames.count;
-    drop list_push(@pp.frames, InputFrame{
-        kind: 2i64, file: NO_FILE, cursor: first, stop: first + count,
-        reps_left: 0i64, range_first: first, cond_depth: s.conds.count });
-    List<Tok>:line = raw list_init::<Tok>(32i64);
-    // until the frame put on for this block is used up (without touching parent frames)
-    while (!s.stopped && raw next_line_above(s, pp, depth, @line)) unbounded {
-        drop list_clear(@pp.line);
-        for (int64:i in 0i64...line.count) { drop list_push(@pp.line, line[i]); }
-        drop process_line(s, pp);
-    }
-    pass NIL;
-};
-
-// %for NAME in (item, item, ...)
-func:do_for = NIL(Session->:s, PpState->:pp) never fails {
-    Tok:t0 = pp.line[0i64];
-    bool:live = raw conds_active(s);
-    StrId:var = NO_STR;
-    List<Tok>:items = raw list_init::<Tok>(16i64);
-    List<int64>:item_first = raw list_init::<int64>(4i64);
-    List<int64>:item_count = raw list_init::<int64>(4i64);
-    if (live) {
-        if (pp.line.count < 6i64 || pp.line[1i64].kind != TokKind.Ident ||
-            pp.line[2i64].kind != TokKind.Ident ||
-            !(raw text_reads_ci(s, pp.line[2i64].text_off, pp.line[2i64].text_len, "in")) ||
-            pp.line[3i64].kind != TokKind.LParen) {
-            drop err(s, t0.loc, MAC_DIRECTIVE, "%for reads %for name in (item, ...)");
-            live = false;
-        } else {
-            var = raw define_name(s, pp.line[1i64]);
-            int64:last = pp.line.count - 1i64;   // the Newline
-            int64:at = 4i64;
-            int64:start = at;
-            int64:depth = 1i64;
-            while (at < last) decreases last - at {
-                TokKind:k = pp.line[at].kind;
-                if (k == TokKind.LParen || k == TokKind.LBracket) { depth += 1i64; }
-                if (k == TokKind.RParen || k == TokKind.RBracket) {
-                    depth -= 1i64;
-                    if (depth == 0i64) {
-                        drop list_push(@item_first, items.count);
-                        for (int64:j in start...at) { drop list_push(@items, pp.line[j]); }
-                        drop list_push(@item_count, at - start);
-                        break;
-                    }
-                }
-                if (depth == 1i64 && k == TokKind.Comma) {
-                    drop list_push(@item_first, items.count);
-                    for (int64:j in start...at) { drop list_push(@items, pp.line[j]); }
-                    drop list_push(@item_count, at - start);
-                    start = at + 1i64;
-                }
-                at += 1i64;
-            }
-        }
-    }
-    int64:first = 0i64;
-    int64:count = 0i64;
-    bool:ended = false;
-    drop collect_block(s, pp, t0.loc, "for", "endfor", @first, @count, @ended);
-    if (!ended) {
-        drop err(s, t0.loc, MAC_UNTERMINATED, "%for has no %endfor");
-        pass NIL;
-    }
-    if (!live || var.i == 0i64) { pass NIL; }
-    MacroId:before = s.names[var.i].macro_id;
-    List<Tok>:one = raw list_init::<Tok>(8i64);
-    for (int64:it in 0i64...item_first.count) {
-        if (item_count[it] == 0i64 && item_first.count == 1i64) { continue; }
-        drop list_clear(@one);
-        for (int64:k in 0i64...item_count[it]) { drop list_push(@one, items[item_first[it] + k]); }
-        drop set_single_tokens(s, var, @one, t0.loc);
-        drop drain_block(s, pp, first, count);
-        if (s.stopped) { break; }
-    }
-    s.names[var.i].macro_id = before;
-    pass NIL;
-};
-
-// %scope [tag] ... %endscope, with %let inside.
-func:do_scope = NIL(Session->:s, PpState->:pp) never fails {
-    Tok:t0 = pp.line[0i64];
-    bool:live = raw conds_active(s);
-    int64:first = 0i64;
-    int64:count = 0i64;
-    bool:ended = false;
-    drop collect_block(s, pp, t0.loc, "scope", "endscope", @first, @count, @ended);
-    if (!ended) {
-        drop err(s, t0.loc, MAC_UNTERMINATED, "%scope has no %endscope");
-        pass NIL;
-    }
-    if (!live) { pass NIL; }
-    drop list_push(@s.scope_marks, s.scope_names.count);
-    drop drain_block(s, pp, first, count);
-    // Every name %let bound goes back to what it was.
-    int64:mark = raw list_pop(@s.scope_marks);
-    int64:i = s.scope_names.count - 1i64;
-    while (i >= mark) decreases i - mark + 1i64 {
-        s.names[s.scope_names[i].i].macro_id = s.scope_saved[i];
-        i -= 1i64;
-    }
-    drop list_truncate(@s.scope_names, mark);
-    drop list_truncate(@s.scope_saved, mark);
-    pass NIL;
-};
-
-// %let name = tokens...
-func:do_let = NIL(Session->:s, PpState->:pp) never fails {
-    Tok:t0 = pp.line[0i64];
-    if (pp.line.count < 4i64 ||
-        !((pp.line[1i64].kind == TokKind.Ident || pp.line[1i64].kind == TokKind.CtxRef))) {
-        drop err(s, t0.loc, MAC_DIRECTIVE, "%let reads %let name = value");
-        pass NIL;
-    }
-    StrId:name = raw define_name(s, pp.line[1i64]);
-    int64:from = 2i64;
-    if (pp.line[from].kind == TokKind.Assign) { from += 1i64; }
-    if (s.scope_marks.count > 0i64) {
-        // Named in this scope for the first time: remember what it was,
-        // and detach it, so the binding made here is a fresh definition
-        // the scope's end can simply put down.
-        int64:mark = s.scope_marks[s.scope_marks.count - 1i64];
-        bool:seen = false;
-        for (int64:i in mark...s.scope_names.count) {
-            if (s.scope_names[i].i == name.i) { seen = true; }
-        }
-        if (!seen) {
-            drop list_push(@s.scope_names, name);
-            drop list_push(@s.scope_saved, s.names[name.i].macro_id);
-            s.names[name.i].macro_id = NO_MACRO;
-        }
-    }
-    List<Tok>:body = raw list_init::<Tok>(16i64);
-    for (int64:i in from...pp.line.count - 1i64) { drop list_push(@body, pp.line[i]); }
-    drop set_single_tokens(s, name, @body, t0.loc);
-    pass NIL;
-};
-
-// Handles this unit's block directives, live or in a dead branch (the
-// body is accounted for either way). False: not ours.
-pub func:try_block_directive = bool(Session->:s, PpState->:pp, string:word) never fails {
-    if (raw word.eq("for")) { drop do_for(s, pp); pass true; }
-    if (raw word.eq("scope")) { drop do_scope(s, pp); pass true; }
-    if (raw word.eq("let")) {
-        if (raw conds_active(s)) { drop do_let(s, pp); }
-        pass true;
-    }
-    if (raw word.eq("endfor") || raw word.eq("endscope")) {
-        drop err(s, pp.line[0i64].loc, MAC_BALANCE, "this ends nothing that's open");
-        pass true;
-    }
-    pass false;
 };
