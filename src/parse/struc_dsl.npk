@@ -92,7 +92,13 @@ pub func:struc_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:coun
         drop err(s, head.loc, EXP_FORWARD, "a field's size must be known here");
         pass NIL;
     }
-    uint64:size = v.bits *% (elem =>! uint64);
+    int64:cnt = v.bits =>! int64;
+    if (cnt < 0i64 || cnt > 2147483647i64 / elem ||
+        s.struc_off > 2147483647u64 - ((cnt * elem) =>! uint64)) {
+        drop err(s, head.loc, EXP_RANGE, "struc field size out of range");
+        pass NIL;
+    }
+    uint64:size = (cnt * elem) =>! uint64;
     if (field_name.i != 0i64) {
         drop define_const(s, field_name, s.struc_off, field_loc);
         drop list_push(@s.struc_fields, StrucField{
@@ -200,7 +206,7 @@ pub func:do_at = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never
     if (made > f.size) {
         drop err(s, head.loc, STR_FILL, raw tok_text(s, field_tok));
     }
-    s.istruc_off += made;
+    s.istruc_off = s.istruc_off +% made;
     drop expect_end(s, toks, pos, stop);
     pass NIL;
 };

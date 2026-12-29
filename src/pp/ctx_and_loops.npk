@@ -350,6 +350,20 @@ func:do_rep = NIL(Session->:s, PpState->:pp) never fails {
             drop fatal(s, t0.loc, LIM_REP, "");
             turns = 0i64;
         }
+        int64:nest_turns = turns;
+        for (int64:fi in 0i64...pp.frames.count) {
+            if (pp.frames[fi].kind == 2i64 && nest_turns > 0i64) {
+                int64:outer = pp.frames[fi].reps_left + 1i64;
+                if (outer > 1i64) {
+                    if (nest_turns > s.opt.limit_rep / outer) {
+                        drop fatal(s, t0.loc, LIM_REP, "nested %rep exceeds limit");
+                        turns = 0i64;
+                        break;
+                    }
+                    nest_turns = nest_turns * outer;
+                }
+            }
+        }
     }
     int64:first = 0i64;
     int64:count = 0i64;

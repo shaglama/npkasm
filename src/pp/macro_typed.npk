@@ -85,6 +85,9 @@ pub func:parse_contract = int64(Session->:s, List<Tok>->:toks, int64:p, int64:nt
             int64:bit = raw kind_bit(s, (<-toks)[at]);
             if (bit == 0i64) {
                 drop err(s, (<-toks)[at].loc, MAC_DIRECTIVE, "this isn't a kind word");
+                if ((<-toks)[at].kind != TokKind.RParen && (<-toks)[at].kind != TokKind.Comma) {
+                    at += 1i64;
+                }
                 reading = false;
             } else {
                 kinds = kinds | bit;

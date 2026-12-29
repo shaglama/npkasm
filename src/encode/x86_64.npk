@@ -444,6 +444,7 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
             bool:sib = false;
             uint8:sib_byte = 0u8;
             int64:trailing = (raw imm_width((<-row).imm[0i64])) + (raw imm_width((<-row).imm[1i64]));
+            bool:use_rel = rm.ea.rel && (disp_val.class != ValueClass.Abs || rm.ea.wrt != WrtKind.None);
             if (rm.ea.addr_size == 2i64) {
                 int64:rm16 = raw rm16_of(rm.ea.base, rm.ea.index);
                 if (rm16 < 0i64) { pass 1i64; }
@@ -464,7 +465,7 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
                 } else {
                     mod_bits = 2u8; dwidth = 2i64;
                 }
-            } else if (rm.ea.rel) {
+            } else if (use_rel) {
                 mod_bits = 0u8; rm_bits = 5u8; dwidth = 4i64;
             } else if (rm.ea.base.v == NO_REG.v && rm.ea.index.v == NO_REG.v) {
                 if (bits == 64i64) {
@@ -515,7 +516,7 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
                 out.fields[nfields] = EncField{
                     at: out.count, width: dwidth, kind: FieldKind.DispField,
                     value: disp_val, expr: rm.ea.disp, bytes_after: trailing,
-                    wrt: rm.ea.wrt, imm_kind: dk, pc_rel: rm.ea.rel };
+                    wrt: rm.ea.wrt, imm_kind: dk, pc_rel: use_rel };
                 nfields += 1i64;
                 if (!(raw push_le(out, disp_val.bits, dwidth))) { pass 1i64; }
             }
@@ -582,7 +583,7 @@ func:row_nops = int64(InsnDesc->:row) never fails {
 // said, when no form takes its operands.
 pub func:encode_insn = bool(Session->:s, List<InsnDesc>->:rows, InsnId:id, SecId:sec, uint64:at, int64:bits,
                            Widths:widths, EncodeMode:mode, Encoded->:out) never fails {
-    Insn:insn = s.insns[id.i];
+    Insn:insn = raw insn_of(s, id);
     if (bits != 64i64 && raw insn_forbidden_legacy(@insn, bits)) {
         drop err(s, insn.loc, ENC_NO_FORM, "");
         out.count = 0i64;

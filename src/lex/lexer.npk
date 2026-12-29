@@ -244,7 +244,15 @@ pub func:lex_line = NIL(Session->:s, FileId:f, int64:start, int64:stop, List<Tok
         }
         if (pos >= stop) { break; }
         uint8:c = s.text[base_at + pos];
-        if (c == 59u8) { break; }   // a comment takes the rest of the joined line
+        if (c == 59u8) {   // a comment takes the rest of the joined line
+            for (int64:ci in pos...stop) {
+                if (s.text[base_at + ci] == 0u8) {
+                    drop err(s, raw loc_in_file(f, ci), LEX_NUL, "");
+                    break;
+                }
+            }
+            break;
+        }
         Loc:loc = raw loc_in_file(f, pos);
         Tok:t = NO_TOK;
         t.loc = loc;

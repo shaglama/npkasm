@@ -330,6 +330,11 @@ func:do_macro_def = NIL(Session->:s, PpState->:pp, List<Tok>->:toks) never fails
         else { drop err(s, loc, MAC_DIRECTIVE, "the arity's - wants a number or *"); }
     }
     if (p < ntoks && (<-toks)[p].kind == TokKind.Plus) { greedy = true; p += 1i64; }
+    if (min_args < 0i64 || min_args > 1024i64 || max_args > 1024i64 || (max_args >= 0i64 && max_args < min_args)) {
+        drop err(s, loc, MAC_DIRECTIVE, "macro parameter count out of range");
+        min_args = 0i64;
+        max_args = 0i64;
+    }
     // The defaults, one MacroParam each, behind placeholders for the
     // arguments that have none: the list is one entry per argument.
     int64:params_first = s.macro_params.count;
@@ -945,7 +950,7 @@ func:emit_range = bool(Session->:s, MacroDef:def, List<Tok>->:args, List<int64>-
                        List<int64>->:arg_count, int64:nargs, int64->:rot, int64:serial,
                        Tok:label_tok, int64:nlabels, StrId:name, Loc:called_loc,
                        List<Tok>->:scratch, ExpId:exp, int64:exp_first,
-                       int64:from, int64:to, int64:depth) never fails {
+                       int64:from, int64:to, int64:depth, int64:scale) never fails {
     int64:bi = from;
     while (bi < to) decreases to - bi {
         // One body line: [bi, line_last), its Newline at line_last.
@@ -984,7 +989,10 @@ func:emit_range = bool(Session->:s, MacroDef:def, List<Tok>->:args, List<int64>-
             int64:turns = 0i64;
             if (v.class == ValueClass.Abs && (v.bits =>! int64) >= 0i64) { turns = v.bits =>! int64; }
             else { drop err(s, first.loc, MAC_REP_COUNT, ""); }
-            if (turns > s.opt.limit_rep) { drop fatal(s, first.loc, LIM_REP, ""); turns = 0i64; }
+            if (turns > s.opt.limit_rep || (turns > 0i64 && scale > 1i64 && turns > s.opt.limit_rep / scale)) {
+                drop fatal(s, first.loc, LIM_REP, "");
+                turns = 0i64;
+            }
             int64:nest = 0i64;
             int64:scan = line_last + 1i64;
             int64:block_to = to;
@@ -1008,11 +1016,16 @@ func:emit_range = bool(Session->:s, MacroDef:def, List<Tok>->:args, List<int64>-
                 drop fatal(s, first.loc, LIM_REP, "%rep inside %rep too deep");
                 pass false;
             }
+            int64:next_scale = is (turns > 0i64) : (scale * turns) : scale;
             for (int64:turn in 0i64...turns) {
                 discard(turn);
+                if (s.tokens_made + (s.exp_tokens.count - exp_first) > s.opt.limit_tokens) {
+                    drop fatal(s, first.loc, LIM_TOKENS, "");
+                    break;
+                }
                 if (raw emit_range(s, def, args, arg_first, arg_count, nargs, rot, serial,
                                    label_tok, nlabels, name, called_loc, scratch, exp, exp_first,
-                                   line_last + 1i64, block_to, depth + 1i64)) { break; }
+                                   line_last + 1i64, block_to, depth + 1i64, next_scale)) { break; }
                 if (s.stopped) { break; }
             }
             bi = after;
@@ -1142,11 +1155,21 @@ func:try_invoke = bool(Session->:s, PpState->:pp, List<Tok>->:toks) never fails 
     Tok:label_tok = NO_TOK;
     if (nlabels > 0i64) { label_tok = (<-toks)[label_at[nlabels - 1i64]]; }
     // The body, with its parameters put in.
+    int64:init_scale = 1i64;
+    for (int64:fi in 0i64...pp.frames.count) {
+        if (pp.frames[fi].kind == 2i64) {
+            int64:outer = pp.frames[fi].reps_left + 1i64;
+            if (outer > 1i64) {
+                if (init_scale > s.opt.limit_rep / outer) { init_scale = s.opt.limit_rep; break; }
+                init_scale = init_scale * outer;
+            }
+        }
+    }
     int64:rot = 0i64;
     List<Tok>:scratch = raw list_init::<Tok>(16i64);
     discard(raw emit_range(s, def, @args, @arg_first, @arg_count, nargs, @rot, serial,
                            label_tok, nlabels, name, called.loc, @scratch, exp, exp_first,
-                           0i64, def.body_count, 0i64));
+                           0i64, def.body_count, 0i64, init_scale));
     // Tokens that stood glued together in the body (missing_%1) are one
     // token again now the parameters are in: NASM reads the result of a
     // substitution with the joins its spacing says.

@@ -41,6 +41,13 @@ func:take_in = NIL(Session->:s, string:from) never fails {
                 continue;
             }
         }
+        if (c == 13u8 && (i + 1i64 >= from.len || from.ptr[i + 1i64] != 10u8)) {
+            // Standalone CR (not CRLF) ends a physical line, matching NASM.
+            drop list_push(@s.text, 10u8);
+            i += 1i64;
+            drop list_push(@s.lines, s.text.count - start);
+            continue;
+        }
         drop list_push(@s.text, c);
         i += 1i64;
         if (c == 10u8) { drop list_push(@s.lines, s.text.count - start); }

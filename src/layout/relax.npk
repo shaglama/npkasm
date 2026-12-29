@@ -130,7 +130,7 @@ func:choice = NIL(Session->:s, int64:i, LatchKind:kind, ExprId:e, ImmKind:narrow
 // choice to make and cannot be widened at the pass limit.
 func:prepare_insn = int64(Session->:s, List<InsnDesc>->:rows, int64:i) never fails {
     Stmt:st = s.stmts[i];
-    Insn:insn = s.insns[st.insn.i];
+    Insn:insn = raw insn_of(s, st.insn);
     Widths:w = FREE_WIDTHS;
     ExprId:imm = NO_EXPR;
     ExprId:disp = NO_EXPR;
@@ -280,6 +280,10 @@ func:stmt_size = uint64(Session->:s, List<InsnDesc>->:rows, Stmt:st, uint64:cur,
         (StmtKind.OrgStmt) { pass 0u64; },
         (StmtKind.AlignStmt) {
             int64:a = raw critical(s, st.times, st.sec, cur, st.loc);
+            if (s.opt.format == OutFormat.Elf64 && a > 0i64 && (a & (a - 1i64)) == 0i64 &&
+                a > s.sections[st.sec.i].align) {
+                s.sections[st.sec.i].align = a;
+            }
             pass (raw align_up(cur, a)) - cur;
         },
         (StmtKind.DataStmt) {
@@ -718,7 +722,7 @@ func:check_undefined = NIL(Session->:s) never fails {
             drop scan_expr(s, s.data_items[st.data_first + k].expr, @said);
         }
         if (st.insn.i != 0i64) {
-            Insn:insn = s.insns[st.insn.i];
+            Insn:insn = raw insn_of(s, st.insn);
             for (int64:k in 0i64...insn.op_count) {
                 drop scan_expr(s, insn.ops[k].imm, @said);
                 drop scan_expr(s, insn.ops[k].ea.disp, @said);

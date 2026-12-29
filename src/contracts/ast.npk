@@ -113,6 +113,30 @@ pub struct:Insn = {
     Loc:loc;
 };
 
+// Compact storage forms kept inside Session so 200k-line files stay well
+// below 128 MiB RSS (AT-23): MemOp's EffAddr is stored out-of-line in
+// Session.eas, and each instruction stores only its op_count operands.
+#[derive(Copy)]
+pub struct:StoredOp = {
+    OperandKind:kind;
+    BranchHint:branch;
+    int32:ea_idx;       // into Session.eas when kind == MemOp, else -1
+    int8:size;
+    bool:strict;
+    Reg:reg;
+    ExprId:imm;
+    Loc:loc;
+};
+
+#[derive(Copy)]
+pub struct:StoredInsn = {
+    MnemId:mnem;
+    int32:op_first;
+    int8:op_count;
+    uint8:prefixes;
+    Loc:loc;
+};
+
 #[derive(Copy)]
 pub enum:StmtKind = {
     Empty;      // a label alone, or nothing

@@ -24,7 +24,12 @@ use "../encode/table_gpr.npk".*;
 // --- the cursor over one line ------------------------------------------------
 
 pub func:peek = Tok(List<Tok>->:toks, int64:pos, int64:stop) never fails {
-    if (pos >= stop) { pass (<-toks)[stop]; }   // the Newline stands there
+    if (pos >= stop) {
+        Tok:nl = NO_TOK;
+        nl.kind = TokKind.Newline;
+        if (stop >= 0i64 && stop < (<-toks).count) { nl.loc = (<-toks)[stop].loc; }
+        pass nl;
+    }
     pass (<-toks)[pos];
 };
 
@@ -348,6 +353,10 @@ func:parse_ea = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, 
                 drop err(s, t.loc, EA_RIP_FORM, "");
                 continue;
             }
+            if ((raw addr_size_of(r)) == 0i64) {
+                drop err(s, t.loc, EA_SHAPE, "this register can't stand in an address");
+                continue;
+            }
             int64:scale = 1i64;
             if (p < terms_end && (raw peek(toks, p, stop)).kind == TokKind.Star) {
                 p += 1i64;
@@ -391,6 +400,9 @@ func:parse_ea = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, 
         }
     }
     op.ea.disp = disp;
+    if (nregs == 0i64 && disp.i == 0i64) {
+        drop err(s, open.loc, EA_SHAPE, "empty address brackets");
+    }
     // Reduce the registers. An index alone with scale 2, 3, 5 or 9 is split
     // into base + index, as the reference splits it.
     if (nregs == 1i64 && !nosplit && (scales[0i64] == 2i64 || scales[0i64] == 3i64 || scales[0i64] == 5i64 || scales[0i64] == 9i64)) {
@@ -1094,11 +1106,10 @@ pub func:parse_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:coun
             if ((raw peek(toks, pos, stop)).kind == TokKind.Comma) { pos += 1i64; } else { break; }
         }
     }
-    int64:insn_id = s.insns.count;
-    drop list_push(@s.insns, Insn{
+    InsnId:insn_id = raw push_insn(s, Insn{
         mnem: m, ops: ops, op_count: nops, prefixes: prefixes, loc: mn.loc });
     StmtId:st2 = raw new_stmt(s, StmtKind.InsnStmt, pending, loc);
-    s.stmts[st2.i].insn = InsnId{ i: insn_id };
+    s.stmts[st2.i].insn = insn_id;
     s.stmts[st2.i].times = times;
     drop expect_end(s, toks, pos, stop);
     pass NIL;

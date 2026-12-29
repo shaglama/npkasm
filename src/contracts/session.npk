@@ -308,7 +308,9 @@ pub struct:Session = {
     // what the parser makes
     List<Section>:sections;
     List<Stmt>:stmts;
-    List<Insn>:insns;
+    List<StoredInsn>:insns;
+    List<StoredOp>:operands;
+    List<EffAddr>:eas;
     List<ExprNode>:exprs;
     List<DataItem>:data_items;
     List<Latch>:latches;
@@ -377,7 +379,9 @@ pub func:new_session = Session(move Options:opt) never fails {
         source_bytes: 0i64, macro_serial: 0i64,
         sections: raw list_init::<Section>(8i64),
         stmts: raw list_init::<Stmt>(1024i64),
-        insns: raw list_init::<Insn>(1024i64),
+        insns: raw list_init::<StoredInsn>(1024i64),
+        operands: raw list_init::<StoredOp>(2048i64),
+        eas: raw list_init::<EffAddr>(256i64),
         exprs: raw list_init::<ExprNode>(1024i64),
         data_items: raw list_init::<DataItem>(256i64),
         latches: raw list_init::<Latch>(64i64),
@@ -419,9 +423,8 @@ pub func:new_session = Session(move Options:opt) never fails {
         kind: StmtKind.Empty, sec: NO_SEC, label: NO_SYM, insn: NO_INSN,
         data_first: 0i64, data_count: 0i64, times: NO_EXPR, elem_size: 0i64,
         loc: NO_LOC, bits: 64i64, offset: 0u64, latch: 0i64 - 1i64 });
-    drop list_push(@s.insns, Insn{
-        mnem: NO_MNEM, ops: [NO_OPERAND, NO_OPERAND, NO_OPERAND, NO_OPERAND],
-        op_count: 0i64, prefixes: 0u8, loc: NO_LOC });
+    drop list_push(@s.insns, StoredInsn{
+        mnem: NO_MNEM, op_first: 0i32, op_count: 0i8, prefixes: 0u8, loc: NO_LOC });
     drop list_push(@s.exprs, ExprNode{
         op: ExprOp.Const, lhs: NO_EXPR, rhs: NO_EXPR, third: NO_EXPR,
         value: 0u64, sym: NO_SYM, loc: NO_LOC });
@@ -429,4 +432,42 @@ pub func:new_session = Session(move Options:opt) never fails {
         name: NO_SYM, sec: NO_SEC, first_stmt: 0i64, last_stmt: 0i64,
         nounwind: false, saves_mask: 0i64, locals: 0i64, loc: NO_LOC });
     pass move(s);
+};
+
+// Store an instruction compactly in Session.insns / .operands / .eas.
+pub func:push_insn = InsnId(Session->:s, Insn:insn) never fails {
+    int32:first = s.operands.count =>! int32;
+    for (int64:k in 0i64...insn.op_count) {
+        Operand:o = insn.ops[k];
+        int32:ea_i = 0i32 - 1i32;
+        if (o.kind == OperandKind.MemOp || o.ea.wrt != WrtKind.None) {
+            ea_i = s.eas.count =>! int32;
+            drop list_push(@s.eas, o.ea);
+        }
+        drop list_push(@s.operands, StoredOp{
+            kind: o.kind, branch: o.branch, ea_idx: ea_i,
+            size: o.size =>! int8, strict: o.strict,
+            reg: o.reg, imm: o.imm, loc: o.loc });
+    }
+    int64:id = s.insns.count;
+    drop list_push(@s.insns, StoredInsn{
+        mnem: insn.mnem, op_first: first, op_count: insn.op_count =>! int8,
+        prefixes: insn.prefixes, loc: insn.loc });
+    pass InsnId{ i: id };
+};
+
+// Reconstruct an Insn value from its compact session storage.
+pub func:insn_of = Insn(Session->:s, InsnId:id) never fails {
+    StoredInsn:si = s.insns[id.i];
+    Operand[4]:ops = [NO_OPERAND, NO_OPERAND, NO_OPERAND, NO_OPERAND];
+    int64:n = si.op_count => int64;
+    int64:first = si.op_first => int64;
+    for (int64:k in 0i64...n) {
+        StoredOp:so = s.operands[first + k];
+        EffAddr:ea = is (so.ea_idx >= 0i32) : s.eas[so.ea_idx => int64] : NO_EA;
+        ops[k] = Operand{
+            kind: so.kind, reg: so.reg, ea: ea, imm: so.imm,
+            size: so.size => int64, strict: so.strict, branch: so.branch, loc: so.loc };
+    }
+    pass Insn{ mnem: si.mnem, ops: ops, op_count: n, prefixes: si.prefixes, loc: si.loc };
 };

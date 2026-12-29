@@ -278,7 +278,7 @@ func:lose_depth = NIL(PState->:st) never fails {
 func:transfer = PState(Session->:s, Stmt:stmt, PState:st) never fails {
     PState:o = st;
     if (stmt.kind != StmtKind.InsnStmt) { pass o; }
-    Insn:insn = s.insns[stmt.insn.i];
+    Insn:insn = raw insn_of(s, stmt.insn);
     int64:m = insn.mnem.i;
     Operand:o0 = insn.ops[0i64];
     Operand:o1 = insn.ops[1i64];
@@ -438,7 +438,7 @@ func:is_jcc = bool(int64:m) never fails {
 // index in `to_stmt`), 1 = somewhere else, 2 = through a register or
 // memory (indirect).
 func:branch_kind = int64(Session->:s, Stmt:stmt, List<int64>->:label_stmt, int64->:to_stmt) never fails {
-    Insn:insn = s.insns[stmt.insn.i];
+    Insn:insn = raw insn_of(s, stmt.insn);
     Operand:o = insn.ops[0i64];
     if (o.kind == OperandKind.RegOp || o.kind == OperandKind.MemOp) { pass 2i64; }
     if (o.kind != OperandKind.ImmOp) { pass 1i64; }
