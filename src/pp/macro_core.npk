@@ -29,6 +29,7 @@ use "../parse/parser.npk".*;
 use "../pp/expr_eval.npk".*;
 use "./ctx_and_loops.npk".*;
 use "./str_ops.npk".*;
+use "../sema/proc_abi.npk".*;
 use "./macro_typed.npk".*;
 
 #[derive(Copy)]
@@ -1166,6 +1167,7 @@ pub func:process_line = NIL(Session->:s, PpState->:pp) never fails {
     if (t0.kind == TokKind.PpName) {
         // The structure-keeping directives run in dead branches too.
         if (raw try_directive(s, pp, raw text_of(s, t0.text_off, t0.text_len))) { pass NIL; }
+        if ((raw conds_active(s)) && raw try_proc_directive(s, pp, rawlower(s, t0) ?| "?")) { pass NIL; }
         if (raw text_reads_ci(s, t0.text_off, t0.text_len, "for") ||
             raw text_reads_ci(s, t0.text_off, t0.text_len, "scope") ||
             raw text_reads_ci(s, t0.text_off, t0.text_len, "let") ||
@@ -1330,6 +1332,11 @@ pub func:assemble = NIL(Session->:s, List<FileId>->:files) never fails {
     }
     for (int64:i in 0i64...s.conds.count) {
         drop err(s, s.conds[i].loc, MAC_UNTERMINATED, "%if has no %endif");
+    }
+    if (s.in_proc.i != 0i64) {
+        drop err(s, s.procs[s.in_proc.i].loc, MAC_UNTERMINATED, "%proc has no %endproc");
+        s.procs[s.in_proc.i].last_stmt = s.stmts.count - 1i64;
+        s.in_proc = NO_PROC;
     }
     if (s.in_struc) {
         drop err(s, s.struc_loc, MAC_UNTERMINATED, "struc has no endstruc");

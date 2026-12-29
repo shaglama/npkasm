@@ -233,6 +233,10 @@ pub struct:Session = {
     Loc:istruc_loc;
     List<StrucDef>:strucs;
     List<StrucField>:struc_fields;
+    ProcId:in_proc;
+    List<int64>:align_marks;   // stmt index, alignment: pairs for %callalign
+    List<int64>:jump_marks;    // stmt index, first name, count: %jumps_to
+    List<StrId>:jump_names;
     int64:macro_depth;
     int64:include_depth;
     int64:tokens_made;
@@ -293,6 +297,10 @@ pub func:new_session = Session(move Options:opt) never fails {
         in_istruc: false, istruc_name: NO_STR, istruc_off: 0u64, istruc_size: 0u64, istruc_loc: NO_LOC,
         strucs: raw list_init::<StrucDef>(4i64),
         struc_fields: raw list_init::<StrucField>(8i64),
+        in_proc: NO_PROC,
+        align_marks: raw list_init::<int64>(4i64),
+        jump_marks: raw list_init::<int64>(4i64),
+        jump_names: raw list_init::<StrId>(4i64),
         macro_depth: 0i64, include_depth: 0i64, tokens_made: 0i64,
         source_bytes: 0i64, macro_serial: 0i64,
         sections: raw list_init::<Section>(8i64),

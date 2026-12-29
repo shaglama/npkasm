@@ -23,6 +23,7 @@ use "./parse/parser.npk".*;
 use "./encode/table_gpr.npk".*;
 use "./layout/relax.npk".*;
 use "./emit/elf64.npk".*;
+use "./sema/proc_abi.npk".*;
 use "../.nitpick/lib/nfs.npk".*;
 
 error:CannotWrite;
@@ -119,6 +120,7 @@ func:main = int32(cstring[]:argv) {
     // (an undefined symbol, a forward reference) is still said. Writing
     // the bytes doesn't.
     drop layout(@s, @rows);
+    drop analyze_procs(@s);
     if (s.errors == 0i64) { drop materialize(@s, @rows); }
     if (s.errors == 0i64) {
         drop emit_elf64(@s, main_file);
