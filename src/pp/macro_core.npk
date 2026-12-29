@@ -114,9 +114,10 @@ func:record_exp_list_line = NIL(Session->:s, int64:depth, int64:from, int64:last
     pass NIL;
 };
 
-// The next raw line, tokens and their Newline, into `out`. False: no more.
-pub func:next_line = bool(Session->:s, PpState->:pp, List<Tok>->:out) never fails {
-    while ((<-pp).frames.count > 0i64) unbounded {
+// The next raw line from frames above `floor`, tokens and their Newline,
+// into `out`. False: all frames above `floor` have been exhausted and popped.
+pub func:next_line_above = bool(Session->:s, PpState->:pp, int64:floor, List<Tok>->:out) never fails {
+    while ((<-pp).frames.count > floor) unbounded {
         int64:top = (<-pp).frames.count - 1i64;
         InputFrame:fr = (<-pp).frames[top];
         if (fr.kind == 0i64) {
@@ -159,6 +160,11 @@ pub func:next_line = bool(Session->:s, PpState->:pp, List<Tok>->:out) never fail
         }
     }
     pass false;
+};
+
+// The next raw line, tokens and their Newline, into `out`. False: no more.
+pub func:next_line = bool(Session->:s, PpState->:pp, List<Tok>->:out) never fails {
+    pass raw next_line_above(s, pp, 0i64, out);
 };
 
 func:line_name_is = bool(Session->:s, List<Tok>->:toks, int64:at, TokKind:kind, string:word) never fails {
@@ -331,7 +337,7 @@ func:do_macro_def = NIL(Session->:s, PpState->:pp, List<Tok>->:toks) never fails
     for (int64:i in 0i64...nparams) {
         discard(i);
         drop list_push(@s.macro_params, MacroParam{
-            name: NO_STR, kinds: 0i64, def_first: 0i64, def_count: 0i64, loc: loc });
+            name: NO_STR, kinds: 0i64, def_first: 0i64 - 1i64, def_count: 0i64, loc: loc });
     }
     if (p < ntoks && (<-toks)[p].kind == TokKind.LParen) {
         // A typed contract stands where the defaults would.
@@ -911,6 +917,7 @@ func:subst_token = NIL(Session->:s, Tok:t, List<Tok>->:args, List<int64>->:arg_f
             Tok:arg = (<-args)[(<-arg_first)[n - 1i64]];
             if (arg.kind == TokKind.Ident && raw is_cc(s, arg)) {
                 Tok:id = arg;
+                id.space_before = t.space_before;
                 if (t.kind == TokKind.CondNeg) {
                     string:opp = raw cc_opposite(s, arg);
                     int64:at = raw add_text(s, opp);
@@ -1094,10 +1101,10 @@ func:try_invoke = bool(Session->:s, PpState->:pp, List<Tok>->:toks) never fails 
         arg_count[keep] = new_count;
         nargs = def.max_args;
     }
-    // Defaults for the arguments that weren't given.
-    if (def.max_args > nargs) {
+    // Defaults for the arguments that weren't given (only where defaults exist).
+    if (def.max_args > nargs && def.params_first >= 0i64) {
         int64:want = def.max_args;
-        while (nargs < want) decreases want - nargs {
+        while (nargs < want && s.macro_params[def.params_first + nargs].def_first >= 0i64) decreases want - nargs {
             MacroParam:prm = s.macro_params[def.params_first + nargs];
             drop list_push(@arg_first, args.count);
             for (int64:k in 0i64...prm.def_count) { drop list_push(@args, s.macro_tokens[prm.def_first + k]); }
@@ -1115,8 +1122,17 @@ func:try_invoke = bool(Session->:s, PpState->:pp, List<Tok>->:toks) never fails 
     int64:exp_first = s.exp_tokens.count;
     ExpId:exp = ExpId{ i: s.exps.count };
     drop list_push(@s.exps, Expansion{ which: mid, loc: called.loc, first: exp_first, count: 0i64 });
-    // The labels in front are defined here, as they stand.
-    for (int64:l in 0i64...nlabels) {
+    // If the macro body references %00, the last leading label belongs to
+    // %00 rather than being defined ahead of the body (matching NASM).
+    bool:uses_p00 = false;
+    for (int64:k in 0i64...def.body_count) {
+        if (s.macro_tokens[def.body_first + k].kind == TokKind.ParamLabel) {
+            uses_p00 = true;
+            break;
+        }
+    }
+    int64:emit_labels = is (uses_p00 && nlabels > 0i64) : (nlabels - 1i64) : nlabels;
+    for (int64:l in 0i64...emit_labels) {
         drop emit_tok(s, exp, exp_first, (<-toks)[label_at[l]]);
         drop emit_tok(s, exp, exp_first, (<-toks)[label_at[l] + 1i64]);
         Tok:nl = NO_TOK;
@@ -1310,6 +1326,7 @@ pub func:process_line = NIL(Session->:s, PpState->:pp) never fails {
             drop expand_singles(s, pp, @pp.line);
             drop paste_pass(s, pp, @pp.line);
             drop glue_pass(s, pp);
+            drop expand_singles(s, pp, @pp.line);
             drop demote_pp_names(s, pp);
             if (s.opt.expand_only) { drop print_expanded(s, pp); } else { drop parse_line(s, @pp.line, 0i64, pp.line.count); }
             pass NIL;
@@ -1324,6 +1341,7 @@ pub func:process_line = NIL(Session->:s, PpState->:pp) never fails {
     drop expand_singles(s, pp, @pp.line);
     drop paste_pass(s, pp, @pp.line);
     drop glue_pass(s, pp);
+    drop expand_singles(s, pp, @pp.line);
     if (raw try_invoke(s, pp, @pp.line)) { pass NIL; }
     drop demote_pp_names(s, pp);
     if (s.opt.expand_only) { drop print_expanded(s, pp); } else { drop parse_line(s, @pp.line, 0i64, pp.line.count); }

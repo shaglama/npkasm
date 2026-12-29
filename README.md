@@ -6,11 +6,8 @@ least as good as NASM's and a macro guide that explains it properly.
 The plan is in [`roadmap/plan/`](roadmap/plan/README.md) — six documents,
 36 work packages, 25 gates.
 
-**Stage 4 is nearly complete.** WP-25 (16- and 32-bit encoding), WP-26
-(layout), WP-27 (ELF64 relocations), WP-28 (`-f bin`, `org`, and `-l`
-listings), WP-29 (full ELF64 objects), WP-30 (`.eh_frame` unwind
-tables), WP-31 (DWARF 5 `-g` line tables), and WP-32 (Rung 1 encoder
-unit suite and Z3 bit-vector proofs) are complete.
+**Stage 4 is complete.** Stages 0 through 4 (`WP-00`–`WP-33`, all gates
+`AT-01`–`AT-20` and `AT-25`, Rungs 1–3) pass in `tests/stage4.sh`.
 The assembler takes a NASM-profile subset (labels, `section`,
 `global`, `extern`, `common`, data and
 reserve directives, `equ`, `times`, `align`, `incbin`, `%define`,
@@ -93,8 +90,15 @@ equivalence proofs over unoptimized `npkc` LLVM IR in `tests/proofs.py`
 (AT-20: 14 packers and range tests, each with a mutant counterexample
 and poison/unsupported-IR self-tests).
 
-Work remaining includes the macro guide and 12 recipes (WP-15 / AT-08)
-and the Stage 5 verification gates.
+The macro guide ships in [`docs/MACROS.md`](docs/MACROS.md) alongside
+12 standalone cookbook recipes in `tests/macros/cookbook_01.asm`–`12.asm`.
+AT-08 assembles, inspects, links, and runs every recipe (including
+runtime AVX2 verification when supported by the host CPU).
+
+Work remaining is Stage 5 (`WP-34`, `WP-35`): the 25,000-case
+differential NASM fuzzer (`AT-21`), 100,000-input malformed-source
+corpus (`AT-22`), 200,000-line size/speed benchmark (`AT-23`), and
+Rungs 4–6 (`AT-24`).
 Layout and prefix order follow doc 03 when several encodings would work.
 For example, npkasm emits `66` before `67` when both size prefixes
 appear (matching doc 03 §2 where NASM 3.01 writes `67 66`), keeps
@@ -106,25 +110,18 @@ jumps over padding instead.
 
 ## Build it and test it
 
-You need LLVM 20.1.8 (`llc`, `opt`, `ld.lld`, under those names in
-`LLVM_BIN` or as `llc-20` and friends on PATH), git, and Python 3. For
-the gates you also need NASM 3.01, GNU `as` 2.46, Clang 20.1.8, NIKOS,
-QEMU (`qemu-system-x86_64`), and a C development environment with POSIX
-threads.
+You need LLVM 20.1.8 (`llc`, `opt`, `ld.lld`, `llvm-dwarfdump`, under
+those names in `LLVM_BIN` or as `llc-20` and friends on PATH), git, and
+Python 3. For the gates you also need NASM 3.01, GNU `as` 2.46, Clang
+20.1.8, GDB 17.1, NIKOS 2.5.2, QEMU (`qemu-system-x86_64`), Z3 4.16.0
+(installed automatically into `build/venv`), and a C/C++ development
+environment with POSIX threads.
 
 ```sh
 scripts/toolchain.sh          # the pinned Nitpick compiler, into .nitpick/
 scripts/build.sh src/npkasm.npk
 ./build/npkasm --help
-tests/stage3.sh               # every gate through Stage 3
-python3 tests/at15_layout.py  # Stage 4 layout and short branches
-python3 tests/at16_reloc.py   # Stage 4 ELF64 relocations and linked TLS
-python3 tests/at14_bin.py     # Stage 4 -f bin, bits 16/32 and QEMU boot sector
-python3 tests/at17_list.py    # Stage 4 -l listings compared with NASM 3.01
-python3 tests/at18_ehframe.py # Stage 4 .eh_frame, GDB stepi and C++ throw unwind
-python3 tests/at19_dwarf.py          # Stage 4 DWARF 5 -g, GDB stops and --debug-prefix-map
-python3 tests/unit_encoder.py        # Stage 4 Rung 1 (636 encoder cases)
-build/venv/bin/python tests/proofs.py # Stage 4 AT-20 Z3 LLVM IR bit-vector proofs
+tests/stage4.sh               # every gate through Stage 4 (AT-01..AT-20, AT-25)
 ```
 
 `scripts/toolchain.sh` clones the Nitpick commit pinned in

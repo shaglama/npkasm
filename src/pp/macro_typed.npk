@@ -273,9 +273,8 @@ func:drain_block = NIL(Session->:s, PpState->:pp, int64:first, int64:count) neve
         kind: 2i64, file: NO_FILE, cursor: first, stop: first + count,
         reps_left: 0i64, range_first: first, cond_depth: s.conds.count });
     List<Tok>:line = raw list_init::<Tok>(32i64);
-    // until the frame put on for this block is used up
-    while (pp.frames.count > depth && !s.stopped) unbounded {
-        if (!(raw next_line(s, pp, @line))) { break; }
+    // until the frame put on for this block is used up (without touching parent frames)
+    while (!s.stopped && raw next_line_above(s, pp, depth, @line)) unbounded {
         drop list_clear(@pp.line);
         for (int64:i in 0i64...line.count) { drop list_push(@pp.line, line[i]); }
         drop process_line(s, pp);

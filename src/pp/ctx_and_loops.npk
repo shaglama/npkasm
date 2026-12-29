@@ -76,6 +76,10 @@ func:eval_test = bool(Session->:s, PpState->:pp, string:name, Loc:loc) never fai
         }
         pass is (raw name.eq("ifdef")) : defined : !defined;
     }
+    if (name.len > 3i64 && raw starts_word(name, "ifn") && !(raw name.eq("ifnum"))) {
+        string:pos_name = "if" + (string_slice(name, 3i64, name.len) ?| "");
+        pass !(raw eval_test(s, pp, pos_name, loc));
+    }
     List<Tok>:args = raw expanded_rest(s, pp, 1i64);
     int64:n = args.count - 1i64;   // the list ends in a Newline sentinel
     if (raw name.eq("ifidn") || raw name.eq("ifidni")) {
@@ -134,9 +138,14 @@ func:eval_test = bool(Session->:s, PpState->:pp, string:name, Loc:loc) never fai
 
 func:is_test_word = bool(string:word) never fails {
     pass raw word.eq("if") || raw word.eq("ifdef") || raw word.eq("ifndef") ||
-         raw word.eq("ifidn") || raw word.eq("ifidni") || raw word.eq("ifnum") ||
-         raw word.eq("ifstr") || raw word.eq("ifid") || raw word.eq("iftoken") ||
-         raw word.eq("ifempty") || raw word.eq("ifctx");
+         raw word.eq("ifidn") || raw word.eq("ifnidn") ||
+         raw word.eq("ifidni") || raw word.eq("ifnidni") ||
+         raw word.eq("ifnum") || raw word.eq("ifnnum") ||
+         raw word.eq("ifstr") || raw word.eq("ifnstr") ||
+         raw word.eq("ifid") || raw word.eq("ifnid") ||
+         raw word.eq("iftoken") || raw word.eq("ifntoken") ||
+         raw word.eq("ifempty") || raw word.eq("ifnempty") ||
+         raw word.eq("ifctx") || raw word.eq("ifnctx");
 };
 
 func:elif_test_word = string(string:word) never fails {
