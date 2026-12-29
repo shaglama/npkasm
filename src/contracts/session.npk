@@ -222,6 +222,17 @@ pub struct:Session = {
     List<int64>:scope_marks;   // where each open %scope's shadows begin
     List<StrId>:scope_names;   // the names %let has bound, stacked
     List<MacroId>:scope_saved; // what each was bound to before
+    bool:in_struc;
+    StrId:struc_name;
+    uint64:struc_off;
+    Loc:struc_loc;
+    bool:in_istruc;
+    StrId:istruc_name;
+    uint64:istruc_off;
+    uint64:istruc_size;
+    Loc:istruc_loc;
+    List<StrucDef>:strucs;
+    List<StrucField>:struc_fields;
     int64:macro_depth;
     int64:include_depth;
     int64:tokens_made;
@@ -278,6 +289,10 @@ pub func:new_session = Session(move Options:opt) never fails {
         scope_marks: raw list_init::<int64>(4i64),
         scope_names: raw list_init::<StrId>(8i64),
         scope_saved: raw list_init::<MacroId>(8i64),
+        in_struc: false, struc_name: NO_STR, struc_off: 0u64, struc_loc: NO_LOC,
+        in_istruc: false, istruc_name: NO_STR, istruc_off: 0u64, istruc_size: 0u64, istruc_loc: NO_LOC,
+        strucs: raw list_init::<StrucDef>(4i64),
+        struc_fields: raw list_init::<StrucField>(8i64),
         macro_depth: 0i64, include_depth: 0i64, tokens_made: 0i64,
         source_bytes: 0i64, macro_serial: 0i64,
         sections: raw list_init::<Section>(8i64),

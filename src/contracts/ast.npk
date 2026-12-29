@@ -166,6 +166,12 @@ pub struct:Latch = {
 // A section owns its bytes, so it is not Copy. `size` counts NOBITS bytes
 // past the end of `bytes` too. Alignments are the number itself.
 
+#[derive(Copy)]
+pub struct:StrucDef = { StrId:name; uint64:size; };
+
+#[derive(Copy)]
+pub struct:StrucField = { StrId:owner; StrId:full; uint64:off; uint64:size; };
+
 pub struct:Section = {
     StrId:name;
     bool:named;         // the source named it: kept even empty (doc 01 s.6)

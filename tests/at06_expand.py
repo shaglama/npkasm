@@ -93,6 +93,11 @@ def expand(tool_args, source):
 
 def main():
     cases = sorted(glob.glob(os.path.join(ROOT, "tests", "macros", "cases", "*.asm")))
+    # The reference's struc is itself macros over `absolute`; npkasm's is
+    # native, so its -E keeps the struc lines where the oracle prints the
+    # expansion. The objects agree (tests/macros/run.py checks those);
+    # -E equality is a statement about classic macro sources.
+    cases = [c for c in cases if not os.path.basename(c).startswith("struc_")]
     cases.append(os.path.join(ROOT, "tests", "thin", "smoke.asm"))
     npkasm = os.path.join(ROOT, "build", "npkasm")
     for case in cases:

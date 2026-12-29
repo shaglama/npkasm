@@ -17,29 +17,30 @@ use "../source/intern.npk".*;
 use "../source/diag.npk".*;
 use "../lex/reg_keywords.npk".*;
 use "../pp/expr_eval.npk".*;
+use "./struc_dsl.npk".*;
 use "../encode/table_gpr.npk".*;
 
 // --- the cursor over one line ------------------------------------------------
 
-func:peek = Tok(List<Tok>->:toks, int64:pos, int64:stop) never fails {
+pub func:peek = Tok(List<Tok>->:toks, int64:pos, int64:stop) never fails {
     if (pos >= stop) { pass (<-toks)[stop]; }   // the Newline stands there
     pass (<-toks)[pos];
 };
 
-func:peek2 = Tok(List<Tok>->:toks, int64:pos, int64:stop) never fails {
+pub func:peek2 = Tok(List<Tok>->:toks, int64:pos, int64:stop) never fails {
     pass raw peek(toks, pos + 1i64, stop);
 };
 
-func:tok_is = bool(Session->:s, Tok:t, string:word) never fails {
+pub func:tok_is = bool(Session->:s, Tok:t, string:word) never fails {
     if (t.kind != TokKind.Ident) { pass false; }
     pass raw text_reads_ci(s, t.text_off, t.text_len, word);
 };
 
-func:tok_text = string(Session->:s, Tok:t) never fails {
+pub func:tok_text = string(Session->:s, Tok:t) never fails {
     pass raw text_of(s, t.text_off, t.text_len);
 };
 
-func:tok_name = StrId(Session->:s, Tok:t) never fails {
+pub func:tok_name = StrId(Session->:s, Tok:t) never fails {
     pass raw intern_at(s, t.text_off, t.text_len);
 };
 
@@ -88,13 +89,13 @@ func:node = ExprId(Session->:s, ExprOp:op, ExprId:lhs, ExprId:rhs, uint64:value,
     pass ExprId{ i: id };
 };
 
-func:const_node = ExprId(Session->:s, uint64:value, Loc:loc) never fails {
+pub func:const_node = ExprId(Session->:s, uint64:value, Loc:loc) never fails {
     pass raw node(s, ExprOp.Const, NO_EXPR, NO_EXPR, value, NO_SYM, loc);
 };
 
 // The symbol a name in an expression means: a .local belongs to the
 // current global label.
-func:symbol_for = SymId(Session->:s, Tok:t) never fails {
+pub func:symbol_for = SymId(Session->:s, Tok:t) never fails {
     if (t.text_len >= 1i64 && s.text[t.text_off] == 46u8 &&
         !(t.text_len >= 2i64 && s.text[t.text_off + 1i64] == 46u8) && s.cur_global.i != 0i64) {
         string:full = raw name_of(s, s.syms[s.cur_global.i].name) + raw tok_text(s, t);
@@ -496,7 +497,7 @@ func:parse_operand = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:s
 
 // --- statements -------------------------------------------------------------
 
-func:new_stmt = StmtId(Session->:s, StmtKind:kind, SymId:label, Loc:loc) never fails {
+pub func:new_stmt = StmtId(Session->:s, StmtKind:kind, SymId:label, Loc:loc) never fails {
     int64:id = s.stmts.count;
     drop list_push(@s.stmts, Stmt{
         kind: kind, sec: s.cur_sec, label: label, insn: NO_INSN,
@@ -534,7 +535,7 @@ func:define_label = SymId(Session->:s, Tok:t) never fails {
     pass sym;
 };
 
-func:expect_end = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
+pub func:expect_end = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
     Tok:t = raw peek(toks, pos, stop);
     if (pos < stop && t.kind != TokKind.Newline) {
         drop err(s, t.loc, SYN_NEWLINE, "");
@@ -543,7 +544,7 @@ func:expect_end = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) neve
 };
 
 // db..dy and resb..resy names to their element widths, or 0.
-func:data_width = int64(Session->:s, Tok:t, bool:reserve) never fails {
+pub func:data_width = int64(Session->:s, Tok:t, bool:reserve) never fails {
     string:head = is (reserve) : "res" : "d";
     if (!(raw text_reads_ci(s, t.text_off, head.len, head))) { pass 0i64; }
     if (t.text_len != head.len + 1i64) { pass 0i64; }
@@ -566,7 +567,7 @@ func:after_sign_is_float = bool(List<Tok>->:toks, int64:pos, int64:stop) never f
 };
 
 // The items of one db..dy line, after its word.
-func:parse_data_items = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, StmtId:stmt, int64:elem) never fails {
+pub func:parse_data_items = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, StmtId:stmt, int64:elem) never fails {
     int64:first = s.data_items.count;
     int64:count = 0i64;
     while ((<-pos) < stop) unbounded {   // each turn takes one item and its comma
@@ -654,6 +655,7 @@ func:parse_name_list = SymId(Session->:s, List<Tok>->:toks, int64->:pos, int64:s
 
 // One expanded line: toks[first .. first+count), the last of them a Newline.
 pub func:parse_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:count) never fails {
+    if (s.in_struc) { drop struc_line(s, toks, first, count); pass NIL; }
     int64:stop = first + count - 1i64;
     int64:pos = first;
     int64:p = pos;
@@ -690,6 +692,39 @@ pub func:parse_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:coun
         }
         drop expect_end(s, toks, pos, stop);
         pass NIL;
+    }
+    // Structures (WP-19).
+    if (head.kind == TokKind.Ident) {
+        if (raw tok_is(s, head, "struc")) {
+            if (pending.i != 0i64) { discard(raw new_stmt(s, StmtKind.Empty, pending, head.loc)); }
+            drop do_struc(s, toks, pos + 1i64, stop, head.loc);
+            pass NIL;
+        }
+        if (raw tok_is(s, head, "istruc")) {
+            // The label in front belongs to the instance's first bytes,
+            // which the at and iend lines write; an empty statement holds
+            // it at this offset.
+            if (pending.i != 0i64) { discard(raw new_stmt(s, StmtKind.Empty, pending, head.loc)); }
+            drop do_istruc(s, toks, pos + 1i64, stop, head.loc);
+            pass NIL;
+        }
+        if (raw tok_is(s, head, "endstruc")) {
+            drop err(s, head.loc, MAC_BALANCE, "endstruc with no struc open");
+            pass NIL;
+        }
+        if (s.in_istruc && raw tok_is(s, head, "at")) {
+            if (pending.i != 0i64) { discard(raw new_stmt(s, StmtKind.Empty, pending, head.loc)); }
+            drop do_at(s, toks, pos + 1i64, stop);
+            pass NIL;
+        }
+        if (raw tok_is(s, head, "iend")) {
+            if (s.in_istruc) {
+                drop do_iend(s, toks, pos + 1i64, stop, head.loc);
+            } else {
+                drop err(s, head.loc, MAC_BALANCE, "iend with no istruc open");
+            }
+            pass NIL;
+        }
     }
     // times n <statement>
     ExprId:times = NO_EXPR;

@@ -1331,6 +1331,14 @@ pub func:assemble = NIL(Session->:s, List<FileId>->:files) never fails {
     for (int64:i in 0i64...s.conds.count) {
         drop err(s, s.conds[i].loc, MAC_UNTERMINATED, "%if has no %endif");
     }
+    if (s.in_struc) {
+        drop err(s, s.struc_loc, MAC_UNTERMINATED, "struc has no endstruc");
+        s.in_struc = false;
+    }
+    if (s.in_istruc) {
+        drop err(s, s.istruc_loc, MAC_UNTERMINATED, "istruc has no iend");
+        s.in_istruc = false;
+    }
     drop list_clear(@s.conds);
     for (int64:i in 0i64...s.ctx_stack.count) {
         CtxFrame:c = s.ctx_stack[i];
