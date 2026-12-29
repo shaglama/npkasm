@@ -6,8 +6,9 @@ least as good as NASM's and a macro guide that explains it properly.
 The plan is in [`roadmap/plan/`](roadmap/plan/README.md) — six documents,
 36 work packages, 25 gates.
 
-**Stage 4 is complete.** Stages 0 through 4 (`WP-00`–`WP-33`, all gates
-`AT-01`–`AT-20` and `AT-25`, Rungs 1–3) pass in `tests/stage4.sh`.
+**Stage 5 is complete.** All 36 work packages (`WP-00`–`WP-35`) and
+every pinned gate (`AT-01`–`AT-25`, Rungs 1–5; Rung 6 *noom* remains
+unpinned per doc 04 §3 & doc 05 §5) pass in `tests/stage5.sh`.
 The assembler takes a NASM-profile subset (labels, `section`,
 `global`, `extern`, `common`, data and
 reserve directives, `equ`, `times`, `align`, `incbin`, `%define`,
@@ -95,10 +96,32 @@ The macro guide ships in [`docs/MACROS.md`](docs/MACROS.md) alongside
 AT-08 assembles, inspects, links, and runs every recipe (including
 runtime AVX2 verification when supported by the host CPU).
 
-Work remaining is Stage 5 (`WP-34`, `WP-35`): the 25,000-case
-differential NASM fuzzer (`AT-21`), 100,000-input malformed-source
-corpus (`AT-22`), 200,000-line size/speed benchmark (`AT-23`), and
-Rungs 4–6 (`AT-24`).
+Stage 5 verification (`WP-34`, `WP-35`) completes the full test and
+trophy ladder in `tests/stage5.sh`:
+- **AT-21** (`tests/diff_nasm.py`): 25,000 seeded differential sources
+  covering 1,697/1,703 64-bit instruction rows (register and memory
+  forms) and the full base/index/displacement matrix plus 2,000 refusals
+  match NASM 3.01 (zero mismatches; documented doc 03 §2 legacy prefix
+  order differences tracked explicitly as Class T).
+- **AT-22** (`tests/malformed.py` + `tests/malformed_corpus/`): 52
+  directed adversarial cases (unclosed `%macro`, recursive macros,
+  nested `%rep 1000000`, `times 2^40`, self-include, EOF in string or
+  backslash, etc.) plus 100,000 seeded mutated inputs under 10 s / 1 GiB
+  / 64 MiB limits produce zero crashes, zero Nitpick traps (exit 3), and
+  zero silent failures.
+- **Debugger & unwinder** (`tests/debug_cfi.py`): unified gate combining
+  AT-18 (`.eh_frame`, `_Unwind_Backtrace`, GDB `stepi`, C++ `throw`/`catch`)
+  and AT-19 (DWARF 5 `llvm-dwarfdump --verify`, GDB stops).
+- **AT-23** (`tests/speed.py`): 200,000-line seeded file (70% insns, 10%
+  data, 10% macros, 10% labels/branches) assembles in ~1.65 s with
+  68.0 MiB max RSS (< 128 MiB limit) at `-O2` on Intel Xeon Gold 6146.
+- **AT-24** (`tests/trophies/run.py`): Rung 3 (512-byte QEMU boot
+  sector), Rung 4 (SHA-256 FIPS 180-4, ChaCha20 RFC 8439, AVX2 `memchr`
+  and `memcpy` across 10,000 `PROT_NONE`-guarded buffers, all under
+  `--abi-check=error`), and Rung 5 (freestanding Nitpick runtime
+  assembly floor `_start`, `npk_sys6`, stack switches, `__morestack`,
+  and `npk_clone_raw` verified against original `npkrt.o` on 8 Nitpick
+  programs) all pass; Rung 6 (*noom*) is explicitly reported as unpinned.
 Layout and prefix order follow doc 03 when several encodings would work.
 For example, npkasm emits `66` before `67` when both size prefixes
 appear (matching doc 03 §2 where NASM 3.01 writes `67 66`), keeps
@@ -121,7 +144,7 @@ environment with POSIX threads.
 scripts/toolchain.sh          # the pinned Nitpick compiler, into .nitpick/
 scripts/build.sh src/npkasm.npk
 ./build/npkasm --help
-tests/stage4.sh               # every gate through Stage 4 (AT-01..AT-20, AT-25)
+tests/stage5.sh               # every gate through Stage 5 (AT-01..AT-25, Rungs 1..5)
 ```
 
 `scripts/toolchain.sh` clones the Nitpick commit pinned in
