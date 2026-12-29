@@ -299,7 +299,8 @@ func:parse_ea = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, 
         }
         scan += 1i64;
     }
-    // The words that can stand in front: rel, abs, nosplit, a width word.
+    // The words that can stand in front (and after a segment override):
+    // rel, abs, nosplit, a width word, or a segment prefix like fs:.
     int64:rel_word = 0i64;      // 0 not said, 1 rel, 2 abs
     bool:nosplit = false;
     bool:front = true;
@@ -309,20 +310,16 @@ func:parse_ea = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, 
         if (raw tok_is(s, t, "rel")) { rel_word = 1i64; front = true; p += 1i64; }
         else if (raw tok_is(s, t, "abs")) { rel_word = 2i64; front = true; p += 1i64; }
         else if (raw tok_is(s, t, "nosplit")) { nosplit = true; front = true; p += 1i64; }
-        else if (t.kind == TokKind.Ident) {
+        else if (t.kind == TokKind.Reg && (raw reg_class(Reg{ v: t.num =>! int64 })) == REG_SEG &&
+                 (raw peek(toks, p + 1i64, stop)).kind == TokKind.Colon) {
+            op.ea.seg = raw reg_index(Reg{ v: t.num =>! int64 });
+            front = true;
+            p += 2i64;
+        } else if (t.kind == TokKind.Ident) {
             int64:w = raw size_of_word(s, t.text_off, t.text_len);
             if (w == 1i64) { op.ea.width = DispWidth.Byte; front = true; p += 1i64; }
             else if (w == 4i64) { op.ea.width = DispWidth.Dword; front = true; p += 1i64; }
             else if (w == 8i64) { op.ea.width = DispWidth.Qword; front = true; p += 1i64; }
-        }
-    }
-    // A segment: fs:
-    if (p < terms_end) {
-        Tok:t = raw peek(toks, p, stop);
-        if (t.kind == TokKind.Reg && (raw reg_class(Reg{ v: t.num =>! int64 })) == REG_SEG &&
-            (raw peek(toks, p + 1i64, stop)).kind == TokKind.Colon) {
-            op.ea.seg = raw reg_index(Reg{ v: t.num =>! int64 });
-            p += 2i64;
         }
     }
     // The terms.
@@ -417,6 +414,10 @@ func:parse_ea = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, 
             op.ea.index = regs[1i64];
             op.ea.scale = scales[1i64];
         }
+    }
+    if (op.ea.index.v != NO_REG.v && op.ea.scale != 1i64 && op.ea.scale != 2i64 &&
+        op.ea.scale != 4i64 && op.ea.scale != 8i64) {
+        drop err(s, open.loc, EA_SHAPE, "a scale must be 1, 2, 4 or 8");
     }
     // rsp/esp can't be an index: with scale 1 swap with the base.
     if (op.ea.index.v == (raw make_reg(REG_GPR64, 4i64)).v ||

@@ -1,0 +1,122 @@
+// Test helper for AT-21 (tests/diff_nasm.py): dumps every InsnDesc row
+// from build_rows() so the differential fuzzer exercises every row in
+// the live table with register and memory operands.
+
+mod:dump_rows;
+
+use "../.nitpick/lib/nio.npk".*;
+use "../src/contracts/encoder_spec.npk".*;
+use "../src/encode/table_gpr.npk".*;
+
+error:EIO;
+
+func:pat_name = string(OperandPat:p) never fails {
+    pick (p) {
+        (OperandPat.None) { pass "None"; },
+        (OperandPat.Reg8) { pass "Reg8"; },
+        (OperandPat.Reg16) { pass "Reg16"; },
+        (OperandPat.Reg32) { pass "Reg32"; },
+        (OperandPat.Reg64) { pass "Reg64"; },
+        (OperandPat.RegXmm) { pass "RegXmm"; },
+        (OperandPat.RegYmm) { pass "RegYmm"; },
+        (OperandPat.Rm8) { pass "Rm8"; },
+        (OperandPat.Rm16) { pass "Rm16"; },
+        (OperandPat.Rm32) { pass "Rm32"; },
+        (OperandPat.Rm64) { pass "Rm64"; },
+        (OperandPat.RmXmm) { pass "RmXmm"; },
+        (OperandPat.RmYmm) { pass "RmYmm"; },
+        (OperandPat.Mem8) { pass "Mem8"; },
+        (OperandPat.Mem16) { pass "Mem16"; },
+        (OperandPat.Mem32) { pass "Mem32"; },
+        (OperandPat.Mem64) { pass "Mem64"; },
+        (OperandPat.MemXmm) { pass "MemXmm"; },
+        (OperandPat.MemYmm) { pass "MemYmm"; },
+        (OperandPat.Mem) { pass "Mem"; },
+        (OperandPat.MemMoffs) { pass "MemMoffs"; },
+        (OperandPat.Imm) { pass "Imm"; },
+        (OperandPat.FixedReg) { pass "FixedReg"; },
+        (OperandPat.RegCl) { pass "RegCl"; },
+        (OperandPat.FixedDx) { pass "FixedDx"; },
+        (OperandPat.RegSeg) { pass "RegSeg"; },
+        (OperandPat.FixedSegEs) { pass "FixedSegEs"; },
+        (OperandPat.FixedSegCs) { pass "FixedSegCs"; },
+        (OperandPat.FixedSegSs) { pass "FixedSegSs"; },
+        (OperandPat.FixedSegDs) { pass "FixedSegDs"; },
+        (OperandPat.FixedSegFs) { pass "FixedSegFs"; },
+        (OperandPat.FixedSegGs) { pass "FixedSegGs"; }
+    }
+    pass "?";
+};
+
+func:imm_name = string(ImmKind:k) never fails {
+    pick (k) {
+        (ImmKind.None) { pass "None"; },
+        (ImmKind.Ib) { pass "Ib"; },
+        (ImmKind.IbSigned) { pass "IbSigned"; },
+        (ImmKind.Iw) { pass "Iw"; },
+        (ImmKind.Id) { pass "Id"; },
+        (ImmKind.IdSigned) { pass "IdSigned"; },
+        (ImmKind.Iq) { pass "Iq"; },
+        (ImmKind.Rel8) { pass "Rel8"; },
+        (ImmKind.Rel16) { pass "Rel16"; },
+        (ImmKind.Rel32) { pass "Rel32"; },
+        (ImmKind.IbOne) { pass "IbOne"; }
+    }
+    pass "?";
+};
+
+func:opsize_name = string(OpSize:s) never fails {
+    pick (s) {
+        (OpSize.O16) { pass "O16"; },
+        (OpSize.O32) { pass "O32"; },
+        (OpSize.O64) { pass "O64"; },
+        (OpSize.Default64) { pass "Default64"; },
+        (OpSize.Fixed) { pass "Fixed"; }
+    }
+    pass "?";
+};
+
+func:main = int32(cstring[]:_~argv) {
+    List<InsnDesc>:rows = raw build_rows();
+    NioW:out = raw nio_stdout();
+    for (int64:i in 0i64...rows.count) {
+        InsnDesc->:r = @rows[i];
+        int64:m = r.mnemonic.i;
+        int64:modes = r.modes => int64;
+        int64:allow = r.allow => int64;
+        string:enc = is (r.enc == EncKind.Vex) : "Vex" : "Legacy";
+        string:o0 = raw pat_name(r.ops[0i64]);
+        string:o1 = raw pat_name(r.ops[1i64]);
+        string:o2 = raw pat_name(r.ops[2i64]);
+        string:o3 = raw pat_name(r.ops[3i64]);
+        string:i0 = raw imm_name(r.imm[0i64]);
+        string:i1 = raw imm_name(r.imm[1i64]);
+        string:osz = raw opsize_name(r.opsize);
+        nio_line(@out, `&{i} &{m} &{modes} &{enc} &{osz} &{allow} &{o0},&{o1},&{o2},&{o3} &{i0},&{i1}`) ?! EIO;
+    }
+    nio_end(@out) ?! EIO;
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (EIO)               { exit 1i32; },
+        (RequiresViolated)  { exit 3i32; },
+        (EnsuresViolated)   { exit 3i32; },
+        (IntOverflow)       { exit 3i32; },
+        (OutOfBounds)       { exit 3i32; },
+        (DecreasesViolated) { exit 3i32; },
+        (ShiftRange)        { exit 3i32; },
+        (DivByZero)         { exit 3i32; },
+        (DivOverflow)       { exit 3i32; },
+        (LimitViolated)     { exit 3i32; },
+        (HeapOom)           { exit 3i32; },
+        (HeapBadRequest)    { exit 3i32; },
+        (Unreachable)       { exit 3i32; },
+        (WildLeak)          { exit 3i32; },
+        (StackExhausted)    { exit 3i32; },
+        (MachineFault)      { exit 3i32; },
+        (*)                 { exit 3i32; }
+    }
+    exit 3i32;
+};

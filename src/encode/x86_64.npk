@@ -65,6 +65,18 @@ pub func:imm_fits = bool(ImmKind:k, Value:v) never fails {
     }
 };
 
+// Doc 03 s.1: IbSigned accepts values whose 8-bit sign-extension equals
+// the operand's value at the operand's width (e.g. 65535 at O16, 0xFFFFFFFF at O32).
+func:imm_fits_sized = bool(ImmKind:k, OpSize:sz, Value:v) never fails {
+    if (k == ImmKind.IbSigned && v.class == ValueClass.Abs) {
+        if (raw fits_i8(v.bits)) { pass true; }
+        if (sz == OpSize.O16 && v.bits >= 0FF80hexu64 && v.bits <= 0FFFFhexu64) { pass true; }
+        if (sz == OpSize.O32 && v.bits >= 0FFFFFF80hexu64 && v.bits <= 0FFFFFFFFhexu64) { pass true; }
+        pass false;
+    }
+    pass raw imm_fits(k, v);
+};
+
 func:reg_pat_size = int64(OperandPat:p) never fails {
     pick (p) {
         (OperandPat.Reg8) { pass 1i64; }, (OperandPat.Rm8) { pass 1i64; }, (OperandPat.Mem8) { pass 1i64; },
@@ -148,7 +160,7 @@ func:pat_matches = bool(OperandPat:p, Operand:o, OpSize:sz, Value:imm_val, ImmKi
         // A full 32-bit operand accepts negative dwords too. The Id row
         // that clears a 64-bit destination's upper half still needs u32.
         if (ik == ImmKind.Id && raw fits_i32s(imm_val.bits)) { pass true; }
-        pass (probe && imm_val.class == ValueClass.Abs) || raw imm_fits(ik, imm_val);
+        pass (probe && imm_val.class == ValueClass.Abs) || raw imm_fits_sized(ik, sz, imm_val);
     }
     pass false;
 };
@@ -367,8 +379,9 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
         bool:vw = (<-row).vex_w == VexW.W1;
         int64:vv_idx = 0i64;
         if ((<-row).vvvv == VvvvUse.Used) {
-            vv_idx = is (vvvv_at >= 0i64) : (raw reg_index((<-insn).ops[vvvv_at].reg)) :
-                                            (raw reg_index((<-insn).ops[reg_at].reg));
+            if (vvvv_at >= 0i64) { vv_idx = raw reg_index((<-insn).ops[vvvv_at].reg); }
+            else if (reg_at >= 0i64) { vv_idx = raw reg_index((<-insn).ops[reg_at].reg); }
+            else if (rm_at >= 0i64) { vv_idx = raw reg_index((<-insn).ops[rm_at].reg); }
         }
         uint8:vvvv_bits = (vv_idx & 15i64) =>! uint8;
         if ((<-row).map == 1u8 && !vw && !xbit && !bbit) {

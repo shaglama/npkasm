@@ -92,17 +92,17 @@ func:vex_rr = NIL(List<InsnDesc>->:rows, MnemId:m, uint8:pfx, uint8:map, uint8:o
     pass NIL;
 };
 
-// VEX store: r/m, reg.
+// VEX store: mem, reg.
 func:vex_store = NIL(List<InsnDesc>->:rows, MnemId:m, uint8:pfx, uint8:map, uint8:op, CpuFeature:feat,
                      VexW:w, bool:ymm) never fails {
     OperandPat:reg = is (ymm) : OperandPat.RegYmm : OperandPat.RegXmm;
-    OperandPat:rm = is (ymm) : OperandPat.RmYmm : OperandPat.RmXmm;
+    OperandPat:mem = is (ymm) : OperandPat.MemYmm : OperandPat.MemXmm;
     InsnDesc:r = raw srow(m, pfx, map, op, feat);
     r.enc = EncKind.Vex;
     r.vex_w = w;
     r.vex_l = is (ymm) : VexL.L1 : VexL.L0;
     r.modrm = ModRmKind.SlashR;
-    r.ops = [rm, reg, OperandPat.None, OperandPat.None];
+    r.ops = [mem, reg, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.ModRmRm, OperandRoute.ModRmReg, OperandRoute.None, OperandRoute.None];
     drop list_push(rows, r);
     pass NIL;
@@ -613,7 +613,7 @@ func:shift_imm = NIL(List<InsnDesc>->:rows, MnemId:m, MnemId:vm, uint8:op, ModRm
         drop list_push(rows, r);
         r.ops = [reg, OperandPat.Imm, OperandPat.None, OperandPat.None];
         r.route = [OperandRoute.ModRmRm, OperandRoute.Imm0, OperandRoute.None, OperandRoute.None];
-        r.vvvv = VvvvUse.Unused;
+        r.vvvv = VvvvUse.Used;
         drop list_push(rows, r);
     }
     pass NIL;
@@ -634,9 +634,8 @@ func:vex_shift_count = NIL(List<InsnDesc>->:rows, MnemId:m, uint8:op) never fail
 };
 
 func:rows_simd_odd = NIL(List<InsnDesc>->:rows) never fails {
-    // movss / movsd: load, store, and the merging register form.
-    drop leg_rr(rows, MNEM_MOVSS, 0F3hexu8, 1u8, 010hexu8, CpuFeature.Sse, OperandPat.RegXmm, OperandPat.RmXmm);
-    drop leg_store(rows, MNEM_MOVSS, 0F3hexu8, 1u8, 011hexu8, CpuFeature.Sse, OperandPat.RmXmm, OperandPat.RegXmm);
+    // movss / movsd: register form and memory load/store (scalar widths).
+    drop leg_rr(rows, MNEM_MOVSS, 0F3hexu8, 1u8, 010hexu8, CpuFeature.Sse, OperandPat.RegXmm, OperandPat.RegXmm);
     InsnDesc:r = raw srow(MNEM_VMOVSS, 0F3hexu8, 1u8, 010hexu8, CpuFeature.Avx);
     r.enc = EncKind.Vex;
     r.vvvv = VvvvUse.Used;
@@ -644,10 +643,13 @@ func:rows_simd_odd = NIL(List<InsnDesc>->:rows) never fails {
     r.ops = [OperandPat.RegXmm, OperandPat.RegXmm, OperandPat.RegXmm, OperandPat.None];
     r.route = [OperandRoute.ModRmReg, OperandRoute.VexVvvv, OperandRoute.ModRmRm, OperandRoute.None];
     drop list_push(rows, r);
-    drop vex_rr(rows, MNEM_VMOVSS, 0F3hexu8, 1u8, 010hexu8, CpuFeature.Avx, VexW.Wig, false);
-    drop vex_store(rows, MNEM_VMOVSS, 0F3hexu8, 1u8, 011hexu8, CpuFeature.Avx, VexW.Wig, false);
-    drop leg_rr(rows, MNEM_MOVSD, 0F2hexu8, 1u8, 010hexu8, CpuFeature.Sse2, OperandPat.RegXmm, OperandPat.RmXmm);
-    drop leg_store(rows, MNEM_MOVSD, 0F2hexu8, 1u8, 011hexu8, CpuFeature.Sse2, OperandPat.RmXmm, OperandPat.RegXmm);
+    r = raw srow(MNEM_VMOVSS, 0F3hexu8, 1u8, 011hexu8, CpuFeature.Avx);
+    r.enc = EncKind.Vex;
+    r.modrm = ModRmKind.SlashR;
+    r.ops = [OperandPat.Mem32, OperandPat.RegXmm, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.ModRmRm, OperandRoute.ModRmReg, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    drop leg_rr(rows, MNEM_MOVSD, 0F2hexu8, 1u8, 010hexu8, CpuFeature.Sse2, OperandPat.RegXmm, OperandPat.RegXmm);
     r = raw srow(MNEM_VMOVSD, 0F2hexu8, 1u8, 010hexu8, CpuFeature.Avx);
     r.enc = EncKind.Vex;
     r.vvvv = VvvvUse.Used;
@@ -655,29 +657,60 @@ func:rows_simd_odd = NIL(List<InsnDesc>->:rows) never fails {
     r.ops = [OperandPat.RegXmm, OperandPat.RegXmm, OperandPat.RegXmm, OperandPat.None];
     r.route = [OperandRoute.ModRmReg, OperandRoute.VexVvvv, OperandRoute.ModRmRm, OperandRoute.None];
     drop list_push(rows, r);
-    drop vex_rr(rows, MNEM_VMOVSD, 0F2hexu8, 1u8, 010hexu8, CpuFeature.Avx, VexW.Wig, false);
-    drop vex_store(rows, MNEM_VMOVSD, 0F2hexu8, 1u8, 011hexu8, CpuFeature.Avx, VexW.Wig, false);
-    // The half moves.
+    r = raw srow(MNEM_VMOVSD, 0F2hexu8, 1u8, 011hexu8, CpuFeature.Avx);
+    r.enc = EncKind.Vex;
+    r.modrm = ModRmKind.SlashR;
+    r.ops = [OperandPat.Mem64, OperandPat.RegXmm, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.ModRmRm, OperandRoute.ModRmReg, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    // The half moves: hlps/lhps are register-only; lps/hps/lpd/hpd use Mem64.
     drop leg_rr(rows, MNEM_MOVHLPS, 0u8, 1u8, 012hexu8, CpuFeature.Sse, OperandPat.RegXmm, OperandPat.RegXmm);
-    drop vex_rrr(rows, MNEM_VMOVHLPS, 0u8, 1u8, 012hexu8, CpuFeature.Avx, VexW.Wig, false);
+    r = raw srow(MNEM_VMOVHLPS, 0u8, 1u8, 012hexu8, CpuFeature.Avx);
+    r.enc = EncKind.Vex;
+    r.vvvv = VvvvUse.Used;
+    r.modrm = ModRmKind.SlashR;
+    r.ops = [OperandPat.RegXmm, OperandPat.RegXmm, OperandPat.RegXmm, OperandPat.None];
+    r.route = [OperandRoute.ModRmReg, OperandRoute.VexVvvv, OperandRoute.ModRmRm, OperandRoute.None];
+    drop list_push(rows, r);
+    r.ops = [OperandPat.RegXmm, OperandPat.RegXmm, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
     drop leg_rr(rows, MNEM_MOVLHPS, 0u8, 1u8, 016hexu8, CpuFeature.Sse, OperandPat.RegXmm, OperandPat.RegXmm);
-    drop vex_rrr(rows, MNEM_VMOVLHPS, 0u8, 1u8, 016hexu8, CpuFeature.Avx, VexW.Wig, false);
-    drop leg_rr(rows, MNEM_MOVLPS, 0u8, 1u8, 012hexu8, CpuFeature.Sse, OperandPat.RegXmm, OperandPat.Mem64);
-    drop leg_store(rows, MNEM_MOVLPS, 0u8, 1u8, 013hexu8, CpuFeature.Sse, OperandPat.Mem64, OperandPat.RegXmm);
-    drop vex_rrr(rows, MNEM_VMOVLPS, 0u8, 1u8, 012hexu8, CpuFeature.Avx, VexW.Wig, false);
-    drop vex_store(rows, MNEM_VMOVLPS, 0u8, 1u8, 013hexu8, CpuFeature.Avx, VexW.Wig, false);
-    drop leg_rr(rows, MNEM_MOVHPS, 0u8, 1u8, 016hexu8, CpuFeature.Sse, OperandPat.RegXmm, OperandPat.Mem64);
-    drop leg_store(rows, MNEM_MOVHPS, 0u8, 1u8, 017hexu8, CpuFeature.Sse, OperandPat.Mem64, OperandPat.RegXmm);
-    drop vex_rrr(rows, MNEM_VMOVHPS, 0u8, 1u8, 016hexu8, CpuFeature.Avx, VexW.Wig, false);
-    drop vex_store(rows, MNEM_VMOVHPS, 0u8, 1u8, 017hexu8, CpuFeature.Avx, VexW.Wig, false);
-    drop leg_rr(rows, MNEM_MOVLPD, 066hexu8, 1u8, 012hexu8, CpuFeature.Sse2, OperandPat.RegXmm, OperandPat.Mem64);
-    drop leg_store(rows, MNEM_MOVLPD, 066hexu8, 1u8, 013hexu8, CpuFeature.Sse2, OperandPat.Mem64, OperandPat.RegXmm);
-    drop vex_rrr(rows, MNEM_VMOVLPD, 066hexu8, 1u8, 012hexu8, CpuFeature.Avx, VexW.Wig, false);
-    drop vex_store(rows, MNEM_VMOVLPD, 066hexu8, 1u8, 013hexu8, CpuFeature.Avx, VexW.Wig, false);
-    drop leg_rr(rows, MNEM_MOVHPD, 066hexu8, 1u8, 016hexu8, CpuFeature.Sse2, OperandPat.RegXmm, OperandPat.Mem64);
-    drop leg_store(rows, MNEM_MOVHPD, 066hexu8, 1u8, 017hexu8, CpuFeature.Sse2, OperandPat.Mem64, OperandPat.RegXmm);
-    drop vex_rrr(rows, MNEM_VMOVHPD, 066hexu8, 1u8, 016hexu8, CpuFeature.Avx, VexW.Wig, false);
-    drop vex_store(rows, MNEM_VMOVHPD, 066hexu8, 1u8, 017hexu8, CpuFeature.Avx, VexW.Wig, false);
+    r = raw srow(MNEM_VMOVLHPS, 0u8, 1u8, 016hexu8, CpuFeature.Avx);
+    r.enc = EncKind.Vex;
+    r.vvvv = VvvvUse.Used;
+    r.modrm = ModRmKind.SlashR;
+    r.ops = [OperandPat.RegXmm, OperandPat.RegXmm, OperandPat.RegXmm, OperandPat.None];
+    r.route = [OperandRoute.ModRmReg, OperandRoute.VexVvvv, OperandRoute.ModRmRm, OperandRoute.None];
+    drop list_push(rows, r);
+    r.ops = [OperandPat.RegXmm, OperandPat.RegXmm, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    MnemId[4]:hlm = [MNEM_MOVLPS, MNEM_MOVHPS, MNEM_MOVLPD, MNEM_MOVHPD];
+    MnemId[4]:vhlm = [MNEM_VMOVLPS, MNEM_VMOVHPS, MNEM_VMOVLPD, MNEM_VMOVHPD];
+    uint8[4]:hlp = [0u8, 0u8, 066hexu8, 066hexu8];
+    uint8[4]:hlop = [012hexu8, 016hexu8, 012hexu8, 016hexu8];
+    for (int64:hi in 0i64...4i64) {
+        CpuFeature:hf = is (hi < 2i64) : CpuFeature.Sse : CpuFeature.Sse2;
+        drop leg_rr(rows, hlm[hi], hlp[hi], 1u8, hlop[hi], hf, OperandPat.RegXmm, OperandPat.Mem64);
+        drop leg_store(rows, hlm[hi], hlp[hi], 1u8, hlop[hi] + 1u8, hf, OperandPat.Mem64, OperandPat.RegXmm);
+        r = raw srow(vhlm[hi], hlp[hi], 1u8, hlop[hi], CpuFeature.Avx);
+        r.enc = EncKind.Vex;
+        r.vvvv = VvvvUse.Used;
+        r.modrm = ModRmKind.SlashR;
+        r.ops = [OperandPat.RegXmm, OperandPat.RegXmm, OperandPat.Mem64, OperandPat.None];
+        r.route = [OperandRoute.ModRmReg, OperandRoute.VexVvvv, OperandRoute.ModRmRm, OperandRoute.None];
+        drop list_push(rows, r);
+        r.ops = [OperandPat.RegXmm, OperandPat.Mem64, OperandPat.None, OperandPat.None];
+        r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None];
+        drop list_push(rows, r);
+        r = raw srow(vhlm[hi], hlp[hi], 1u8, hlop[hi] + 1u8, CpuFeature.Avx);
+        r.enc = EncKind.Vex;
+        r.modrm = ModRmKind.SlashR;
+        r.ops = [OperandPat.Mem64, OperandPat.RegXmm, OperandPat.None, OperandPat.None];
+        r.route = [OperandRoute.ModRmRm, OperandRoute.ModRmReg, OperandRoute.None, OperandRoute.None];
+        drop list_push(rows, r);
+    }
     // Mask moves to a general register.
     drop leg_rr(rows, MNEM_MOVMSKPS, 0u8, 1u8, 050hexu8, CpuFeature.Sse, OperandPat.Reg32, OperandPat.RegXmm);
     drop leg_rr(rows, MNEM_MOVMSKPD, 066hexu8, 1u8, 050hexu8, CpuFeature.Sse2, OperandPat.Reg32, OperandPat.RegXmm);
@@ -688,12 +721,6 @@ func:rows_simd_odd = NIL(List<InsnDesc>->:rows) never fails {
     r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None];
     drop list_push(rows, r);
     r = raw srow(MNEM_MOVMSKPD, 066hexu8, 1u8, 050hexu8, CpuFeature.Sse2);
-    r.modrm = ModRmKind.SlashR;
-    r.opsize = OpSize.O64;
-    r.ops = [OperandPat.Reg64, OperandPat.RegXmm, OperandPat.None, OperandPat.None];
-    r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None];
-    drop list_push(rows, r);
-    r = raw srow(MNEM_PMOVMSKB, 066hexu8, 1u8, 0D7hexu8, CpuFeature.Sse2);
     r.modrm = ModRmKind.SlashR;
     r.opsize = OpSize.O64;
     r.ops = [OperandPat.Reg64, OperandPat.RegXmm, OperandPat.None, OperandPat.None];
@@ -740,30 +767,26 @@ func:rows_simd_odd = NIL(List<InsnDesc>->:rows) never fails {
     drop vex_store(rows, MNEM_VMOVNTDQ, 066hexu8, 1u8, 0E7hexu8, CpuFeature.Avx, VexW.Wig, false);
     drop vex_store(rows, MNEM_VMOVNTDQ, 066hexu8, 1u8, 0E7hexu8, CpuFeature.Avx, VexW.Wig, true);
     drop leg_rr(rows, MNEM_MOVNTDQA, 066hexu8, 2u8, 02Ahexu8, CpuFeature.Sse41, OperandPat.RegXmm, OperandPat.MemXmm);
-    drop vex_rr(rows, MNEM_VMOVNTDQA, 066hexu8, 2u8, 02Ahexu8, CpuFeature.Avx, VexW.Wig, false);
-    drop vex_rr(rows, MNEM_VMOVNTDQA, 066hexu8, 2u8, 02Ahexu8, CpuFeature.Avx, VexW.Wig, true);
+    r = raw srow(MNEM_VMOVNTDQA, 066hexu8, 2u8, 02Ahexu8, CpuFeature.Avx);
+    r.enc = EncKind.Vex;
+    r.modrm = ModRmKind.SlashR;
+    r.ops = [OperandPat.RegXmm, OperandPat.MemXmm, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    r.vex_l = VexL.L1;
+    r.feature = CpuFeature.Avx2;
+    r.ops = [OperandPat.RegYmm, OperandPat.MemYmm, OperandPat.None, OperandPat.None];
+    drop list_push(rows, r);
 
-    // movd / movq between vector and general registers.
+    // movd / vmovd between vector and 32-bit general registers/memory.
     r = raw srow(MNEM_MOVD, 066hexu8, 1u8, 06Ehexu8, CpuFeature.Sse2);
     r.modrm = ModRmKind.SlashR;
     r.ops = [OperandPat.RegXmm, OperandPat.Rm32, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None];
     drop list_push(rows, r);
-    r = raw srow(MNEM_MOVD, 066hexu8, 1u8, 06Ehexu8, CpuFeature.Sse2);
-    r.modrm = ModRmKind.SlashR;
-    r.opsize = OpSize.O64;
-    r.ops = [OperandPat.RegXmm, OperandPat.Rm64, OperandPat.None, OperandPat.None];
-    r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None];
-    drop list_push(rows, r);
     r = raw srow(MNEM_MOVD, 066hexu8, 1u8, 07Ehexu8, CpuFeature.Sse2);
     r.modrm = ModRmKind.SlashR;
     r.ops = [OperandPat.Rm32, OperandPat.RegXmm, OperandPat.None, OperandPat.None];
-    r.route = [OperandRoute.ModRmRm, OperandRoute.ModRmReg, OperandRoute.None, OperandRoute.None];
-    drop list_push(rows, r);
-    r = raw srow(MNEM_MOVD, 066hexu8, 1u8, 07Ehexu8, CpuFeature.Sse2);
-    r.modrm = ModRmKind.SlashR;
-    r.opsize = OpSize.O64;
-    r.ops = [OperandPat.Rm64, OperandPat.RegXmm, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.ModRmRm, OperandRoute.ModRmReg, OperandRoute.None, OperandRoute.None];
     drop list_push(rows, r);
     r = raw srow(MNEM_VMOVD, 066hexu8, 1u8, 06Ehexu8, CpuFeature.Avx);
@@ -772,31 +795,30 @@ func:rows_simd_odd = NIL(List<InsnDesc>->:rows) never fails {
     r.ops = [OperandPat.RegXmm, OperandPat.Rm32, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None];
     drop list_push(rows, r);
-    r = raw srow(MNEM_VMOVD, 066hexu8, 1u8, 06Ehexu8, CpuFeature.Avx);
-    r.enc = EncKind.Vex;
-    r.vex_w = VexW.W1;
-    r.modrm = ModRmKind.SlashR;
-    r.ops = [OperandPat.RegXmm, OperandPat.Rm64, OperandPat.None, OperandPat.None];
-    r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None];
-    drop list_push(rows, r);
     r = raw srow(MNEM_VMOVD, 066hexu8, 1u8, 07Ehexu8, CpuFeature.Avx);
     r.enc = EncKind.Vex;
     r.modrm = ModRmKind.SlashR;
     r.ops = [OperandPat.Rm32, OperandPat.RegXmm, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.ModRmRm, OperandRoute.ModRmReg, OperandRoute.None, OperandRoute.None];
     drop list_push(rows, r);
-    r = raw srow(MNEM_VMOVD, 066hexu8, 1u8, 07Ehexu8, CpuFeature.Avx);
+    // movq / vmovq: low qword between xmm and xmm/m64, clearing the top.
+    drop leg_rr(rows, MNEM_MOVQ, 0F3hexu8, 1u8, 07Ehexu8, CpuFeature.Sse2, OperandPat.RegXmm, OperandPat.RegXmm);
+    drop leg_rr(rows, MNEM_MOVQ, 0F3hexu8, 1u8, 07Ehexu8, CpuFeature.Sse2, OperandPat.RegXmm, OperandPat.Mem64);
+    drop leg_store(rows, MNEM_MOVQ, 066hexu8, 1u8, 0D6hexu8, CpuFeature.Sse2, OperandPat.Mem64, OperandPat.RegXmm);
+    r = raw srow(MNEM_VMOVQ, 0F3hexu8, 1u8, 07Ehexu8, CpuFeature.Avx);
     r.enc = EncKind.Vex;
-    r.vex_w = VexW.W1;
     r.modrm = ModRmKind.SlashR;
-    r.ops = [OperandPat.Rm64, OperandPat.RegXmm, OperandPat.None, OperandPat.None];
+    r.ops = [OperandPat.RegXmm, OperandPat.RegXmm, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    r.ops = [OperandPat.RegXmm, OperandPat.Mem64, OperandPat.None, OperandPat.None];
+    drop list_push(rows, r);
+    r = raw srow(MNEM_VMOVQ, 066hexu8, 1u8, 0D6hexu8, CpuFeature.Avx);
+    r.enc = EncKind.Vex;
+    r.modrm = ModRmKind.SlashR;
+    r.ops = [OperandPat.Mem64, OperandPat.RegXmm, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.ModRmRm, OperandRoute.ModRmReg, OperandRoute.None, OperandRoute.None];
     drop list_push(rows, r);
-    // movq's own forms: the low qword, clearing the top.
-    drop leg_rr(rows, MNEM_MOVQ, 0F3hexu8, 1u8, 07Ehexu8, CpuFeature.Sse2, OperandPat.RegXmm, OperandPat.RmXmm);
-    drop leg_store(rows, MNEM_MOVQ, 066hexu8, 1u8, 0D6hexu8, CpuFeature.Sse2, OperandPat.RmXmm, OperandPat.RegXmm);
-    drop vex_rr(rows, MNEM_VMOVQ, 0F3hexu8, 1u8, 07Ehexu8, CpuFeature.Avx, VexW.Wig, false);
-    drop vex_store(rows, MNEM_VMOVQ, 066hexu8, 1u8, 0D6hexu8, CpuFeature.Avx, VexW.Wig, false);
     // Shuffles with an imm8.
     drop leg_rr_imm(rows, MNEM_SHUFPS, 0u8, 1u8, 0C6hexu8, CpuFeature.Sse);
     drop vex_rrr_imm(rows, MNEM_VSHUFPS, 0u8, 1u8, 0C6hexu8, CpuFeature.Avx, VexW.Wig, false);
@@ -871,7 +893,7 @@ func:rows_simd_odd = NIL(List<InsnDesc>->:rows) never fails {
     drop list_push(rows, r);
     r = raw srow(MNEM_PINSRW, 066hexu8, 1u8, 0C4hexu8, CpuFeature.Sse2);
     r.modrm = ModRmKind.SlashR;
-    r.ops = [OperandPat.RegXmm, OperandPat.Rm32, OperandPat.Imm, OperandPat.None];
+    r.ops = [OperandPat.RegXmm, OperandPat.Reg32, OperandPat.Imm, OperandPat.None];
     r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.Imm0, OperandRoute.None];
     r.imm = [ImmKind.Ib, ImmKind.None];
     drop list_push(rows, r);
@@ -882,7 +904,21 @@ func:rows_simd_odd = NIL(List<InsnDesc>->:rows) never fails {
     r.imm = [ImmKind.Ib, ImmKind.None];
     drop list_push(rows, r);
 
-    drop vex_rrr_imm(rows, MNEM_VPINSRW, 066hexu8, 1u8, 0C4hexu8, CpuFeature.Avx, VexW.Wig, false);
+    r = raw srow(MNEM_VPINSRW, 066hexu8, 1u8, 0C4hexu8, CpuFeature.Avx);
+    r.enc = EncKind.Vex;
+    r.vvvv = VvvvUse.Used;
+    r.modrm = ModRmKind.SlashR;
+    r.ops = [OperandPat.RegXmm, OperandPat.RegXmm, OperandPat.Reg32, OperandPat.Imm];
+    r.route = [OperandRoute.ModRmReg, OperandRoute.VexVvvv, OperandRoute.ModRmRm, OperandRoute.Imm0];
+    r.imm = [ImmKind.Ib, ImmKind.None];
+    drop list_push(rows, r);
+    r.ops = [OperandPat.RegXmm, OperandPat.RegXmm, OperandPat.Mem16, OperandPat.Imm];
+    drop list_push(rows, r);
+    r.ops = [OperandPat.RegXmm, OperandPat.Reg32, OperandPat.Imm, OperandPat.None];
+    r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.Imm0, OperandRoute.None];
+    drop list_push(rows, r);
+    r.ops = [OperandPat.RegXmm, OperandPat.Mem16, OperandPat.Imm, OperandPat.None];
+    drop list_push(rows, r);
     // Conversions between scalar floats and general registers.
     r = raw srow(MNEM_CVTSI2SS, 0F3hexu8, 1u8, 02Ahexu8, CpuFeature.Sse);
     r.modrm = ModRmKind.SlashR;
@@ -972,8 +1008,15 @@ func:rows_simd_odd = NIL(List<InsnDesc>->:rows) never fails {
     r.route = [OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None, OperandRoute.None];
     drop list_push(rows, r);
     drop leg_rr(rows, MNEM_LDDQU, 0F2hexu8, 1u8, 0F0hexu8, CpuFeature.Sse3, OperandPat.RegXmm, OperandPat.MemXmm);
-    drop vex_rr(rows, MNEM_VLDDQU, 0F2hexu8, 1u8, 0F0hexu8, CpuFeature.Avx, VexW.Wig, false);
-    drop vex_rr(rows, MNEM_VLDDQU, 0F2hexu8, 1u8, 0F0hexu8, CpuFeature.Avx, VexW.Wig, true);
+    r = raw srow(MNEM_VLDDQU, 0F2hexu8, 1u8, 0F0hexu8, CpuFeature.Avx);
+    r.enc = EncKind.Vex;
+    r.modrm = ModRmKind.SlashR;
+    r.ops = [OperandPat.RegXmm, OperandPat.MemXmm, OperandPat.None, OperandPat.None];
+    r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None];
+    drop list_push(rows, r);
+    r.vex_l = VexL.L1;
+    r.ops = [OperandPat.RegYmm, OperandPat.MemYmm, OperandPat.None, OperandPat.None];
+    drop list_push(rows, r);
     // Absolute values and the byte align.
     drop leg_rr(rows, MNEM_PABSB, 066hexu8, 2u8, 01Chexu8, CpuFeature.Ssse3, OperandPat.RegXmm, OperandPat.RmXmm);
     drop leg_rr(rows, MNEM_PABSW, 066hexu8, 2u8, 01Dhexu8, CpuFeature.Ssse3, OperandPat.RegXmm, OperandPat.RmXmm);
@@ -1087,7 +1130,7 @@ func:rows_simd_odd = NIL(List<InsnDesc>->:rows) never fails {
     // pextr / pinsr at byte, dword and qword.
     r = raw srow(MNEM_PEXTRB, 066hexu8, 3u8, 014hexu8, CpuFeature.Sse41);
     r.modrm = ModRmKind.SlashR;
-    r.ops = [OperandPat.Rm32, OperandPat.RegXmm, OperandPat.Imm, OperandPat.None];
+    r.ops = [OperandPat.Reg32, OperandPat.RegXmm, OperandPat.Imm, OperandPat.None];
     r.route = [OperandRoute.ModRmRm, OperandRoute.ModRmReg, OperandRoute.Imm0, OperandRoute.None];
     r.imm = [ImmKind.Ib, ImmKind.None];
     drop list_push(rows, r);
@@ -1108,7 +1151,7 @@ func:rows_simd_odd = NIL(List<InsnDesc>->:rows) never fails {
     drop list_push(rows, r);
     r = raw srow(MNEM_PINSRB, 066hexu8, 3u8, 020hexu8, CpuFeature.Sse41);
     r.modrm = ModRmKind.SlashR;
-    r.ops = [OperandPat.RegXmm, OperandPat.Rm32, OperandPat.Imm, OperandPat.None];
+    r.ops = [OperandPat.RegXmm, OperandPat.Reg32, OperandPat.Imm, OperandPat.None];
     r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.Imm0, OperandRoute.None];
     r.imm = [ImmKind.Ib, ImmKind.None];
     drop list_push(rows, r);
@@ -1131,7 +1174,7 @@ func:rows_simd_odd = NIL(List<InsnDesc>->:rows) never fails {
     MnemId[3]:pins = [MNEM_VPINSRB, MNEM_VPINSRD, MNEM_VPINSRQ];
     uint8[3]:pins_op = [020hexu8, 022hexu8, 022hexu8];
     for (int64:i in 0i64...3i64) {
-        OperandPat:src = is (i == 2i64) : OperandPat.Rm64 : OperandPat.Rm32;
+        OperandPat:src = is (i == 2i64) : OperandPat.Rm64 : (is (i == 0i64) : OperandPat.Reg32 : OperandPat.Rm32);
         r = raw srow(pins[i], 066hexu8, 3u8, pins_op[i], CpuFeature.Avx);
         r.enc = EncKind.Vex;
         r.vex_w = is (i == 2i64) : VexW.W1 : VexW.W0;
@@ -1141,11 +1184,15 @@ func:rows_simd_odd = NIL(List<InsnDesc>->:rows) never fails {
         r.route = [OperandRoute.ModRmReg, OperandRoute.VexVvvv, OperandRoute.ModRmRm, OperandRoute.Imm0];
         r.imm = [ImmKind.Ib, ImmKind.None];
         drop list_push(rows, r);
+        if (i == 0i64) {
+            r.ops = [OperandPat.RegXmm, OperandPat.RegXmm, OperandPat.Mem8, OperandPat.Imm];
+            drop list_push(rows, r);
+        }
     }
     MnemId[3]:pexts = [MNEM_VPEXTRB, MNEM_VPEXTRD, MNEM_VPEXTRQ];
     uint8[3]:pext_op = [014hexu8, 016hexu8, 016hexu8];
     for (int64:i in 0i64...3i64) {
-        OperandPat:dst = is (i == 2i64) : OperandPat.Rm64 : OperandPat.Rm32;
+        OperandPat:dst = is (i == 2i64) : OperandPat.Rm64 : (is (i == 0i64) : OperandPat.Reg32 : OperandPat.Rm32);
         r = raw srow(pexts[i], 066hexu8, 3u8, pext_op[i], CpuFeature.Avx);
         r.enc = EncKind.Vex;
         r.vex_w = is (i == 2i64) : VexW.W1 : VexW.W0;
@@ -1154,6 +1201,10 @@ func:rows_simd_odd = NIL(List<InsnDesc>->:rows) never fails {
         r.route = [OperandRoute.ModRmRm, OperandRoute.ModRmReg, OperandRoute.Imm0, OperandRoute.None];
         r.imm = [ImmKind.Ib, ImmKind.None];
         drop list_push(rows, r);
+        if (i == 0i64) {
+            r.ops = [OperandPat.Mem8, OperandPat.RegXmm, OperandPat.Imm, OperandPat.None];
+            drop list_push(rows, r);
+        }
     }
     // Broadcasts and 128-bit lane moves.
     r = raw srow(MNEM_VBROADCASTSS, 066hexu8, 2u8, 018hexu8, CpuFeature.Avx2);
@@ -1211,7 +1262,7 @@ func:rows_simd_odd = NIL(List<InsnDesc>->:rows) never fails {
     r.route = [OperandRoute.ModRmReg, OperandRoute.VexVvvv, OperandRoute.ModRmRm, OperandRoute.Imm0];
     r.imm = [ImmKind.Ib, ImmKind.None];
     drop list_push(rows, r);
-    drop vex_rrr_imm(rows, MNEM_VPERMILPS, 066hexu8, 3u8, 004hexu8, CpuFeature.Avx, VexW.W0, false);
+    drop vex_rr_imm(rows, MNEM_VPERMILPS, 066hexu8, 3u8, 004hexu8, CpuFeature.Avx, VexW.W0, false);
     drop vex_rr_imm(rows, MNEM_VPERMILPS, 066hexu8, 3u8, 004hexu8, CpuFeature.Avx, VexW.W0, true);
     drop vex_rrr(rows, MNEM_VPERMILPS, 066hexu8, 2u8, 00Chexu8, CpuFeature.Avx, VexW.W0, false);
     drop vex_rrr(rows, MNEM_VPERMILPS, 066hexu8, 2u8, 00Chexu8, CpuFeature.Avx, VexW.W0, true);
@@ -1342,27 +1393,27 @@ func:rows_simd_odd = NIL(List<InsnDesc>->:rows) never fails {
     r = raw srow(MNEM_MOVQ, 066hexu8, 1u8, 06Ehexu8, CpuFeature.Sse2);
     r.modrm = ModRmKind.SlashR;
     r.opsize = OpSize.O64;
-    r.ops = [OperandPat.RegXmm, OperandPat.Rm64, OperandPat.None, OperandPat.None];
+    r.ops = [OperandPat.RegXmm, OperandPat.Reg64, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None];
     drop list_push(rows, r);
     r = raw srow(MNEM_MOVQ, 066hexu8, 1u8, 07Ehexu8, CpuFeature.Sse2);
     r.modrm = ModRmKind.SlashR;
     r.opsize = OpSize.O64;
-    r.ops = [OperandPat.Rm64, OperandPat.RegXmm, OperandPat.None, OperandPat.None];
+    r.ops = [OperandPat.Reg64, OperandPat.RegXmm, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.ModRmRm, OperandRoute.ModRmReg, OperandRoute.None, OperandRoute.None];
     drop list_push(rows, r);
     r = raw srow(MNEM_VMOVQ, 066hexu8, 1u8, 06Ehexu8, CpuFeature.Avx);
     r.enc = EncKind.Vex;
     r.vex_w = VexW.W1;
     r.modrm = ModRmKind.SlashR;
-    r.ops = [OperandPat.RegXmm, OperandPat.Rm64, OperandPat.None, OperandPat.None];
+    r.ops = [OperandPat.RegXmm, OperandPat.Reg64, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.ModRmReg, OperandRoute.ModRmRm, OperandRoute.None, OperandRoute.None];
     drop list_push(rows, r);
     r = raw srow(MNEM_VMOVQ, 066hexu8, 1u8, 07Ehexu8, CpuFeature.Avx);
     r.enc = EncKind.Vex;
     r.vex_w = VexW.W1;
     r.modrm = ModRmKind.SlashR;
-    r.ops = [OperandPat.Rm64, OperandPat.RegXmm, OperandPat.None, OperandPat.None];
+    r.ops = [OperandPat.Reg64, OperandPat.RegXmm, OperandPat.None, OperandPat.None];
     r.route = [OperandRoute.ModRmRm, OperandRoute.ModRmReg, OperandRoute.None, OperandRoute.None];
     drop list_push(rows, r);
     // Conversions that change width: packed single to double and back,

@@ -1198,12 +1198,12 @@ func:rows_core = NIL(List<InsnDesc>->:rows) never fails {
     drop m_rm_reg(rows, MNEM_XADD, 1u8, 0u8, 0C1hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, false, 1u8);
     drop m_rm_reg(rows, MNEM_XADD, 1u8, 0u8, 0C1hexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, false, 1u8);
     drop m_rm_reg(rows, MNEM_XADD, 1u8, 0u8, 0C0hexu8, OperandPat.Rm8, OperandPat.Reg8, OpSize.Fixed, false, 1u8);
-    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F0hexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, true, 0u8);
-    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F0hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, true, 0u8);
-    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F0hexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, true, 0u8);
-    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F1hexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, false, 0u8);
-    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F1hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, false, 0u8);
-    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F1hexu8, OperandPat.Rm16, OperandPat.Reg16, OpSize.O16, false, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F0hexu8, OperandPat.Mem64, OperandPat.Reg64, OpSize.O64, true, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F0hexu8, OperandPat.Mem32, OperandPat.Reg32, OpSize.O32, true, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F0hexu8, OperandPat.Mem16, OperandPat.Reg16, OpSize.O16, true, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F1hexu8, OperandPat.Mem64, OperandPat.Reg64, OpSize.O64, false, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F1hexu8, OperandPat.Mem32, OperandPat.Reg32, OpSize.O32, false, 0u8);
+    drop m_rm_reg(rows, MNEM_MOVBE, 2u8, 0u8, 0F1hexu8, OperandPat.Mem16, OperandPat.Reg16, OpSize.O16, false, 0u8);
     drop m_rm_reg(rows, MNEM_CRC32, 2u8, 0F2hexu8, 0F1hexu8, OperandPat.Rm64, OperandPat.Reg64, OpSize.O64, true, 0u8);
     drop m_rm_reg(rows, MNEM_CRC32, 2u8, 0F2hexu8, 0F1hexu8, OperandPat.Rm32, OperandPat.Reg32, OpSize.O32, true, 0u8);
     drop m_rm_reg(rows, MNEM_CRC32, 2u8, 0F2hexu8, 0F1hexu8, OperandPat.Rm16, OperandPat.Reg32, OpSize.O16, true, 0u8);
@@ -1409,11 +1409,14 @@ pub func:build_rows = List<InsnDesc>() never fails {
     r.route = [OperandRoute.OpcodeLow3, OperandRoute.Imm0, OperandRoute.None, OperandRoute.None];
     r.imm = [ImmKind.Ib, ImmKind.None];
     drop list_push(@rows, r);
-    // mov sreg, rm16 and mov rm16/32/64, sreg.
+    // mov sreg, rm16 and mov m16/r16/r32/r64, sreg (memory stores are 16-bit
+    // with no 66 override; 64-bit register destination uses the 32-bit form
+    // without REX.W, zero-extending to 64 bits).
     drop rm_reg(@rows, MNEM_MOV, 08Ehexu8, OperandPat.Rm16, OperandPat.RegSeg, OpSize.Fixed, true, 0u8);
-    drop rm_reg(@rows, MNEM_MOV, 08Chexu8, OperandPat.Rm16, OperandPat.RegSeg, OpSize.O16, false, 0u8);
-    drop rm_reg(@rows, MNEM_MOV, 08Chexu8, OperandPat.Rm32, OperandPat.RegSeg, OpSize.O32, false, 0u8);
-    drop rm_reg(@rows, MNEM_MOV, 08Chexu8, OperandPat.Rm64, OperandPat.RegSeg, OpSize.O64, false, 0u8);
+    drop rm_reg(@rows, MNEM_MOV, 08Chexu8, OperandPat.Mem16, OperandPat.RegSeg, OpSize.Fixed, false, 0u8);
+    drop rm_reg(@rows, MNEM_MOV, 08Chexu8, OperandPat.Reg16, OperandPat.RegSeg, OpSize.O16, false, 0u8);
+    drop rm_reg(@rows, MNEM_MOV, 08Chexu8, OperandPat.Reg32, OperandPat.RegSeg, OpSize.O32, false, 0u8);
+    drop rm_reg(@rows, MNEM_MOV, 08Chexu8, OperandPat.Reg64, OperandPat.RegSeg, OpSize.O32, false, 0u8);
     // mov al/ax/eax, [moffs] and [moffs], al/ax/eax in 16/32-bit modes.
     r = raw base_row(MNEM_MOV, 0A0hexu8);
     r.modes = 03hexu8;
