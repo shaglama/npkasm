@@ -89,6 +89,22 @@ func:is_local_entry = bool(AsmSym:sym) never fails {
     pass sym.bind == 0u8 && sym.kind != SymKind.ExternSym && sym.kind != SymKind.CommonSym;
 };
 
+// The implicit .text can be empty yet still supply a section symbol
+// for a label or an equ anchored at $. An absolute equ needs no section.
+func:keep_section = bool(Session->:s, int64:i) never fails {
+    if (s.sections[i].named || s.sections[i].size > 0u64) { pass true; }
+    for (int64:k in 1i64...s.syms.count) {
+        AsmSym:sym = s.syms[k];
+        if (sym.sec.i != i) { continue; }
+        if (sym.kind == SymKind.LabelSym) { pass true; }
+        if (sym.kind == SymKind.EquSym) {
+            Value:v = raw eval_expr(s, sym.equ, sym.sec, sym.value);
+            if (v.class == ValueClass.Sec && v.sec.i == i) { pass true; }
+        }
+    }
+    pass false;
+};
+
 pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
     int64:ncontent = s.sections.count - 1i64;
     if (ncontent + 8i64 >= 65280i64) {
@@ -120,14 +136,14 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
     int64:placed = 0i64;
     int64:want = 0i64;
     for (int64:i in 1i64...s.sections.count) {
-        if (s.sections[i].named || s.sections[i].size > 0u64) { want += 1i64; }
+        if (raw keep_section(s, i)) { want += 1i64; }
+        else { elf_index[i] = 0i64 - 1i64; }
     }
     while (placed < want) decreases want - placed {
         int64:best = 0i64 - 1i64;
         int64:best_key = 0i64;
         for (int64:i in 1i64...s.sections.count) {
             if (elf_index[i] != 0i64) { continue; }
-            if (!(s.sections[i].named || s.sections[i].size > 0u64)) { continue; }
             int64:key = is (s.sections[i].order >= 0i64) : s.sections[i].order : s.order_counter + i;
             if (best < 0i64 || key < best_key) { best = i; best_key = key; }
         }

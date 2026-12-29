@@ -64,7 +64,9 @@ Every value is a 64-bit pattern together with one class:
 | `Ext(sym, add)` | an external symbol plus a number | `printf + 4` |
 | `Diff(a, place)` | a symbol minus the place being written | `x - $` |
 
-`+` and `-` with an `Abs` keep the class. `Sec(s,a) - Sec(s,b)` is `Abs(a-b)`. `Ext` or `Sec` of another section minus a place in the current section is `Diff`, which only a 4- or 8-byte data item or a RIP displacement can hold. Every other operator needs `Abs` on both sides. Anything else is `NPKASM-EXP-009`, which names both operands; that includes a difference between two places in another section than the current one's when they aren't in the same section.
+`+` and `-` with an `Abs` keep the class. `Sec(s,a) - Sec(s,b)` is `Abs(a-b)` for fixed places. A weak definition can move at link time, so `weak_label-$` stays a `Diff` even in the same section. Subtracting a weak symbol from itself still cancels it.
+
+`Ext` or `Sec` of another section minus a fixed place in the current section is `Diff`, which only a 4- or 8-byte data item or a RIP displacement can hold. Every other operator needs `Abs` on both sides. Anything else is `NPKASM-EXP-009`, including subtracting a replaceable weak symbol from a different place.
 
 ### 3.2 Operators, from loosest to tightest
 

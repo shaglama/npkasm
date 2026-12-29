@@ -6,7 +6,8 @@ least as good as NASM's and a macro guide that explains it properly.
 The plan is in [`roadmap/plan/`](roadmap/plan/README.md) — six documents,
 36 work packages, 25 gates.
 
-**Stage 4 is under way.** WP-26 and its AT-15 layout gate are complete.
+**Stage 4 is under way.** WP-26 (layout) and WP-27 (ELF64 relocations)
+are complete.
 The assembler takes a NASM-profile subset (labels, `section`,
 `global`, `extern`, `common`, data and
 reserve directives, `equ`, `times`, `align`, `incbin`, `%define`,
@@ -39,6 +40,15 @@ choices take their long forms. Use `--relax-max-passes=N` to change
 that budget (zero removes the cap) and `-w+relax-limit` to report the
 fallback. AT-15 checks the 35-pass cascade and 5,000 chained jumps.
 
+The ELF64 writer emits the nine relocation types in doc 03 §4.1.
+Ordinary references to defined labels use a section and an offset.
+Weak symbols keep their names so a strong definition can replace them.
+Use `wrt ..plt` for a PLT call or jump, `[rel sym wrt ..got]` for a GOT
+entry, `[rel sym wrt ..gottpoff]` for initial-exec TLS, and
+`[fs:sym wrt ..tpoff]` for local-exec TLS. AT-16 compares bytes and
+relocations with NASM and GNU `as`, then links and runs all nine types
+with a weak override and two threads.
+
 Work remaining includes `-f bin`, `-g`, `-l`, and `.eh_frame` bytes.
 Layout follows doc 03 when several encodings would work. For example,
 npkasm keeps `jmp near $` wide even when NASM 3.01 shortens it, and
@@ -51,7 +61,8 @@ jumps over padding instead.
 
 You need LLVM 20.1.8 (`llc`, `opt`, `ld.lld`, under those names in
 `LLVM_BIN` or as `llc-20` and friends on PATH), git, and Python 3. For
-the gates you also need NASM 3.01, Clang 20.1.8, and NIKOS.
+the gates you also need NASM 3.01, GNU `as` 2.46, Clang 20.1.8, NIKOS,
+and a C development environment with POSIX threads.
 
 ```sh
 scripts/toolchain.sh          # the pinned Nitpick compiler, into .nitpick/
@@ -59,6 +70,7 @@ scripts/build.sh src/npkasm.npk
 ./build/npkasm --help
 tests/stage3.sh               # every gate through Stage 3
 python3 tests/at15_layout.py  # Stage 4 layout and short branches
+python3 tests/at16_reloc.py   # Stage 4 ELF64 relocations and linked TLS
 ```
 
 `scripts/toolchain.sh` clones the Nitpick commit pinned in

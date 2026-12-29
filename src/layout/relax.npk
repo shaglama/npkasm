@@ -429,11 +429,9 @@ func:data_value = NIL(Session->:s, Stmt:st, uint64:at, int64:width, Value:v, Loc
         }
     }
     drop data_fixup(s, st.sec, at, width, v, loc);
-    bool:zero_it = v.class != ValueClass.Abs &&
-                   !(v.class == ValueClass.Diff && v.sec.i == st.sec.i &&
-                     !(v.sym.i != 0i64 && s.syms[v.sym.i].bind == 2u8));
+    bool:zero_it = v.class != ValueClass.Abs;
     for (int64:i in 0i64...width) {
-        drop write_byte(s, st, is (zero_it) : 0u8 : ((v.bits >> ((i * 8i64) =>! uint64)) =>! uint8));
+        drop write_byte(s, st, is (zero_it || i >= 8i64) : 0u8 : ((v.bits >> ((i * 8i64) =>! uint64)) =>! uint8));
     }
     pass NIL;
 };
@@ -466,6 +464,7 @@ func:write_stmt = NIL(Session->:s, List<InsnDesc>->:rows, Stmt:st) never fails {
             int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
             for (int64:rep in 0i64...times) {
                 discard(rep);
+                uint64:rep_at = s.sections[st.sec.i].bytes.count =>! uint64;
                 for (int64:i in 0i64...st.data_count) {
                     DataItem:it = s.data_items[st.data_first + i];
                     if (it.kind == DataKind.StrItem) {
@@ -484,7 +483,7 @@ func:write_stmt = NIL(Session->:s, List<InsnDesc>->:rows, Stmt:st) never fails {
                         }
                     } else {
                         uint64:here = (s.sections[st.sec.i].bytes.count) =>! uint64;
-                        Value:v = raw eval_expr(s, it.expr, st.sec, here);
+                        Value:v = raw eval_expr(s, it.expr, st.sec, rep_at);
                         drop data_value(s, st, here, st.elem_size, v, it.loc);
                     }
                 }
@@ -526,7 +525,7 @@ func:write_stmt = NIL(Session->:s, List<InsnDesc>->:rows, Stmt:st) never fails {
                     for (int64:k in 0i64...f.width) {
                         if (f.value.class != ValueClass.Abs) { enc.bytes[f.at + k] = 0u8; }
                     }
-                    drop field_fixup(s, st.sec, here + (f.at =>! uint64), f, here, st.loc);
+                    drop field_fixup(s, st.sec, here + (f.at =>! uint64), f, st.loc);
                 }
                 for (int64:k in 0i64...enc.count) { drop write_byte(s, st, enc.bytes[k]); }
                 here = here + (enc.count =>! uint64);

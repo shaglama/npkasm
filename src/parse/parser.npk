@@ -278,7 +278,7 @@ func:parse_ea = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, 
         if (raw tok_is(s, t, "wrt")) {
             terms_end = scan;
             Tok:what = raw peek(toks, scan + 1i64, stop);
-            if (raw tok_is(s, what, "..plt")) { op.ea.wrt = WrtKind.Plt; }
+            if (scan + 2i64 != close) { drop err(s, t.loc, REL_REFUSED, "expected one wrt qualifier before ]"); }
             else if (raw tok_is(s, what, "..got")) { op.ea.wrt = WrtKind.Got; }
             else if (raw tok_is(s, what, "..gottpoff")) { op.ea.wrt = WrtKind.GotTpOff; }
             else if (raw tok_is(s, what, "..tpoff")) { op.ea.wrt = WrtKind.TpOff; }
@@ -435,12 +435,19 @@ func:parse_ea = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, 
     } else if (rel_word == 0i64 && s.default_rel && nregs == 0i64 && op.ea.seg != 4i64 && op.ea.seg != 5i64) {
         op.ea.rel = true;
     }
+    if (op.ea.wrt == WrtKind.TpOff) {
+        if (op.ea.rel || nregs != 0i64 || op.ea.seg != 4i64 || disp.i == 0i64) {
+            drop err(s, open.loc, REL_REFUSED, "..tpoff needs [fs:symbol wrt ..tpoff]");
+        }
+    } else if (op.ea.wrt != WrtKind.None && (!op.ea.rel || disp.i == 0i64)) {
+        drop err(s, open.loc, REL_REFUSED, "..got and ..gottpoff need a RIP-relative symbol");
+    }
     <-pos = close + 1i64;
     pass op;
 };
 
 // One operand of an instruction, up to its comma or the line's last.
-func:parse_operand = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop) never fails {
+func:parse_operand = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, MnemId:m) never fails {
     Operand:op = NO_OPERAND;
     Tok:t = raw peek(toks, <-pos, stop);
     op.loc = t.loc;
@@ -486,9 +493,11 @@ func:parse_operand = Operand(Session->:s, List<Tok>->:toks, int64->:pos, int64:s
     if (raw tok_is(s, after, "wrt")) {
         <-pos += 1i64;
         Tok:what = raw peek(toks, <-pos, stop);
-        if (raw tok_is(s, what, "..plt")) { op.ea.wrt = WrtKind.Plt; <-pos += 1i64; }
-        else if (raw tok_is(s, what, "..got")) { op.ea.wrt = WrtKind.Got; <-pos += 1i64; }
+        if ((m.i == MNEM_CALL.i || m.i == MNEM_JMP.i) && raw tok_is(s, what, "..plt")) {
+            op.ea.wrt = WrtKind.Plt;
+        }
         else { drop err(s, what.loc, REL_REFUSED, raw tok_text(s, what)); }
+        if ((<-pos) < stop) { <-pos += 1i64; }
     }
     pass op;
 };
@@ -558,10 +567,9 @@ func:define_label = SymId(Session->:s, Tok:t) never fails {
     s.syms[sym.i].sec = s.cur_sec;
     s.syms[sym.i].defined = true;
     s.syms[sym.i].defined_at = t.loc;
-    if ((s.sections[s.cur_sec.i].flags & 0400hexu64) != 0u64 && s.syms[sym.i].typ == 0u8) {
+    if ((s.sections[s.cur_sec.i].flags & 0400hexu64) != 0u64) {
         s.syms[sym.i].typ = 6u8;   // STT_TLS: a label in .tdata/.tbss
     }
-    if ((s.sections[s.cur_sec.i].flags & 0400hexu64) != 0u64) { s.syms[sym.i].typ = 6u8; }
     if (!local && !(raw is_macro_local(s, t))) { s.cur_global = sym; }
     pass sym;
 };
@@ -631,6 +639,12 @@ pub func:parse_data_items = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int6
         }
         count += 1i64;
         Tok:sep = raw peek(toks, <-pos, stop);
+        if (raw tok_is(s, sep, "wrt")) {
+            Tok:what = raw peek(toks, (<-pos) + 1i64, stop);
+            drop err(s, sep.loc, REL_REFUSED, raw tok_text(s, what));
+            <-pos = stop;
+            break;
+        }
         if (sep.kind == TokKind.Comma) { <-pos += 1i64; } else { break; }
     }
     s.stmts[stmt.i].data_first = first;
@@ -658,8 +672,14 @@ func:parse_name_list = SymId(Session->:s, List<Tok>->:toks, int64->:pos, int64:s
             if ((raw peek(toks, <-pos, stop)).kind == TokKind.Colon) {
                 <-pos += 1i64;
                 Tok:what = raw peek(toks, <-pos, stop);
-                if (raw tok_is(s, what, "function")) { s.syms[sym.i].typ = 2u8; <-pos += 1i64; }
-                else if (raw tok_is(s, what, "data") || raw tok_is(s, what, "object")) { s.syms[sym.i].typ = 1u8; <-pos += 1i64; }
+                uint8:typ = 0u8;
+                if (raw tok_is(s, what, "function")) { typ = 2u8; }
+                else if (raw tok_is(s, what, "data") || raw tok_is(s, what, "object")) { typ = 1u8; }
+                if (typ != 0u8) {
+                    // A global declaration after a TLS label must preserve STT_TLS.
+                    if (s.syms[sym.i].typ != 6u8) { s.syms[sym.i].typ = typ; }
+                    <-pos += 1i64;
+                }
             }
             bool:words = true;
             int64:word_budget = 8i64;
@@ -981,7 +1001,7 @@ pub func:parse_line = NIL(Session->:s, List<Tok>->:toks, int64:first, int64:coun
     int64:nops = 0i64;
     if (pos < stop && (raw peek(toks, pos, stop)).kind != TokKind.Newline) {
         while (true) unbounded {   // each turn takes one operand and its comma
-            Operand:o = raw parse_operand(s, toks, @pos, stop);
+            Operand:o = raw parse_operand(s, toks, @pos, stop, m);
             if (nops < 4i64) { ops[nops] = o; nops += 1i64; }
             else { drop err(s, o.loc, SYN_TOKEN, "four operands is the most an instruction has"); }
             if ((raw peek(toks, pos, stop)).kind == TokKind.Comma) { pos += 1i64; } else { break; }

@@ -121,7 +121,7 @@ After the last pass each field is checked: every `rel8`, `rel16`, `rel32`, `disp
 
 ### 4.1 Relocations
 
-`P` is where the field stands, `S` the symbol, `A` the addend. For every RIP-relative field `A` is the written offset minus 4 minus the bytes of immediate that follow the field.
+`P` is where the field stands, `S` the symbol, `A` the addend. For an instruction targeting a symbol relative to RIP, subtract 4 and the number of immediate bytes that follow the field from the written offset. For an explicit difference like `sym-$`, add the field offset back to the difference's constant part. All items on the line share one `$`, but each has its own `P`. The field itself holds zero and the RELA record carries the full addend.
 
 | Type | Source | Field | Value and check by the linker |
 | :--- | :--- | :--- | :--- |
@@ -129,17 +129,18 @@ After the last pass each field is checked: every `rel8`, `rel16`, `rel32`, `disp
 | `R_X86_64_PC32` (2) | `[rel sym]`; `call`, `jmp`, `jcc sym`; `dd sym-$` | 4 | S+A−P, signed 32 |
 | `R_X86_64_PLT32` (4) | `call`, `jmp sym wrt ..plt` | 4 | L+A−P, signed 32 |
 | `R_X86_64_GOTPCREL` (9) | `[rel sym wrt ..got]` | 4 | G+GOT+A−P, signed 32 |
-| `R_X86_64_32` (10) | `dd sym`; `mov r32, sym` | 4 | S+A, unsigned 32 |
-| `R_X86_64_32S` (11) | `[abs sym]`, `[reg+sym]`; `mov r64, dword sym`; `push sym` | 4 | S+A, signed 32 |
+| `R_X86_64_32` (10) | `dd sym`, `mov r32, sym`, `[r32+sym]` | 4 | S+A, unsigned 32 |
+| `R_X86_64_32S` (11) | `[abs sym]`, `[r64+sym]`, `mov r64, dword sym`, `push sym` | 4 | S+A, signed 32 |
 | `R_X86_64_GOTTPOFF` (22) | `[rel sym wrt ..gottpoff]` | 4 | signed 32 |
 | `R_X86_64_TPOFF32` (23) | `[fs:sym wrt ..tpoff]` | 4 | signed 32 |
 | `R_X86_64_PC64` (24) | `dq sym-$` | 8 | S+A−P |
 
 These nine are all that `npkasm` writes. `RelNone` in the contract is a marker for "no relocation" and never reaches a file. `R_X86_64_GOT32` (3) isn't written: no source form in the profile needs it. A relocation of 8 or 16 bits (`dw sym`, `jmp short extern`), the general- and local-dynamic TLS forms and every other type are refused by name.
 
-- **Which symbol.** A reference to a symbol defined in this file names its section's symbol, with the offset in the addend -- global ones included; a weak, external or common symbol is named itself. (Amended 2026-12-28: the first draft said a global names itself, but the oracle uses the section symbol for every defined symbol.)
-- **What needs none.** A PC-relative reference to a place in the same section is worked out here, unless the symbol is weak (doc 01 §1).
-- An addend that doesn't fit its field is `NPKASM-REL-002`.
+- Ordinary relocations against local, global and hidden definitions name the section symbol and include the definition's offset in the addend. Weak, external and common references name the symbol itself.
+- Explicit `wrt` relocations always name the symbol itself, even for a definition in the same section. The linker selects a PLT entry, GOT slot or TLS offset for that symbol. AT-16 checks this distinction against NASM 3.01 and GNU `as` 2.46.
+- Ordinary PC-relative references within one section are resolved during assembly, except for weak symbols (doc 01 §1). This includes differences in data.
+- `NPKASM-REL-002` means the final addend exceeds the field's range. Signed dwords accept −2³¹ through 2³¹−1. `R_X86_64_32` accepts −2³¹ through 2³²−1 so that offsets such as `sym-1` work. Both eight-byte types accept any 64-bit pattern. The linker checks the final relocated value separately.
 
 ### 4.2 The file
 

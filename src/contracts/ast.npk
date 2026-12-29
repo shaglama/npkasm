@@ -250,7 +250,7 @@ pub struct:EncField = {
     ExprId:expr;
     int64:bytes_after; // bytes of the instruction after this field's end
     WrtKind:wrt;       // what `wrt` said, for the relocation it becomes
-    ImmKind:imm_kind;  // an immediate field's kind: Id from IdSigned matters
+    ImmKind:imm_kind;  // Id or IdSigned also distinguishes absolute dword displacements
     bool:pc_rel;       // its value wants the field's own place taken away
 };
 

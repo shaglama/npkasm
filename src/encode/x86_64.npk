@@ -118,6 +118,9 @@ func:pat_matches = bool(OperandPat:p, Operand:o, OpSize:sz, Value:imm_val, ImmKi
         // A size said out loud (dword and kin) fixes the field's width.
         int64:width = raw imm_width(ik);
         if (o.size != 0i64 && width != 0i64 && width != o.size) { pass false; }
+        // Let the row match structurally so a narrow symbolic operand
+        // with no wider alternative gets the relocation diagnostic.
+        if (imm_val.class != ValueClass.Abs && (width == 1i64 || width == 2i64)) { pass true; }
         // A full 32-bit operand accepts negative dwords too. The Id row
         // that clears a 64-bit destination's upper half still needs u32.
         if (ik == ImmKind.Id && raw fits_i32s(imm_val.bits)) { pass true; }
@@ -239,6 +242,9 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
         }
         if (!(raw pat_matches((<-row).ops[i], (<-insn).ops[i], (<-row).opsize, v, ik, probe))) { pass 1i64; }
         if (ik == ImmKind.Rel8 && ((<-insn).ops[i].ea.wrt != WrtKind.None || !(raw local_target(s, v, sec)))) {
+            pass 7i64;
+        }
+        if (v.class != ValueClass.Abs && (ik == ImmKind.Ib || ik == ImmKind.IbSigned || ik == ImmKind.Iw)) {
             pass 7i64;
         }
     }
@@ -390,10 +396,13 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
                     if (dwidth == 4i64 && !(raw fits_i32s(disp_val.bits)) &&
                         !(rm.ea.addr_size == 4i64 && raw fits_u32(disp_val.bits))) { pass 4i64; }
                 }
+                // A 64-bit effective address sign-extends its displacement.
+                ImmKind:dk = is (rm.ea.addr_size == 4i64) : ImmKind.Id : ImmKind.IdSigned;
+                if (dwidth == 1i64) { dk = ImmKind.IbSigned; }
                 out.fields[nfields] = EncField{
                     at: out.count, width: dwidth, kind: FieldKind.DispField,
                     value: disp_val, expr: rm.ea.disp, bytes_after: trailing,
-                    wrt: rm.ea.wrt, imm_kind: ImmKind.None, pc_rel: rm.ea.rel };
+                    wrt: rm.ea.wrt, imm_kind: dk, pc_rel: rm.ea.rel };
                 nfields += 1i64;
                 if (!(raw push_le(out, disp_val.bits, dwidth))) { pass 1i64; }
             }
@@ -421,13 +430,10 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
     // A forward label may still have the previous pass's offset. Check
     // reach only when writing with the final offsets.
     if (sizing) { pass 0i64; }
-    // A same-section PC-relative field is settled here: the operand's ea
-    // says which DispFields are RIP-relative.
-    bool:disp_is_rel = rm_at >= 0i64 && (<-insn).ops[rm_at].kind == OperandKind.MemOp && (<-insn).ops[rm_at].ea.rel;
+    // A same-section PC-relative field is settled here.
     for (int64:i in 0i64...nfields) {
         EncField:f = out.fields[i];
-        bool:pc = f.kind == FieldKind.RelField || (f.kind == FieldKind.DispField && disp_is_rel);
-        if (!pc) { continue; }
+        if (!f.pc_rel) { continue; }
         // A weak symbol keeps its relocation even in its own section, so a
         // strong definition elsewhere can still replace it (doc 01 s.1).
         if (f.wrt != WrtKind.None || (f.value.sym.i != 0i64 && s.syms[f.value.sym.i].bind == 2u8)) { continue; }
@@ -436,9 +442,6 @@ func:try_encode = int64(Session->:s, Insn->:insn, InsnDesc->:row, SecId:sec, uin
         bool:did = false;
         if (f.value.class == ValueClass.Sec && f.value.sec.i == sec.i) {
             patched = f.value.bits -% (at +% total);
-            did = true;
-        } else if (f.value.class == ValueClass.Diff && f.value.sec.i == sec.i) {
-            patched = f.value.bits -% total;
             did = true;
         } else if (f.kind == FieldKind.RelField && f.value.class == ValueClass.Abs) {
             patched = f.value.bits -% (at +% total);
@@ -498,7 +501,7 @@ pub func:encode_insn = bool(Session->:s, List<InsnDesc>->:rows, InsnId:id, SecId
         else if (worst == 4i64) { drop err(s, insn.loc, LAY_DISP_RANGE, ""); }
         else if (worst == 5i64) { drop err(s, insn.loc, LAY_REL_RANGE, ""); }
         else if (worst == 6i64) { drop err(s, insn.loc, LAY_SHORT_RANGE, ""); }
-        else if (worst == 7i64) { drop err(s, insn.loc, REL_REFUSED, "an 8-bit relocation"); }
+        else if (worst == 7i64) { drop err(s, insn.loc, REL_REFUSED, "an 8- or 16-bit relocation"); }
         else { drop err(s, insn.loc, ENC_NO_FORM, ""); }
         out.count = 0i64;
     }

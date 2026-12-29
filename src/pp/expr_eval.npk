@@ -3,9 +3,9 @@
 // time (`pp` true) a label or $ is refused, because no address exists yet.
 //
 // Every value is a 64-bit pattern with one class. + and - with an Abs keep
-// the class; Sec(s,a) - Sec(s,b) is Abs(a-b); an Ext or a Sec of another
-// section minus a place in the current section is Diff. Every other
-// operator wants Abs on both sides.
+// the class. Fixed places within one section cancel. An external, weak
+// or other-section symbol minus a fixed place here yields Diff. Every
+// other operator wants Abs on both sides.
 
 mod:expr_eval;
 
@@ -47,7 +47,12 @@ func:eval_at = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, bool:pp, int64
                     pass Value{ class: ValueClass.Sec, bits: sym.value, sec: sym.sec, sym: n.sym, place: n.loc };
                 },
                 (SymKind.EquSym) {
-                    pass raw eval_at(s, sym.equ, sym.sec, sym.value, pp, depth + 1i64);
+                    Value:v = raw eval_at(s, sym.equ, sym.sec, sym.value, pp, depth + 1i64);
+                    if (v.class == ValueClass.Diff && sym.sec.i != sec.i) {
+                        drop err(s, n.loc, EXP_CLASSES, "the subtracted place is in a different section");
+                        pass raw abs_of(0u64);
+                    }
+                    pass v;
                 },
                 (*) {
                     // External, common, and not-yet-defined alike: the name
@@ -83,23 +88,32 @@ func:eval_at = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, bool:pp, int64
         bool:add = n.op == ExprOp.Add;
         uint64:joined = is (add) : a.bits +% b.bits : a.bits -% b.bits;
         if (a.class == ValueClass.Abs && b.class == ValueClass.Abs) { pass raw abs_of(joined); }
-        if (b.class == ValueClass.Abs && a.class != ValueClass.Diff) {
+        if (b.class == ValueClass.Abs) {
             Value:r = a;
             r.bits = joined;
             pass r;
         }
-        if (add && a.class == ValueClass.Abs && b.class != ValueClass.Diff) {
+        if (add && a.class == ValueClass.Abs) {
             Value:r = b;
             r.bits = joined;
             pass r;
         }
         if (!add && a.class == ValueClass.Sec && b.class == ValueClass.Sec) {
-            if (a.sec.i == b.sec.i) { pass raw abs_of(joined); }
+            // A weak definition can be replaced at link time. Its offset
+            // can cancel itself, but cannot be folded against another place.
+            bool:weak_a = a.sym.i != 0i64 && s.syms[a.sym.i].bind == 2u8;
+            bool:weak_b = b.sym.i != 0i64 && s.syms[b.sym.i].bind == 2u8;
+            if (a.sec.i == b.sec.i && (a.sym.i == b.sym.i || (!weak_a && !weak_b))) { pass raw abs_of(joined); }
+            if (weak_b) {
+                drop err(s, n.loc, EXP_CLASSES, "a weak symbol can't stand for a fixed place");
+                pass raw abs_of(0u64);
+            }
             if (b.sec.i == sec.i) {
                 pass Value{ class: ValueClass.Diff, bits: joined, sec: a.sec, sym: a.sym, place: n.loc };
             }
         }
-        if (!add && a.class == ValueClass.Ext && b.class == ValueClass.Sec && b.sec.i == sec.i) {
+        if (!add && a.class == ValueClass.Ext && b.class == ValueClass.Sec && b.sec.i == sec.i &&
+            (b.sym.i == 0i64 || s.syms[b.sym.i].bind != 2u8)) {
             pass Value{ class: ValueClass.Diff, bits: joined, sec: NO_SEC, sym: a.sym, place: n.loc };
         }
         drop err(s, n.loc, EXP_CLASSES, "");
