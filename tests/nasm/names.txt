@@ -8,8 +8,8 @@ static ..got|nop
 static ..foo|nop
 common ..got 4|nop
 common ..foo 4|nop
-extern ..got|nop
-extern ..plt|nop
+~dotdot-extern[ith,srec] extern ..got|nop
+~dotdot-extern[ith,srec] extern ..plt|nop
 global ..@x|..@x: nop
 global ..sym|..sym: nop
 required ..got|nop
@@ -1252,9 +1252,9 @@ mov eax, org
 jmp org|org: nop
 ;lines elf64
 ;; org and osabi, each a directive of one format
-org 5,6
+^[ith,srec] org 5,6
 [org]
-dw org|$org equ 5
+^[ith,srec] dw org|$org equ 5
 ^osabi|jmp osabi
 [osabi]
 ;lines bin
