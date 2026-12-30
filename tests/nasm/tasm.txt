@@ -150,4 +150,4 @@ include
 ~takes-more %push x|%stacksize small|%arg a:word, b:word|mov ax,[a]|mov ax,[b]|%local c:word,d:dword|mov ax,[c]|mov ax,[d]|dw %$localsize|%pop
 ;lines elf64 -t
 ;; Sizes in brackets, @@labels, and directives without a %
-~takes-more[elf32] %push x|%stacksize small|%arg a:word, b:word|mov ax,[a]|mov ax,[b]|%local c:word,d:dword|mov ax,[c]|mov ax,[d]|dw %$localsize|%pop
+~takes-more[elf32,ith,srec] %push x|%stacksize small|%arg a:word, b:word|mov ax,[a]|mov ax,[b]|%local c:word,d:dword|mov ax,[c]|mov ax,[d]|dw %$localsize|%pop

@@ -395,7 +395,15 @@ pub func:write_data = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
         }
         pass NIL;
     }
-    if (times == 0i64 || (st.kind == StmtKind.DataStmt && st.data_count == 0i64) || raw has_no_room(s, st)) { pass NIL; }
+    if (times == 0i64 || (st.kind == StmtKind.DataStmt && st.data_count == 0i64)) { pass NIL; }
+    if (raw has_no_room(s, st)) {
+        // What isn't written still can't ask for another file's symbol there.
+        for (int64:k in 0i64...st.data_count) {
+            DataItem:it = s.data_items[st.data_first + k];
+            if (raw is_flat(s.opt.format) && it.kind == DataKind.ExprItem) { drop refuse_extern(s, raw eval_expr(s, it.expr, st.sec, st.offset), it.loc); }
+        }
+        pass NIL;
+    }
     if (st.kind == StmtKind.IncbinStmt) {
         int64:start = 0i64;
         int64:len = raw incbin_range(s, st, cur, @start);

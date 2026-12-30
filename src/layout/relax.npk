@@ -419,6 +419,7 @@ func:write_insn = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
         Encoded:unused = raw empty_encoded();
         if (s.sections[st.sec.i].sec_type == SHT_NOBITS) {
             discard(raw encode_insn(s, st.insn, st.sec, cur, here, st.bits, raw grown_of(s, st, 0u8), true, @unused));
+            if (raw is_flat(s.opt.format)) { for (int64:fi in 0i64...unused.field_count) { drop refuse_extern(s, unused.fields[fi].value, st.loc); } }
         }
         pass NIL;
     }
