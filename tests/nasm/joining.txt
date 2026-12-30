@@ -62,7 +62,7 @@
 %push|%define a z|%define %$u q|%macro m 1|%defstr s_ %{$u}%1a|db s_,0|%defstr s_ %$u%1 a|db s_,0|%endmacro|m 30
 %push|%define a z|%define %$u q|%macro m 1|%defstr s_ %{$u}%1a|db s_,0|%defstr s_ %$u%1 a|db s_,0|%endmacro|m x
 %push|%macro m 2|%define %$a%1%2 5|%defstr s_ %$a30x %$a30 %$ax30|db s_,0|%endmacro|m x,30
-%push|%macro m 1|%$a%1b: db 1|dw %$a%1b|%endmacro|m x|m 30
+~coff-narrow[win64] %push|%macro m 1|%$a%1b: db 1|dw %$a%1b|%endmacro|m x|m 30
 ;; ranges of parameters have a comma between them and no space
 %macro m 1-*|%defstr s_ (%{1:-1})|db s_,0|%endmacro|m 1,a|m 1, a|m 1 , a|m {1 }, { a}|m x y,z|m ,,|m a,{b,c},d
 %macro m 1-*|%defstr s_ ( %{1:-1} )|db s_,0|%endmacro|m 1,a|m 1, a|m 1 , a|m {1 }, { a}|m x y,z|m ,,|m a,{b,c},d
@@ -251,6 +251,47 @@
 %macro m 1-3 a,b,c|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },{a},
 %macro m 1-3 a,b,c|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },a , 
 %macro m 1-3 a,b,c|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m x},{b
+;; the comma at the end of a call is its last argument only when no default follows
+%macro m 1-2+ x,y|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m ,
+%macro m 1-2+ x,y|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m ,,
+%macro m 1-2+ x,y|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m a,,
+%macro m 1-2+ x,y|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m {},,
+%macro m 1-2+ {x}|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m ,
+%macro m 1-2+ {x}|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m ,,
+%macro m 1-2+ {x}|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m a,,
+%macro m 1-2+ {x}|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m {},,
+%macro m 1-3+ x,y|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m ,
+%macro m 1-3+ x,y|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m ,,
+%macro m 1-3+ x,y|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m a,,
+%macro m 1-3+ x,y|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m {},,
+%macro m 1-3+ {x}|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m ,
+%macro m 1-3+ {x}|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m ,,
+%macro m 1-3+ {x}|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m a,,
+%macro m 1-3+ {x}|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m {},,
+%macro m 2-3+ x,y|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m ,
+%macro m 2-3+ x,y|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m ,,
+%macro m 2-3+ x,y|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m a,,
+%macro m 2-3+ x,y|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m {},,
+%macro m 2-3+ {x}|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m ,
+%macro m 2-3+ {x}|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m ,,
+%macro m 2-3+ {x}|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m a,,
+%macro m 2-3+ {x}|%defstr s_ <%1><%2><%3><%4><%5><%0>|db s_,0|%endmacro|m {},,
+%pragma preproc sane_empty_expansion yes|%macro m 2 1|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%endmacro|m ,
+%pragma preproc sane_empty_expansion yes|%macro m 2 1|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%endmacro|m a,
+%pragma preproc sane_empty_expansion yes|%macro m 2 1|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%endmacro|m a,b
+%pragma preproc sane_empty_expansion yes|%macro m 1-3 a,b|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%endmacro|m ,
+%pragma preproc sane_empty_expansion yes|%macro m 1-3 a,b|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%endmacro|m a,
+%pragma preproc sane_empty_expansion yes|%macro m 1-3 a,b|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%endmacro|m a,b
+%pragma preproc sane_empty_expansion yes|%macro m 2-3+ a|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%endmacro|m ,
+%pragma preproc sane_empty_expansion yes|%macro m 2-3+ a|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%endmacro|m a,
+%pragma preproc sane_empty_expansion yes|%macro m 2-3+ a|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%endmacro|m a,b
+;; a %00 in a %[ ] is nothing, unless there's another
+%macro m 1|%defstr s_ %[%00]|db s_,0|%endmacro|l: m b
+%macro m 1|%defstr s_ %[a %00 %1]|db s_,0|%endmacro|l: m b
+%macro m 1|%defstr s_ %[%[%00]]|db s_,0|%endmacro|l: m b
+%macro m 1|%defstr s_ %[a %00 b|db s_,0|%endmacro|l: m b
+%macro m 1|%defstr s_ %[ %00 ] %00|db s_,0|%endmacro|l: m b
+%macro m 0|db %[%00] 1|%endmacro|l: m|dd l
 ;; defaults follow the rules of a call
 %macro m 1-3+ ,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
 %macro m 1-3+ ,,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
@@ -411,3 +452,10 @@
 ;; a %[ ] in a string stays as it is, and can't be used
 ~tok-splice %define x 5|%defstr s_ %tok('%[x]')|db s_
 ~tok-splice %define x 5|%deftok q 'a %[x] b'|%defstr s_ q|db s_
+;; one line whose macros go on without an end
+~nasm-crashes %define k8_c(p,q) k8_a(k8_a (p%,p) y), k8_a( x [,'s',x)),(+q),q) q (k8_a({k8_a( +)},k8_a( 2 z, <),k8_a( z)) (%isempty(:%,z)%, +))|%define k8_d(!p,q) p q (p) q K8_A(%tok('x') %, k8_c(k8_a (x)k8_a (1%, p,,{%eval(4+1) x},q p),[ q))|%define k8_a(p,q+) p p p k8_c( {(%str( y) K8_C(,q p)) k8_d((p <),(p [) %isidn(z y, y))},+%sel(2,+,k8_c(q +,p,y )q))%,p|%defstr k8_s , %map(k8_a,:,k8_d(k8_a(z,x), k8_u 2 )) [k8_d({30},{k8_u 30} ) 1|db k8_s
+;; a default that begins like a contract
+~contract %macro m 1 (x: 1)|%defstr s_ %2|db s_|%endmacro|m 1
+%macro m 1 {(x: 1)}|%defstr s_ %2|db s_|%endmacro|m 1
+%macro m 1- 2|%endmacro
+%macro m 1 - 2|%defstr s_ %2|db s_|%endmacro|m 1

@@ -179,6 +179,7 @@ What NASM takes here means nothing, or something else than it looks like.
 | `half-line` | `[segment]`, `istruc:`, `db %$`, `mov eax, &2[rbx]`, `db 1 ) garbage` | Reads as much of the line as it understands | An error at the first thing that has no meaning |
 | `prefix-data` | `rep db 1`, `rep resb 1` | Drops the prefix without a word, or, in front of `resb`, writes it | An error |
 | `macro-count` | `%macro p 2.g` | Takes 2, and the rest for a default | An error: only `.nolist` can stand right behind the count |
+| `contract` | `%macro m 1 (x: 1)` | Takes `(x: 1)` for the second argument's default | An error: a name and a colon behind the `(` begin a contract, and this isn't one |
 | `open-brace` | `db 5 %{ 3` | Forgets the brace, with a warning, and takes the rest for a remainder: 2 | The same warning, and an error |
 | `negative-count` | `resb -1` | Reserves nothing | An error |
 | `odd-place` | `section e align=0x8000000000000000`, `comdat=8:foo` | Ignores the alignment, or writes a selection that doesn't exist | An error |
@@ -224,7 +225,8 @@ A source that uses one of these doesn't assemble with NASM.
   `--limit-output-bytes` (2 GiB) and `--limit-errors` (100). `--limit-macro-tokens` is 268435456 rather than 10000000.
   `--limit-eval`, `--limit-lines` and `--limit-stalled-passes` do nothing, because npkasm has no such limits. A number that can't be
   read is an error, as in `--limit-rep=zz`. `%rep`s inside each other may come to 16777216 turns together, or to `--limit-rep` if
-  that's more; macros of one line can stand 4000 deep in each other's arguments, and have 4 million tokens as arguments.
+  that's more; macros of one line can stand 4000 deep in each other's arguments, and those of one line may go over 16777216
+  tokens together; a call has at most 4 million tokens as arguments.
 - **Sizes.** A section or a file of 2 GiB or more is an error.
 - **`[map]`.** The report has NASM's words, columns and numbers. NASM writes without end when `[map symbols]` meets a section
   name of more than 65 characters; npkasm writes the name and goes on.

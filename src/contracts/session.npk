@@ -493,6 +493,7 @@ pub struct:Session = {
     bool:space_after;           // what was expanded last ended in a space
     bool:seams;                 // the line being made may have words side by side that are one
     int64:single_depth;         // single-line macros open inside one another
+    int64:line_work;            // how many tokens this line's macros have gone over so far
     bool:pp_expr;               // the expression being parsed is the preprocessor's
     int64:sect_at;              // __SECT__: what stood after the last `section`,
     int64:sect_len;             // in the pool
@@ -636,7 +637,7 @@ pub func:new_session = Session(move Options:opt) never fails {
         macros: raw list_init::<MacroDef>(64i64),
         macro_params: raw list_init::<MacroParam>(64i64),
         macro_tokens: raw list_init::<Tok>(1024i64),
-        ci_singles: false, ci_multis: false, lex_notes: raw list_init::<LexNote>(1i64), reg_macros: false, space_after: false, seams: false, single_depth: 0i64,
+        ci_singles: false, ci_multis: false, lex_notes: raw list_init::<LexNote>(1i64), reg_macros: false, space_after: false, seams: false, single_depth: 0i64, line_work: 0i64,
         pp_expr: false, sect_at: 0i64, sect_len: 0i64, packages: 0i64,
         line_maps: raw list_init::<LineMap>(4i64),
         stack_slot: 4i64, stack_args: 8i64, stack_locals: 0i64,

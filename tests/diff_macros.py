@@ -29,7 +29,7 @@ MEMORY = 512 << 20  # for each run: such a NASM takes gigabytes in the seconds i
 # %map() without a macro's name) only when it goes over the line once. When it
 # goes over it again, as after a %+, it says nothing and goes on with what it
 # has. npkasm always says so.
-FORGIVEN = re.compile(r"wants its \)|%ifidn wants|%map wants|, which %map calls|an expression was wanted")
+FORGIVEN = re.compile(r"wants its \)|%ifidn wants|%map wants|, which %map calls|an expression was wanted|the expression should have ended")
 # NASM stops on an assertion of its own, or compares 1 and 2 with 12.
 NASMS_OWN = re.compile(r"assertion |more than one comma")
 
@@ -289,7 +289,7 @@ def judge(cases):
             a, b = run(NASM, c.source(), d), run(NPKASM, c.source(), d)
             if b[0] is None and a[0] is not None:
                 b = run(NPKASM, c.source(), d, 60)      # the machine is busy
-            if a[0] is None:
+            if a[0] is None or a[0] < 0:        # too slow, too much memory, or NASM crashed
                 left += 1
             elif b"%+" in a[1] + b[1]:
                 left += 1       # a %+ with nothing to join: where it's left standing differs

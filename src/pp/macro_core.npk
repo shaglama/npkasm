@@ -499,7 +499,7 @@ pub func:read_arity = bool(Session->:s, List<Tok>->:toks, int64->:at, int64:stop
         p += 1i64;
         if (raw goes_on(toks, p, stop, TokKind.Star)) { a.most = 0i64 - 1i64; }
         else {
-            a.most = is (p < stop) : raw arity_number(s, (<-toks)[p], @a.nolist) : 0i64 - 1i64;
+            a.most = is (p < stop && !(<-toks)[p].space_before) : raw arity_number(s, (<-toks)[p], @a.nolist) : 0i64 - 1i64;
             if (a.most < 0i64) { drop err(s, loc, MAC_SYNTAX, "the - after a count wants a number or *"); pass false; }
         }
         p += 1i64;
@@ -605,9 +605,6 @@ func:settle_args = int64(List<Tok>->:toks, List<int64>->:starts, List<int64>->:f
     if (trailing) {
         if (greedy && raw comma_goes(toks, starts, n, stop)) { to -= 1i64; }
         n -= 1i64;
-        // To a macro that takes the rest of the line, this comma is one when
-        // there's nothing in front of it either.
-        if (greedy && (<-starts)[n - 1i64] == stop - 1i64) { (<-firsts)[base + n - 1i64] = stop - 1i64; (<-counts)[base + n - 1i64] = 1i64; }
     }
     if (greedy && most >= 0i64 && n > most) {
         // All the rest, commas, braces and all, is the last one, unless a
@@ -631,6 +628,15 @@ pub func:keep_default = int64(Session->:s, List<Tok>->:toks, int64:first, int64:
     for (int64:k in 0i64...count) { drop list_push(@s.macro_tokens, (<-toks)[first + k]); }
     drop list_push(@s.macro_tokens, is (braced) : (<-toks)[first + count] : raw comma_tok(NO_LOC));
     pass at;
+};
+
+// To a macro that takes the rest of the line, the comma at its very end is the
+// last of n arguments when there's nothing in front of it either.
+func:keep_comma = NIL(List<int64>->:starts, List<int64>->:firsts, List<int64>->:counts, int64:base, int64:n, int64:stop) never fails {
+    if (n < 1i64 || (<-starts)[n - 1i64] != stop - 1i64) { pass NIL; }
+    (<-firsts)[base + n - 1i64] = stop - 1i64;
+    (<-counts)[base + n - 1i64] = 1i64;
+    pass NIL;
 };
 
 func:nothing_given = MacroParam(Loc:loc) never fails {
@@ -684,6 +690,7 @@ func:do_macro = NIL(Session->:s, PpState->:pp, int64:word) never fails {
             bool:trailing = starts.count >= 2i64 && !s.sane_empty && starts[starts.count - 1i64] >= rest.count;
             if (trailing) { drop err(s, loc, MAC_EMPTY_ARG, raw name_of(s, d.name)); }
             int64:given = raw settle_args(@rest, @starts, @firsts, @counts, 0i64, rest.count, trailing, a.greedy, a.most - a.least);
+            if (trailing && a.greedy) { drop keep_comma(@starts, @firsts, @counts, 0i64, given, rest.count); }
             for (int64:g in 0i64...given) {
                 MacroParam:prm = raw nothing_given(is (starts[g] < rest.count) : rest[starts[g]].loc : loc);
                 prm.def_first = raw keep_default(s, @rest, firsts[g], counts[g]);
@@ -702,8 +709,9 @@ func:do_macro = NIL(Session->:s, PpState->:pp, int64:word) never fails {
     d.body_first = body.first;
     d.body_count = body.stop - body.first;
     // Whether %00 in it takes over a call's label. A macro defined inside
-    // keeps its own.
+    // keeps its own, and one in a %[ ] doesn't count, as in NASM.
     int64:nest = 0i64;
+    int64:inside = 0i64;
     bool:starts = true;
     for (int64:k in body.first...body.stop) {
         Tok:t = s.macro_tokens[k];
@@ -713,7 +721,10 @@ func:do_macro = NIL(Session->:s, PpState->:pp, int64:word) never fails {
             if (raw ends_block(w, PW_ENDMACRO)) { nest -= 1i64; }
         }
         starts = t.kind == TokKind.Newline;
-        if (t.kind == TokKind.ParamLabel && nest == 0i64) { d.uses_label = true; }
+        if (starts) { inside = 0i64; }
+        if (t.kind == TokKind.SpliceOpen) { inside += 1i64; }
+        if (t.kind == TokKind.RBracket && t.num == ENDS_SPLICE) { inside -= 1i64; }
+        if (t.kind == TokKind.ParamLabel && nest == 0i64 && inside == 0i64) { d.uses_label = true; }
     }
     drop enter_multi(s, d);
     pass NIL;
@@ -958,10 +969,14 @@ func:try_invoke = bool(Session->:s, PpState->:pp) never fails {
     // Defaults for what wasn't given, as far as there are any.
     int64:full = is (nargs < d.min_args) : nargs : d.params_count;
     while (full > nargs && s.macro_params[d.params_first + full - 1i64].def_first < 0i64) decreases full { full -= 1i64; }
+    if (trailing && d.greedy && nargs >= full) { drop keep_comma(@starts, @pp.arg_first, @pp.arg_count, range_base, nargs, stop); }
+    // When the last one given is the nothing behind a comma, and that counts,
+    // the defaults come to nothing too, as in NASM.
+    bool:lost = nargs >= 2i64 && !trailing && starts[nargs - 1i64] >= stop;
     while (nargs < full) decreases full - nargs {
         MacroParam:prm = s.macro_params[d.params_first + nargs];
         drop list_push(@pp.arg_first, pp.arg_toks.count + 1i64);
-        drop list_push(@pp.arg_count, prm.def_count);
+        drop list_push(@pp.arg_count, is (lost) : 0i64 : prm.def_count);
         for (int64:k in prm.def_first - 1i64...prm.def_first + prm.def_count + 1i64) { drop list_push(@pp.arg_toks, s.macro_tokens[k]); }
         nargs += 1i64;
     }
@@ -976,7 +991,7 @@ func:try_invoke = bool(Session->:s, PpState->:pp) never fails {
     }
     CallState:c = CallState{
         which: mid, called: called.loc, tok_base: tok_base, range_base: range_base, nargs: nargs,
-        rot: 0i64, serial: s.macro_serial, name: called, label: NO_TOK, has_label: all > 0i64, traced: raw traced(s, d.name) };
+        rot: 0i64, serial: s.macro_serial, name: called, label: NO_TOK, has_label: all > 0i64 && d.uses_label, traced: raw traced(s, d.name) };
     if (all > 0i64) { c.label = pp.line[(all - 1i64) * 2i64]; }
     s.macro_serial += 1i64;
     s.macro_depth += 1i64;

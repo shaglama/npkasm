@@ -810,12 +810,22 @@ pub func:taking = MacroId(Session->:s, Tok:t, int64:n) never fails {
 // limit is set to. The stack has room for twice as many.
 fixed int64:SINGLES_DEEP = 4000i64;
 
+// How many tokens the macros of one line can go over. A few that call each
+// other in their arguments can take all the memory there is, before the
+// limit for the whole run ends them.
+fixed int64:LINE_WORK = 16777216i64;
+
 // Expands `body` tokens, which macro `mid` came to, with the macro off.
 func:expand_result = NIL(Session->:s, MacroId:mid, List<Tok>->:body, int64:first, int64:count,
                          List<Tok>->:dst, Tok:called, ExpId:within) never fails {
     int64:start = (<-dst).count;
     ExpId:exp = raw new_exp(s, mid, raw placed(within, called.loc, start));
     s.tokens_made += count;
+    s.line_work += count;
+    if (s.line_work > LINE_WORK) {
+        drop fatal(s, called.loc, LIM_TOKENS, "the macros on this line never come to an end");
+        pass NIL;
+    }
     if (s.tokens_made > s.opt.limit_tokens) { drop fatal(s, called.loc, LIM_TOKENS, ""); pass NIL; }
     if (s.single_depth >= s.opt.limit_macro_depth || s.single_depth >= SINGLES_DEEP) {
         drop fatal(s, called.loc, LIM_MACRO_DEPTH, raw name_of(s, s.macros[mid.i].name));
@@ -1340,6 +1350,7 @@ pub func:expand_back = NIL(Session->:s, List<Tok>->:src, int64:first, int64:coun
                     at -= 1i64;
                     Tok:a = tail[at];
                     drop list_push(@call, a);
+                    s.line_work += 1i64;
                     if (a.kind == TokKind.LBrace) { braces += 1i64; }
                     else if (braces > 0i64) { if (a.kind == TokKind.RBrace) { braces -= 1i64; } }
                     else if (a.kind == TokKind.LParen) { depth += 1i64; }
@@ -1515,6 +1526,7 @@ func:ends_joining = bool(List<Tok>->:line, int64:floor, bool:space) never fails 
 pub func:expand_tokens = NIL(Session->:s, List<Tok>->:src, int64:first, int64:count, List<Tok>->:dst, bool:spaced) never fails {
     int64:floor = (<-dst).count;
     int64:texts = s.text.count;
+    if (s.single_depth == 0i64) { s.line_work = 0i64; }
     drop expand_into(s, src, first, count, dst);
     bool:space = raw ends_joining(dst, floor, spaced || s.space_after);
     int64:left = ROUNDS;
