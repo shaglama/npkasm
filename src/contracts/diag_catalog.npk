@@ -261,7 +261,7 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == LIM_TOKENS) { pass "the preprocessor has made too many tokens"; }
     if (code == LIM_REP) { pass "one repetition has too many turns"; }
     if (code == LIM_SOURCE) { pass "too many source bytes have been read"; }
-    if (code == LIM_OUTPUT) { pass "one section is too big"; }
+    if (code == LIM_OUTPUT) { pass "a section or the output file exceeds the byte limit"; }
     if (code == LIM_ERRORS) { pass "that's enough errors; this is the last one shown"; }
     if (code == SRC_READ) { pass "the file can't be read"; }
     if (code == SRC_INCLUDE) { pass "the file can't be found"; }

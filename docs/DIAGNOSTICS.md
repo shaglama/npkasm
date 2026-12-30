@@ -259,9 +259,9 @@ nop
 
 ### NPKASM-LIM-007
 
-**one section is too big** (error)
+**a section or the output file exceeds the byte limit** (error)
 
-`--limit-output-bytes` sets how long a section may be, for a tool that assembles what others write.
+`--limit-output-bytes` bounds each section and the finished file, including headers, padding and debug information.
 
 With `--limit-output-bytes=1000`:
 

@@ -84,7 +84,7 @@ nop
 nop
 
 === LIM-007
-`--limit-output-bytes` sets how long a section may be, for a tool that assembles what others write.
+`--limit-output-bytes` bounds each section and the finished file, including headers, padding and debug information.
 --- -f bin --limit-output-bytes=1000
 times 2000 nop
 

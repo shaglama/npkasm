@@ -501,6 +501,19 @@ def next_to_the_file():
         assert made["out.d"] == rule and made["out"] == b"\x01src", made["out.d"]
 
 
+def output_limit():
+    """The limit includes padding, metadata and textual encoding. Equality is allowed."""
+    with folder_with_files() as root:
+        for fmt in ("bin", "ith", "srec", "elf64", "elf32", "elfx32", "win32", "win64", "coff",
+                    "macho32", "macho64", "aout", "aoutb", "as86", "obj", "obj2"):
+            args = ["-f", fmt, "-g", "-o", "out", "d.asm"]
+            _, _, made = says(root, *args, code=0)
+            size = len(made["out"])
+            says(root, *args, f"--limit-output-bytes={size}", code=0)
+            _, _, made = says(root, *args, f"--limit-output-bytes={size - 1}", code=1, pattern="NPKASM-LIM-007")
+            assert "out" not in made, fmt
+
+
 def many_dependencies():
     """The rule and phony targets fit in a small address space, including repeated file names."""
     with folder_with_files() as root:
@@ -546,7 +559,7 @@ def same_twice():
         assert one == two and one.startswith(b"2023-11-1422:13:20"), one
 
 
-CHECKS = [full_disk, closed_folder, old_output, protect_inputs, next_to_the_file, many_dependencies, line_ends, cpu_levels, same_twice]
+CHECKS = [full_disk, closed_folder, old_output, protect_inputs, next_to_the_file, output_limit, many_dependencies, line_ends, cpu_levels, same_twice]
 
 
 def attempt(job):

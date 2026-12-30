@@ -228,6 +228,10 @@ func:assemble_once = int32(Session->:s) never fails {
             if (s.opt.debug && s.opt.debug_format == DebugFormat.Stabs) { drop build_stabs(s, main_file); }
             drop emit_elf(s, main_file);
         }
+        // Layout checks each section. Headers, relocations, debug tables
+        // and text records can put the finished file over the limit too.
+        if (s.errors == 0i64 && s.out_bytes.count > 2147483647i64) { drop fatal(s, NO_LOC, LAY_TOO_BIG, out_name); }
+        if (s.errors == 0i64 && s.out_bytes.count > s.opt.limit_output_bytes) { drop fatal(s, NO_LOC, LIM_OUTPUT, out_name); }
     }
     if (s.errors != 0i64) {
         drop no_old_files(s, out_name);

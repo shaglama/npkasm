@@ -440,11 +440,12 @@ pub func:layout = NIL(Session->:s) never fails {
         passes += 1i64;
         idle = is (how == KEEP_LONG && s.reshaped == shapes) : idle + 1i64 : 0i64;
         if (s.stopped || (moved == 0i64 && passes > 1i64)) { break; }
+        // Even after force_long a count can depend on its own end label.
+        if (idle >= GIVE_UP) { unsettled = true; break; }
         if (limited) { continue; }
         how = how & KEEP_LONG;
         if (moved < best) { best = moved; stalled = 0i64; } else { stalled += 1i64; }
         if (stalled >= STALLED) { how = KEEP_LONG; }
-        if (idle >= GIVE_UP) { unsettled = true; break; }
         if (s.opt.relax_max_passes > 0i64 && passes >= s.opt.relax_max_passes) {
             drop force_long(s, @lengths);
             how = KEEP_LONG;
