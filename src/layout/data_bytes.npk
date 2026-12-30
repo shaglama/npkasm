@@ -454,10 +454,37 @@ pub func:write_data = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
         }
         pass NIL;
     }
+    int64:from = s.sections[st.sec.i].bytes.count;
+    int64:said = s.diag_records.count;
     for (int64:rep in 0i64...times) {
         if (s.stopped) { break; }
         drop write_items(s, stmt_id, st, st.data_first, st.data_count, listed && rep == 0i64, false);
         if (listed && rep == 0i64 && times > 1i64) { drop list_add_rep(s, stmt_id, cur, times); }
+        if (rep == 0i64 && times > 1i64 && said == s.diag_records.count && raw plain_items(s, st)) {
+            drop write_again(s, st.sec, from, times - 1i64);
+            break;
+        }
+    }
+    pass NIL;
+};
+
+// Whether a statement's data is the same wherever it stands.
+func:plain_items = bool(Session->:s, Stmt:st) never fails {
+    for (int64:i in st.data_first...st.data_first + st.data_count) {
+        DataItem:it = s.data_items[i];
+        if (it.kind == DataKind.HoleItem || it.wrt != WrtKind.None || (it.expr.i != 0i64 && s.exprs[it.expr.i].op != ExprOp.Const)) { pass false; }
+    }
+    pass true;
+};
+
+// Writes what a section has had since `from` some more times.
+pub func:write_again = NIL(Session->:s, SecId:sec, int64:from, int64:times) never fails {
+    int64:n = s.sections[sec.i].bytes.count - from;
+    if (n <= 0i64) { pass NIL; }
+    drop list_reserve(@s.sections[sec.i].bytes, n * times);
+    for (int64:k in 0i64...n * times) {
+        uint8:b = s.sections[sec.i].bytes[from + k];
+        drop list_push(@s.sections[sec.i].bytes, b);
     }
     pass NIL;
 };

@@ -462,6 +462,19 @@ pub func:layout = NIL(Session->:s) never fails {
 
 // --- writing the sections' bytes -------------------------------------------
 
+// Whether an instruction has only registers and numbers in it.
+func:is_the_same_anywhere = bool(Session->:s, Stmt:st) never fails {
+    StoredInsn:insn = s.insns[st.insn.i];
+    if (raw is_branch(insn.mnem)) { pass false; }
+    for (int64:k in 0i64...(insn.op_count => int64)) {
+        StoredOp:o = s.operands[(insn.op_first => int64) + k];
+        ExprId:e = is (o.kind == OperandKind.MemOp) : s.eas[o.ea_idx => int64].disp : o.imm;
+        if (o.kind == OperandKind.FarOp || (o.kind == OperandKind.MemOp && s.eas[o.ea_idx => int64].rel)) { pass false; }
+        if (o.kind != OperandKind.RegOp && e.i != 0i64 && s.exprs[e.i].op != ExprOp.Const) { pass false; }
+    }
+    pass true;
+};
+
 // Writes one instruction at its laid-out offset, `times` over.
 func:write_insn = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
     uint64:cur = st.offset;
@@ -479,6 +492,7 @@ func:write_insn = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
         pass NIL;
     }
     int64:repeat = is (st.latch < 0i64) : 0i64 - 1i64 : s.latches[st.latch].repeat => int64;
+    int64:said = s.diag_records.count;
     for (int64:rep in 0i64...times) {
         uint8:longs = is (repeat < 0i64) : 0u8 : s.repeated[repeat].copies[rep].longs;
         Encoded:enc = raw empty_encoded();
@@ -534,6 +548,11 @@ func:write_insn = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
         }
         for (int64:k in 0i64...enc.count) { drop list_push(@s.sections[st.sec.i].bytes, enc.bytes[k]); }
         here = here + (enc.count =>! uint64);
+        if (times > 1i64 && enc.field_count == 0i64 && said == s.diag_records.count && raw is_the_same_anywhere(s, st)) {
+            // All the others are just like it.
+            drop write_again(s, st.sec, s.sections[st.sec.i].bytes.count - enc.count, times - 1i64);
+            break;
+        }
     }
     pass NIL;
 };
