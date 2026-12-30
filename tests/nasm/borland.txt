@@ -1,0 +1,68 @@
+;lines obj,obj2 -g
+;; Borland's debug information
+segment sc|extern p|global a|a: call p|..start: nop|segment sd|x: db 1,2|common z 4
+segment sd|a: resb 3|b: dw 1,2|c: db 1,2|d: resw 3|e: times 3 db 1,2|f: do 1.0|g: dt 1.0|i: dd 1.0,2.0|j: dq 1.0,2.0|k: dt 1.0,2.0
+segment sd|a: db|b: dw 5
+segment sd|a: dd|dw 5
+segment sd|a: times 0 db 1|dw 5
+segment sd|a: nop|dw 5
+segment sd|nop|a: align 4|b: dw 5
+segment sd|nop|a: align 4,db 0|b: nop
+segment sd|a: dd 1.0|b: dd 1|c: resd 1|d: resd 2|e: resq 1|f: rest 1|g: reso 1|h: resy 1|i: resz 1
+segment sd|a: reso 2|b: resy 3|c: do 1.0,2.0
+segment sd|a: times 2 incbin "t.asm"|db 1
+segment sd|a: resb 0|b:|resb 5
+segment sd|a: struc q|.x: resb 1|.y: resw 2|endstruc|db 1
+segment sd|nop|absolute 5|a: resb 2|b: resb 1
+segment sd|a: dd 1.0,2|b: dd 1,2.0
+segment sd|a: dw 1,2,|b: db "a",
+segment sd|a: times 2 resb 3|b: times 3 resw 1
+segment sd|a: resb 1|b: resb 0x10003
+segment sd|a: dw 1,2|a2: dw 1,2|jmp a
+segment sc|a: nop|segment sd|b: nop|group g sc sd
+group g sc sd|segment sc|a: nop|segment sd|b: nop
+segment sc|a:|x equ 5|db 1
+segment sc|x equ 5|db 1,2
+segment sc absolute=0x40|a: db 1,2|b: nop
+segment sc|a: db 2 dup (1,2),3|b: db 2 dup (1,2)|c: db 0 dup (3)|d: db 1
+extern e|segment sc|x equ e|nop|y equ e+1|db 1,2
+segment sc|x equ sc|nop
+segment sc|a: db %null()|b: nop
+segment sc|%push|%$a: nop|%macro m 0|%%x: nop|%endmacro|m
+global a|extern b|common c 5
+import f g.dll|import h g.dll 5|export q|global q|segment sc|q: nop
+bits 32|segment sd use32|nop|resb 65534|nop|nop|nop|segment se|nop
+bits 32|segment sd use32|a: resb 70000|b: db 1|c: resb 65536|e: resb 65535
+segment sd|%line 70000+1 x.c|nop|nop
+segment sd|nop|segment se|resb 3|segment sd|segment se|nop|segment sf
+segment sd|jmp z|a: nop|global g|y: dw a|g: nop|z: nop|static st|st: nop|.l: nop|..start: nop
+segment sd|nop|times 5 nop|resb 3|db 1,2|times 0 nop|resb 0|db|align 16|nop|incbin "t.asm"|rep|align 16,db 0|l:|nop
+segment sd|%macro m 0|nop|nop|%endmacro|m|%macro n 0.nolist|nop|m|%endmacro|n|m
+segment sd|%rep 2|nop|%endrep|nop
+segment sc|a: rep|nop|b: times 2 rep|e: resb 0
+segment sc|nop|%line 100+1 foo.c|nop|nop|%line 5+0 bar.c|nop|nop
+segment sc|a: db 2 dup ("ab",?)|b: db 1
+segment sc|a: dd 0 dup (1.0),2
+segment sc|a: dd 2 dup (1.0,2),3
+segment sc|a: dw 2 dup (1),0 dup (3)
+segment sc|a: db 0 dup (3)|d: db 1
+segment sc|a: db 0 dup (3),0 dup (4)|d: db 1
+segment sc|a: db 0 dup (3),1|d: db 1
+segment sc|a: db (1)|d: db 1
+segment sc|a: db "",""|db 5,6
+segment sc|a: dd 2 dup (1),0 dup (2.0)
+;; the labels of more than one record, and the lines
+segment sc|%assign i 0|%rep 130|label_number_%[i]: nop|%assign i i+1|%endrep
+segment sc|%line 1+1 a.c|%rep 5|nop|%endrep|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop|nop
+%assign i 0|%rep 130|segment seg%[i]|lab%[i]: nop|%assign i i+1|%endrep
+segment sd|xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: nop
+segment sa|a1: nop|segment sb|x: db 1,2|segment sa|y: dw 1,2|segment sb|..start: nop|segment sa|z: nop
+segment sa|a1: nop|segment sb|x: db 1,2|db 0|x2 equ a1+1|segment sa|nop|y equ x|z: nop
+;; .nolist, line numbers from elsewhere, included files
+segment sc|%macro m 0.nolist|nop|nop|%endmacro|a: m|m|b: nop
+segment sc|a: nop|%line 20+2 other.asm|b: nop|c: nop|%line 7+0 t.asm|d: nop
+;; a label that nothing comes behind: NASM leaves its type as memory happens to be
+~borland-untyped segment sc|a:|b: dw 5
+~borland-untyped segment sc|nop|some_label:
+~borland-untyped segment sc|a: incbin "t.asm"|b: nop
+~borland-untyped segment sc|a: times 3|b: nop

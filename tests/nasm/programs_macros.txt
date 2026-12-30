@@ -818,3 +818,13 @@ lp 2
 ;options --before nop -DX=5 -P t.inc
 ;file t.inc: db 2\n
  db X, %str(`a\n`), %str(`\x41` `b`)
+=== a macro of a -P file on its own line bin
+;options -P first.inc
+;file first.inc: \n%macro where 0\n db __LINE__\n%endmacro\n db __LINE__\n
+;differs: pre-lines
+where
+=== a listing leaves out the lines of a -P file bin
+;options -P first.inc --before cli -l t.lst
+;file first.inc: %define A 5\n%define B 6\n nop\n db A\n
+db A
+db B

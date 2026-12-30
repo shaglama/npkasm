@@ -100,11 +100,12 @@ pub func:push_glued = NIL(Session->:s, List<Tok>->:dst, int64:floor, Tok:t) neve
     bool:digits = word && !name && t.kind != TokKind.Ident && t.kind != TokKind.Reg && (raw is_wordy(last.kind)) &&
                   s.text[last.text_off + last.text_len - 1i64] != 46u8;
     if (!name && word && !digits && (raw is_wordy(last.kind)) && raw behind_a_name(dst, floor)) { digits = true; }
+    bool:question = word && last.kind == TokKind.Question;      // ?%1 is a name too
     if ((name && word || digits) && !t.escaped && !last.escaped) {
         (<-dst)[n - 1i64] = raw joined_word(s, last, t);
         pass NIL;
     }
-    if (name && (word || raw is_tail_sign(s, t)) || digits) {
+    if (name && (word || raw is_tail_sign(s, t)) || digits || question) {
         drop list_truncate(dst, n - 1i64);
         drop read_again(s, dst, last, t);
         pass NIL;
@@ -360,7 +361,7 @@ pub func:join_name = NIL(Session->:s, List<Tok>->:line, int64:at) never fails {
     while (past < n && (past == at || !(<-line)[past].space_before)) decreases n - past {
         Tok:t = (<-line)[past];
         if (raw is_ctx(t)) { some = true; }
-        else if (!(raw is_wordy(t.kind)) && (past == at || !(raw is_tail_sign(s, t)))) { break; }
+        else if (!(raw is_wordy(t.kind)) && !(past == at && t.kind == TokKind.Question) && (past == at || !(raw is_tail_sign(s, t)))) { break; }
         past += 1i64;
     }
     if (!some || past < at + 2i64) { pass NIL; }
@@ -1495,7 +1496,7 @@ pub func:expand_back = NIL(Session->:s, List<Tok>->:src, int64:first, int64:coun
 // Whether `t` stands right behind `last` and makes one token with it.
 func:touches = bool(Session->:s, Tok:last, Tok:t) never fails {
     if (t.space_before) { pass false; }
-    if (raw is_wordy(t.kind)) { pass (raw takes_tail(last.kind)) || last.kind == TokKind.Dollar; }
+    if (raw is_wordy(t.kind)) { pass (raw takes_tail(last.kind)) || last.kind == TokKind.Dollar || last.kind == TokKind.Question; }
     if ((raw is_sign(t.kind)) && raw is_sign(last.kind)) { pass true; }
     pass (raw is_name_tok(last)) && raw is_tail_sign(s, t);
 };
@@ -1503,6 +1504,7 @@ func:touches = bool(Session->:s, Tok:last, Tok:t) never fails {
 // Whether `t` stands right behind a name, and is a word or a %name itself.
 // What is before it isn't a name when it's a number.
 func:joins_name = bool(Tok:last, Tok:t) never fails {
+    if (last.kind == TokKind.Question) { pass !t.space_before && raw is_wordy(t.kind); }
     if (t.space_before || !(raw is_name_tok(last) || last.kind == TokKind.MacroLocal || last.kind == TokKind.PpName)) { pass false; }
     pass t.kind == TokKind.PpName || t.kind == TokKind.Question || (raw is_ctx(t)) || raw is_wordy(t.kind);
 };
@@ -1586,7 +1588,7 @@ pub func:settle = NIL(Session->:s, List<Tok>->:line) never fails {
         Tok:last = (<-line)[(<-line).count - 1i64];
         if (!(raw touches(s, last, out[k]))) { drop list_push(line, out[k]); continue; }
         drop list_truncate(line, (<-line).count - 1i64);
-        if ((raw is_wordy(out[k].kind)) && last.kind != TokKind.Dollar && !last.escaped && !out[k].escaped) {
+        if ((raw is_wordy(out[k].kind)) && (raw takes_tail(last.kind)) && !last.escaped && !out[k].escaped) {
             drop list_push(line, raw joined_word(s, last, out[k]));
         } else { drop read_again(s, line, last, out[k]); }
     }

@@ -22,7 +22,7 @@ NPKASM = ROOT / "build/npkasm"
 FLAGS = ("", "-Ld", "-Lf", "-Lm", "-Le", "-Ls", "-Ledfms")
 # Rows for what's built into NASM: line 0, the section macro, directives.
 BUILT_IN = re.compile(r"^ *0 |;;; %define __\?SECT\?__|;;; \[macro\] "
-                      r"(global|extern|section|bits|use16|align|alignb|cpu|org|absolute|incbin)\b")
+                      r"(global|extern|section|segment|group|bits|use16|align|alignb|cpu|org|absolute|incbin)\b")
 AS_MACRO = re.compile(r"^.{40} ?(;;; )?\s*(times \S+ )?(alignb?|incbin) ")
 WARNING = re.compile(r"(\*{18}.*? warning: ).*(\[-w\+[a-z0-9-]+\])$")
 
@@ -292,6 +292,24 @@ scratch: resq 2
             total_lines += compare_listing(tmp, nasm, name, (here / f"{name}.asm").read_text(), fmt="bin",
                                            extra_files=includes)
         # 5. Warnings stand below the line they're about; offsets in absolute space count from its start.
+        total_lines += compare_listing(tmp, nasm, "segments", """\
+segment code
+extern far_away
+group both code data
+%macro load 1
+    mov ax, seg %1
+    mov ds, ax
+%endmacro
+start: load x
+    jmp code:start
+    jmp far far_away
+    mov ax, both
+    mov ax, seg far_away+0
+segment data
+x: dw x, seg x, code
+    dd x wrt both, seg x
+    times 3 dw both
+""", fmt="obj")
         total_lines += compare_listing(tmp, nasm, "warnings_and_absolute", """\
 %macro big 1
     db %1, 300

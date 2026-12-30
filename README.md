@@ -42,7 +42,7 @@ text:   db      "hello", 0
 
 ## What's missing
 
-NASM's other output formats: `macho32`, `macho64`, `obj`, `obj2`, `aout`, `aoutb`, `ieee`, `as86` and `dbg`. Everything else that differs is on purpose, and [NASM.md](docs/NASM.md) says why.
+Two of NASM's output formats: `ieee`, for LADsoft's old tools, and `dbg`, a trace of what goes on inside NASM. Everything else that differs is on purpose, and [NASM.md](docs/NASM.md) says why.
 
 ## Build it
 

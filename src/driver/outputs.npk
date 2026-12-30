@@ -1,6 +1,7 @@
 // The files npkasm writes. All of a file's bytes are ready before it's
-// opened, so what can go wrong is the disk: then what's there of it is
-// taken away again, as half an object is worse than none.
+// opened, but for a listing's, which come in parts. So what can go wrong is
+// the disk: then what's there of it is taken away again, as half an object is
+// worse than none.
 
 mod:outputs;
 
@@ -10,6 +11,7 @@ use "../contracts/session.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../source/diag.npk".*;
 use "../source/include_search.npk".*;
+use "../emit/listing.npk".*;
 
 fixed int64:CHUNK = 65536i64;
 
@@ -57,20 +59,52 @@ pub func:take_away = NIL(Session->:s, string:path) never fails {
     pass NIL;
 };
 
-// One file, whole. False: it couldn't be written, and that's been said.
-pub func:put_file = bool(Session->:s, string:path, List<uint8>->:bytes) never fails {
+// A writer that nothing is open for yet, and that has no buffer to give back.
+func:closed_out = NioW() never fails {
+    pass NioW{ sink: raw nio_stdout_fd(), ending: NioEnding.Lf, mode: NioMode.Full, owned: false, buf: NULL, len: 0i64, cap: 0i64 };
+};
+
+// Opens a file to write to. False: it can't be, and that's been said.
+func:open_out = bool(Session->:s, string:path, NioW->:w) never fails {
     Result<cstring>:name = to_cstring(path);
     if (name.is_error) { drop err(s, NO_LOC, OUT_WRITE, path); pass false; }
     if (raw is_source(s, path)) { drop err(s, NO_LOC, OUT_OVER_SOURCE, path); pass false; }
     Result<NioW>:opened = nio_create(name.value, NioEnding.Lf);
     if (opened.is_error) { drop err(s, NO_LOC, OUT_WRITE, path); pass false; }
-    NioW:w = opened.value;
-    bool:ok = raw write_out(@w, bytes);
-    Result<NIL>:closed = nio_end(@w);
+    <-w = opened.value;
+    pass true;
+};
+
+// Closes it. `ok` says whether everything got into it.
+func:close_out = bool(Session->:s, string:path, NioW->:w, bool:ok) never fails {
+    Result<NIL>:closed = nio_end(w);
     if (ok && !closed.is_error) { pass true; }
     drop err(s, NO_LOC, OUT_WRITE, path);
     drop take_away(s, path);
     pass false;
+};
+
+// One file, whole. False: it couldn't be written, and that's been said.
+pub func:put_file = bool(Session->:s, string:path, List<uint8>->:bytes) never fails {
+    NioW:w = raw closed_out();
+    if (!(raw open_out(s, path, @w))) { pass false; }
+    bool:ok = raw write_out(@w, bytes);
+    pass raw close_out(s, path, @w, ok);
+};
+
+// The listing that -l asked for.
+pub func:put_listing = bool(Session->:s) never fails {
+    string:path = s.opt.listing + "";
+    NioW:w = raw closed_out();
+    if (!(raw open_out(s, path, @w))) { pass false; }
+    Listing:l = raw begin_listing(s);
+    bool:ok = true;
+    bool:more = true;
+    while (more && ok) unbounded {
+        more = raw next_part(s, @l);
+        ok = raw write_out(@w, @s.list_bytes);
+    }
+    pass raw close_out(s, path, @w, ok);
 };
 
 pub func:bytes_of = List<uint8>(string:text) never fails {

@@ -21,11 +21,11 @@ use "../source/diag.npk".*;
 use "../pp/expr_eval.npk".*;
 use "./bytes.npk".*;
 use "./objects.npk".*;
+use "./omf_records.npk".*;
+use "./borland.npk".*;
 
-fixed int64:MOST = 1021i64;         // the bytes of a record without its checksum
 
 fixed uint8:THEADR = 080hexu8;
-fixed uint8:COMENT = 088hexu8;
 fixed uint8:MODEND = 08Ahexu8;      // these are one more when a number in them has 32 bits
 fixed uint8:EXTDEF = 08Chexu8;
 fixed uint8:PUBDEF = 090hexu8;
@@ -42,51 +42,12 @@ fixed uint8:TARGET_SEGMENT  = 4u8;      // and its target, with no number behind
 fixed uint8:TARGET_GROUP    = 5u8;
 fixed uint8:TARGET_EXTERNAL = 6u8;
 
-// Writes a record, and empties the list for the next.
-func:put = NIL(Session->:s, uint8:kind, List<uint8>->:body) never fails {
-    int64:from = s.out_bytes.count;
-    drop app_u8(@s.out_bytes, kind);
-    drop app_u16(@s.out_bytes, ((<-body).count + 1i64) =>! uint64);
-    drop app_all(@s.out_bytes, body);
-    uint8:sum = 0u8;
-    for (int64:i in from...s.out_bytes.count) { sum = sum +% s.out_bytes[i]; }
-    drop app_u8(@s.out_bytes, 0u8 -% sum);
-    drop list_clear(body);
-    pass NIL;
-};
-
-// A number of a name, a segment, a group or a symbol: one byte up to 127, and else two.
-func:app_index = NIL(List<uint8>->:b, int64:n) never fails {
-    if (n >= 128i64) { drop app_u8(b, (n / 256i64 + 128i64) =>! uint8); }
-    drop app_u8(b, (n % 256i64) =>! uint8);
-    pass NIL;
-};
-
-// A name with its length in front, in capitals if the source says `uppercase`.
-func:app_name = NIL(Session->:s, List<uint8>->:b, string:name) never fails {
-    int64:n = is (name.len > 255i64) : 255i64 : name.len;
-    drop app_u8(b, n =>! uint8);
-    for (int64:i in 0i64...n) {
-        uint8:c = name.ptr[i];
-        drop app_u8(b, is (s.uppercase && c >= 97u8 && c <= 122u8) : c - 32u8 : c);
-    }
-    pass NIL;
-};
-
 // What goes behind a common symbol's name for its size.
 func:app_length = NIL(List<uint8>->:b, uint64:n) never fails {
     if (n <= 128u64) { drop app_u8(b, n =>! uint8); }
     else if (n <= 0FFFFhexu64) { drop app_u8(b, 081hexu8); drop app_u16(b, n); }
     else if (n <= 0FFFFFFhexu64) { drop app_u8(b, 084hexu8); drop app(b, n, 3i64); }
     else { drop app_u8(b, 088hexu8); drop app_u32(b, n); }
-    pass NIL;
-};
-
-// Two in a record's place: `more` goes into `body`, which is written first when they don't fit together.
-func:add_to = NIL(Session->:s, uint8:kind, List<uint8>->:body, List<uint8>->:more) never fails {
-    if ((<-body).count + (<-more).count > MOST) { drop put(s, kind, body); }
-    drop app_all(body, more);
-    drop list_clear(more);
     pass NIL;
 };
 
@@ -250,6 +211,9 @@ pub func:emit_omf = NIL(Session->:s, string:source, string:maker) never fails {
         drop put(s, COMENT, @body);
     }
 
+    bool:borland = s.opt.debug && s.opt.debug_format == DebugFormat.Borland;
+    if (borland) { drop put_version(s); }
+
     // The segments, in the order of their first lines; what stands in front of any comes first.
     List<int64>:written = raw written_sections(s);
     List<int64>:segments = raw list_init::<int64>(written.count);
@@ -339,13 +303,15 @@ pub func:emit_omf = NIL(Session->:s, string:source, string:maker) never fails {
     if (s.errors != 0i64) { pass NIL; }
 
     // A linker that only wants the symbols can stop here, unless this file says where the program begins.
+    // With debug information NASM lets it stop all the same.
     SymId:start = s.names[(raw intern(s, "..start")).i].sym;
     SymPlace:begin = is (start.i != 0i64 && s.syms[start.i].defined) : raw symbol_place(s, start) : SymPlace{ at: Whereabouts.Nowhere, sec: NO_SEC, value: 0u64 };
-    if (begin.at != Whereabouts.InSection) {
+    if (borland || begin.at != Whereabouts.InSection) {
         drop app_u16(@body, 0A240hexu64);
         drop app_u8(@body, 1u8);
         drop put(s, COMENT, @body);
     }
+    if (borland) { drop put_borland(s, @number); }
     FixupOrder:order = raw fixup_order(s);
     for (int64:i in 0i64...segments.count) { drop put_bytes(s, segments[i], @order, @number, @outer); }
     if (begin.at != Whereabouts.InSection) { drop app_u8(@body, 0u8); }

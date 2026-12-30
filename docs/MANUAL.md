@@ -53,7 +53,7 @@ behind `=` or as the next word.
 | `-f format` | The [output format](#output-formats) |
 | `-o file` | The output |
 | `-l file`, `-L flags` | A [listing](#listings), and more in it |
-| `-g`, `-F format` | [Debug information](#debugging-and-unwinding): `dwarf` for ELF and Mach-O, `stabs` for ELF, `cv8` for Windows. `-g` alone is `dwarf` or `cv8` |
+| `-g`, `-F format` | [Debug information](#debugging-and-unwinding): `dwarf` for ELF and Mach-O, `stabs` for ELF, `cv8` for Windows, `borland` for `obj` and `obj2`. `-g` alone is the first of these that the format has |
 | `-O0`, `-O1`, `-Ox` | [How hard to look for short forms](#choosing-the-size-of-an-instruction); `-Ox` unless you say so |
 | `-I dir` | Another folder to look for `%include`d files in |
 | `-D name=text`, `-U name` | Define or undefine a macro. `-D name` alone makes it empty |
@@ -528,7 +528,7 @@ section .text
 
 `-g` writes DWARF 5 into ELF and Mach-O files and CodeView, which Microsoft's linkers make a `.pdb` of, into those for Windows, so that `gdb` and `lldb` or Visual Studio show the source, step through it and know its labels. Instructions that came out of a macro
 belong to the line of the call; `--debug-macros=body` gives them that of the macro's body. Labels in front of data are marked as objects of the size of one
-element. `-F stabs` writes the older STABS instead. That and CodeView have the macro's lines unless `--debug-macros=call` is said.
+element. `-F stabs` writes the older STABS instead. In `obj` and `obj2` it's what Borland's linkers and Turbo Debugger read. These three have the macro's lines unless `--debug-macros=call` is said.
 
 To let a debugger or a C++ exception get through a function, there has to be a description of its stack. npkasm writes it when the
 function is a [`%proc`](MACROS.md#proc), and checks its stack and registers on the way.

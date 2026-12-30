@@ -275,7 +275,7 @@ func:write_value = NIL(Session->:s, int64:stmt_id, Stmt:st, uint64:at, DataItem:
         }
     }
     bool:field = !known || it.wrt != WrtKind.None;
-    if (listed && field) { drop list_add_field(s, stmt_id, at, width, v.bits, diff); }
+    if (listed && field) { drop list_add_field(s, stmt_id, at, width, v, diff); }
     for (int64:i in 0i64...width) {
         uint8:b = is (!known || i >= 8i64) : 0u8 : ((v.bits >> ((i * 8i64) =>! uint64)) =>! uint8);
         drop write_byte(s, st.sec, b);

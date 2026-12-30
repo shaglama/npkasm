@@ -165,3 +165,7 @@ struc q|.a: resb 1|endstruc|db 1
 section .foo:$bar|db 1|%defstr s __?SECT?__|db s
 section ..foo align=4|db 1|%defstr s __?SECT?__|db s
 section .text align=4|db 1|%defstr s __?SECT?__|db s
+;; the directives of OMF are macros in NASM too
+segment a|%ifmacro group 1+|db 1|%endif|%ifmacro uppercase 0|db 2|%endif|%ifmacro import|db 3|%endif|%ifmacro safeseh|db 4|%endif
+%unimacro group 1+|%ifmacro group|db 1|%endif|[group g a]|segment a|db 2
+%unimacro group 1+|group g a|segment a|db 2

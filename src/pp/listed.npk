@@ -20,9 +20,7 @@ func:add_row = NIL(Session->:s, int64:at) never fails {
     int64:n = s.list_lines.count;
     if (n == 0i64) { pass NIL; }
     ListLine:over = s.list_lines[n - 1i64];
-    drop list_push(@s.list_lines, ListLine{
-        line_no: over.line_no, depth: over.depth, text_off: at, text_len: s.text.count - at,
-        trim_indent: false, first_stmt: s.stmts.count, last_stmt: s.stmts.count });
+    drop list_push(@s.list_lines, raw list_line(over.line_no => int64, over.depth => int64, at, s.text.count - at, false, s.stmts.count));
     pass NIL;
 };
 
@@ -31,7 +29,7 @@ func:add_byte = NIL(Session->:s, uint8:b) never fails { drop list_push(@s.text, 
 // The words that are directives here and macros in NASM have no such row.
 func:macro_in_nasm = bool(Session->:s, List<Tok>->:line) never fails {
     int64:kw = raw keyword(s, (<-line)[0i64]);
-    pass (kw == KW_INCBIN || (kw >= KW_STRUC && kw <= KW_ALIGNMODE)) &&
+    pass (kw == KW_ALIGNMODE || (raw macro_bit(kw)) != 0u64) &&
          ((<-line).count < 2i64 || (<-line)[1i64].kind != TokKind.Colon);
 };
 

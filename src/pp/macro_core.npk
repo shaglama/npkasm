@@ -156,10 +156,7 @@ func:file_line = bool(Session->:s, PpState->:pp, int64:top, bool:dead, List<Tok>
         while (s.text[base + last] != 10u8) decreases len - last { last += 1i64; }
         s.list_here = s.listing_on && !fr.quiet;
         if (s.list_here) {
-            drop list_push(@s.list_lines, ListLine{
-                line_no: (raw place_of(s, raw loc_in_file(fr.file, at))).line, depth: top,
-                text_off: base + at, text_len: last - at, trim_indent: false,
-                first_stmt: s.stmts.count, last_stmt: s.stmts.count });
+            drop list_push(@s.list_lines, raw list_line((raw place_of(s, raw loc_in_file(fr.file, at))).line, top, base + at, last - at, false, s.stmts.count));
         }
         int64:start = at;
         at = last + 1i64;
@@ -189,10 +186,7 @@ func:list_body_line = NIL(Session->:s, int64:depth, Loc:loc) never fails {
     while (from > 0i64 && s.text[base + from - 1i64] != 10u8) decreases from { from -= 1i64; }
     int64:last = from;
     while (last < len && s.text[base + last] != 10u8) decreases len - last { last += 1i64; }
-    drop list_push(@s.list_lines, ListLine{
-        line_no: (raw place_of(s, raw loc_in_file(f, from))).line, depth: depth,
-        text_off: base + from, text_len: last - from, trim_indent: true,
-        first_stmt: s.stmts.count, last_stmt: s.stmts.count });
+    drop list_push(@s.list_lines, raw list_line((raw place_of(s, raw loc_in_file(f, from))).line, depth, base + from, last - from, true, s.stmts.count));
     pass NIL;
 };
 
@@ -816,6 +810,7 @@ func:do_unmacro = NIL(Session->:s, PpState->:pp, bool:ci) never fails {
         StrId:low = raw fold_of(s, name);
         MacroId:folded = raw without(s, MacroId{ i: s.names[low.i].ci_multi => int64 }, shape, @found);
         s.names[low.i].ci_multi = folded.i =>! int32;
+        drop forget_nasm_macro(s, low, a);
     } else {
         MacroId:exact = raw without(s, s.names[name.i].multi_id, shape, @found);
         s.names[name.i].multi_id = exact;
@@ -839,10 +834,7 @@ func:place_label = NIL(Session->:s, PpState->:pp, Tok:label, Loc:call_loc, bool:
     if (shown) {
         int64:at = raw push_text_of(s, @line, 0i64, 2i64);
         if (!bare) { drop list_push(@s.text, 32u8); }
-        drop list_push(@s.list_lines, ListLine{
-            line_no: (raw place_of(s, raw written_loc(s, call_loc))).line, depth: pp.frames.count,
-            text_off: at, text_len: s.text.count - at, trim_indent: false,
-            first_stmt: s.stmts.count, last_stmt: s.stmts.count });
+        drop list_push(@s.list_lines, raw list_line((raw place_of(s, raw written_loc(s, call_loc))).line, pp.frames.count, at, s.text.count - at, false, s.stmts.count));
         if (s.opt.list_expanded) { drop list_expanded(s, @line, !bare); }
     }
     drop parse_line(s, @line, 0i64, line.count);
@@ -1525,12 +1517,10 @@ func:define_builtins = NIL(Session->:s) never fails {
     pass NIL;
 };
 
-// Assembles the files in order: the driver puts the command line's
-// defines first, then preincludes, then the main file.
 // Whether nothing but its first two words' places can be asked for once a
 // line is done: a test, an %assign, a %rotate.
 func:leaves_no_places = bool(Session->:s, PpState->:pp) never fails {
-    if (pp.line[0i64].kind != TokKind.PpName || s.opt.listing.len > 0i64) { pass false; }
+    if (pp.line[0i64].kind != TokKind.PpName) { pass false; }
     int64:word = raw tok_word(s, pp.line[0i64]);
     pass word >= PW_IF || word == PW_ELSE || word == PW_ENDIF || word == PW_ASSIGN || word == PW_IASSIGN || word == PW_ROTATE;
 };
@@ -1551,19 +1541,25 @@ func:forget_places = NIL(Session->:s, int64:exps, int64:origins) never fails {
     pass NIL;
 };
 
+// Assembles the files in order: the driver puts the command line's
+// defines first, then preincludes, then the main file.
 pub func:assemble = NIL(Session->:s, List<FileId>->:files) never fails {
     drop define_builtins(s);
+    s.listing_on = s.opt.listing.len > 0i64;
+    // A listing is of the source itself. What the command line's text and the
+    // files of -P come to stands on a line of its own in front, line 0.
+    if (s.listing_on) {
+        drop list_push(@s.list_lines, raw list_line(0i64, 0i64, 0i64, 0i64, false, 0i64));
+    }
     for (int64:f in 0i64...(<-files).count) {
         if (s.stopped) { break; }
-        bool:unlisted = raw name_reads_ci(s, s.files[(<-files)[f].i].path, COMMAND_LINE + "");
-        s.listing_on = s.opt.listing.len > 0i64 && !unlisted;
         PpState:pp = PpState{
             frames: raw list_init::<InputFrame>(8i64), line: raw list_init::<Tok>(64i64),
             work: raw list_init::<Tok>(64i64), calls: raw list_init::<CallState>(8i64),
             fors: raw list_init::<ForState>(4i64), arg_toks: raw list_init::<Tok>(64i64),
             arg_first: raw list_init::<int64>(16i64), arg_count: raw list_init::<int64>(16i64), spaced: false };
         s.include_depth = 0i64;
-        drop read_from(s, @pp, (<-files)[f], false);
+        drop read_from(s, @pp, (<-files)[f], f + 1i64 < (<-files).count);
         while (!s.stopped) unbounded {      // each turn reads a line
             int64:exps = s.exps.count;
             int64:origins = s.exp_origins.count;

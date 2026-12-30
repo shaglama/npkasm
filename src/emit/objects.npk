@@ -80,7 +80,7 @@ func:has_floats = bool(Session->:s, Stmt:st) never fails {
 
 // Whether what an align writes is data: zeros, and the nops of an `alignmode`
 // unless it jumps over them.
-func:pads_with_data = bool(Session->:s, Stmt:st) never fails {
+pub func:pads_with_data = bool(Session->:s, Stmt:st) never fails {
     int64:how = st.elem_size % PAD_ONLY;
     if (how < PAD_SMART) { pass how == PAD_ZEROS; }
     int64:pad = ((raw align_up(st.offset, raw critical(s, st.times, st.sec, st.offset, st.loc))) - st.offset) =>! int64;

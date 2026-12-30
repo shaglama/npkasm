@@ -58,7 +58,8 @@ func:take_in = int64(Session->:s, string:from) never fails {
         i += 1i64;
         if (c == 10u8) { drop list_push(@s.lines, s.text.count - start); }
     }
-    if (s.text.count == start || s.text[s.text.count - 1i64] != 10u8) { drop list_push(@s.text, 10u8); }
+    // The last line has an end too, if there is one.
+    if (s.text.count > start && s.text[s.text.count - 1i64] != 10u8) { drop list_push(@s.text, 10u8); }
     pass nul;
 };
 
