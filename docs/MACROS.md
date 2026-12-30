@@ -169,7 +169,7 @@ In the body:
 | `%00` | The label in front of the call. A macro that uses it has to place the label itself |
 | `%%name` | A name that's new in each call |
 | `%+1`, `%-1` | The first argument as a condition (`e`, `nz`, `ae`), and the opposite one |
-| `%?`, `%??` | The macro's name, as it was written in the call and as it was defined |
+| `%?`, `%??` | The macro's name, as it was written in the call and as it was defined. `%?_end` is the name with `_end` behind it |
 | `%rotate n` | Moves the arguments on by n; a negative n moves them back |
 | `%exitmacro` | Leaves the macro |
 
@@ -349,6 +349,7 @@ at once.
 
 - **`%define` where `%assign` or `%xdefine` was meant.** `%define n n+1` doesn't count: it says `n+1`, with an `n` that means nothing.
 - **A missing argument isn't an empty one.** `m` has no argument, and `m {}` has one that's empty. The empty one after a last comma, as in `m a,`, is dropped with a warning.
+- **Braces keep a comma only when they're around a whole argument.** `m k{1,2}` has two: the second is `2}`, and the first reads on until its braces are even, `k{1,2}`. Write `m {k{1,2}}`.
 - **The wrong number of arguments** makes a call something else: a label, or an instruction. There's a warning (`pp-macro-params-multi`).
 - **A macro of one line without its parentheses isn't a call**, and stays as it is. So does one with another number of arguments, with a warning.
 - **`%1` twice is evaluated twice.** `%macro m 1` with `mov eax, %1` and `add ebx, %1` reads memory twice for `m [rcx]`.
