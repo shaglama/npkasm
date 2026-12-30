@@ -24,6 +24,7 @@ import os
 import random
 import re
 import resource
+import signal
 import subprocess
 import sys
 import tempfile
@@ -358,6 +359,8 @@ def check_one(td: Path, name: str, data: bytes, nasm: str):
         code, says, wrote = assemble(NPKASM, ["--no-gnu-stack", "-l", "npkasm.lst"], src, td / "npkasm.o")
         if code is None:
             return "FAIL", f"npkasm took more than {LIMIT_SECONDS}s"
+        if code == -signal.SIGXFSZ and assemble(nasm, [], src, td / "nasm.o")[0] != 1:
+            return "known", "a big file"            # times 41000000000000 nop is 242 million of them, in 32 bits
         if code not in (0, 1):
             return "FAIL", f"npkasm ended with {code}: {says[:400]!r}"
         if code == 1 and wrote is not None:
