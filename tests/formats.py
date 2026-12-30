@@ -186,6 +186,70 @@ other:  nop
 """
 
 
+MACHO = """
+default rel
+subsections_via_symbols
+build_version macos, 11, 0
+global _main:private_extern, _start
+extern _seven, _words, _step, _shared
+section .text
+helper: lea  eax, [rdi+rdi]
+        ret
+_main:  push rbx
+        mov  edi, 10
+        call helper                 ; 20
+        mov  ebx, eax
+        call _step                  ; adds 300 to it
+        add  ebx, eax
+        add  ebx, [_seven]          ; 7
+        mov  rax, [_words wrt ..gotpcrel]
+        add  ebx, [rax+4]           ; 1000
+        mov  rax, _words+8
+        add  ebx, [rax]             ; 230000
+        cmp  dword [_seven+4], 8    ; the field isn't the last of its instruction
+        jne  .bad
+        mov  dword [count+4], 1000000
+        add  ebx, [count+4]
+        mov  rax, [table+8]
+        call rax                    ; 4000 more
+        add  ebx, eax
+        add  rbx, [_shared wrt ..gotpcrel]
+        sub  rbx, [_shared wrt ..gotpcrel]
+        movsxd rax, dword [away]
+        lea  rcx, [away]
+        add  rax, rcx
+        jmp  rax
+.bad:   mov  ebx, 1
+.done:  mov  eax, ebx
+        pop  rbx
+        ret
+_start: jmp  _main
+section .data
+table:  dq helper, more
+away:   dd _main.done-$
+section .rodata
+        dq table
+section .bss
+count:  resd 2
+section __TEXT,__more code
+more:   mov  eax, 4000
+        ret
+"""
+
+MACHO_OTHER = """
+global _seven, _words, _step
+section .text
+_step:  mov  eax, 300
+        ret
+        align 16, int3
+section __TEXT,__const align=8
+_seven: dd 7, 8
+section .data align=16
+_words: dd 1, 1000, 230000
+common _shared 16
+"""
+
+
 def run(*cmd, cwd=None):
     r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, timeout=30, cwd=cwd, errors="replace")
     assert r.returncode == 0, f"{' '.join(map(str, cmd))}\n{r.stdout[-1500:]}{r.stderr[-1500:]}"
@@ -291,6 +355,42 @@ def codeview(folder, fmt):
     assert re.findall(r"S_LABEL32.*`(\w+)`", text) == ["_start", "other"], text
 
 
+def macho_image(path):
+    """The same of a macOS program that has a place of its own."""
+    data = path.read_bytes()
+    at, segments, entry = 32, [], None
+    for _ in range(struct.unpack_from("<I", data, 16)[0]):
+        kind, size = struct.unpack_from("<II", data, at)
+        if kind == 0x19:
+            name, address, room, place, length = struct.unpack_from("<16sQQQQ", data, at + 8)
+            segments += [(address, room, data[place:place + length])] if not name.startswith(b"__PAGEZERO") else []
+        elif kind == 0x80000028:
+            entry = struct.unpack_from("<Q", data, at + 8)[0]
+        at += size
+    base = min(address for address, _, _ in segments)
+    memory = bytearray(max(address + room for address, room, _ in segments) - base)
+    for address, _, content in segments:
+        memory[address - base:address - base + len(content)] = content
+    return base, entry, memory
+
+
+def macho64(folder):
+    """Two files that need each relocation of 64-bit Mach-O but the one for thread-local variables, linked and run."""
+    objects = [assemble(folder, "main", MACHO, "macho64"), assemble(folder, "other", MACHO_OTHER, "macho64")]
+    run(tool("ld64.lld-20", ["--version"], VERSION), "-arch", "x86_64", "-platform_version", "macos", "11.0", "11.0",
+        "-no_pie", "-e", "_start", "-o", folder / "prog", *objects)
+    assert call_at(*macho_image(folder / "prog")) == 1235327
+
+
+def macho_dwarf(folder, fmt):
+    """-g for macOS, where debuggers read an object as it is. This one has code in two sections."""
+    dump = tool("llvm-dwarfdump-20", ["--version"], VERSION)
+    obj = assemble(folder, "lines", LINES.replace("section .more exec", "section __TEXT,__more code"), fmt, "-g")
+    assert "No errors." in run(dump, "--verify", obj)
+    rows = [(int(m[1], 16), int(m[2])) for m in re.finditer(r"^0x([0-9a-f]+) +(\d+) .*", run(dump, "--debug-line", obj), re.M) if "end_sequence" not in m[0]]
+    assert [line for _, line in rows] == [4, 5, 10, 11, 13, 14] and len({at for at, _ in rows}) == 6, rows
+
+
 def hex_files(folder, fmt, reader):
     """objcopy makes of the text what -f bin writes."""
     text = assemble(folder, "rom", ROM, fmt)
@@ -335,6 +435,9 @@ CHECKS = {
     "dwarf elfx32": lambda d: dwarf(d, "elfx32", "elf32_x86_64"),
     "stabs elf32": lambda d: stabs(d, "elf32"),
     "stabs elf64": lambda d: stabs(d, "elf64"),
+    "macho64": lambda d: macho64(d),
+    "dwarf macho64": lambda d: macho_dwarf(d, "macho64"),
+    "dwarf macho32": lambda d: macho_dwarf(d, "macho32"),
 }
 
 

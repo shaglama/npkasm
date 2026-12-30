@@ -306,7 +306,8 @@ func:parse_address = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop,
     bool:first_empty = (raw peek(toks, <-pos, stop)).kind == TokKind.Comma;
     Part:p = Part{ known: true, bits: 0u64, e: NO_EXPR, regs: regs, plain: false, loc: open };
     if (!first_empty) { p = raw parse_part(s, toks, pos, stop, 0i64); }
-    op.ea.wrt = raw parse_wrt(s, toks, pos, stop);
+    WrtKind:inside = raw parse_wrt(s, toks, pos, stop);
+    if (inside != WrtKind.None) { op.ea.wrt = inside; }
     // What's inside the brackets counts first.
     if (s.reg_terms.count == regs && outer < regs) { s.hint = hint; }
     for (int64:i in outer...regs) { drop list_push(@s.reg_terms, s.reg_terms[i]); }
@@ -490,6 +491,14 @@ pub func:parse_operand = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:s
         op.kind = OperandKind.ImmOp;
         op.imm = e;
         op.ea.wrt = raw parse_wrt(s, toks, pos, stop);
+        if (op.ea.wrt != WrtKind.None && (raw peek(toks, <-pos, stop)).kind == TokKind.LBracket) {
+            // foo wrt ..got[rel 0] is [rel foo wrt ..got].
+            op.imm = NO_EXPR;
+            drop parse_address(s, toks, pos, stop, e, regs, true, @op);
+            drop trailing_decorations(s, toks, pos, stop, which, true, insn);
+            drop put_operand(s, op, insn);
+            pass NIL;
+        }
         // jmp abs target is APX's jump to an address, not over a distance.
         if (said_abs && insn.mnem.i == MNEM_JMP.i && s.bits == 64i64 && (op.size == 0i64 || op.size == 8i64) &&
             (op.hint == Hint.Auto || op.hint == Hint.Near) && (insn.prefixes & PFX_BND) == 0i32) {

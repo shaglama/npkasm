@@ -112,10 +112,13 @@ pub fixed int64:KW_PTR     = 99i64;     // what %use masm makes of ptr
 // The directives that only some output formats have.
 pub fixed int64:KW_SAFESEH = 100i64;
 pub fixed int64:KW_EXPORT  = 101i64;
-fixed int64:KEYWORDS = 101i64;
+pub fixed int64:KW_BY_SYMBOLS = 102i64;     // subsections_via_symbols, of Mach-O,
+pub fixed int64:KW_KEEP_ALIVE = 103i64;     // no_dead_strip
+pub fixed int64:KW_BUILD_VERSION = 104i64;  // and build_version
+fixed int64:KEYWORDS = 104i64;
 
 func:keyword_text = string(int64:i) never fails {
-    string[101]:words = [
+    string[104]:words = [
         "db", "dw", "dd", "dq", "dt", "do", "dy", "dz",
         "resb", "resw", "resd", "resq", "rest", "reso", "resy", "resz", "incbin", "times",
         "lock", "rep", "repe", "repz", "repne", "repnz", "xacquire", "xrelease", "bnd", "nobnd", "notrack", "wait",
@@ -128,7 +131,7 @@ func:keyword_text = string(int64:i) never fails {
         "gsuffix", "gpostfix", "lprefix", "lsuffix", "lpostfix", "pragma",
         "equ", "byte", "word", "dword", "qword", "tword", "oword", "yword", "zword",
         "strict", "short", "near", "far", "to", "rel", "abs", "nosplit", "wrt", "seg", "dup", "__?masm_ptr?__",
-        "safeseh", "export" ];
+        "safeseh", "export", "subsections_via_symbols", "no_dead_strip", "build_version" ];
     pass words[i - 1i64] + "";
 };
 
@@ -174,6 +177,7 @@ pub func:enter_keywords = NIL(Session->:s) never fails {
     if (!(raw is_flat(s.opt.format))) { drop forget_keyword(s, KW_ORG); }
     if (!(raw is_elf(s.opt.format))) { drop forget_keyword(s, KW_OSABI); }
     if (!(raw is_coff(s.opt.format))) { drop forget_keyword(s, KW_SAFESEH); drop forget_keyword(s, KW_EXPORT); }
+    if (!(raw is_macho(s.opt.format))) { for (int64:kw in KW_BY_SYMBOLS...KW_BUILD_VERSION + 1i64) { drop forget_keyword(s, kw); } }
     pass NIL;
 };
 

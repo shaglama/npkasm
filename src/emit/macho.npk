@@ -1,0 +1,459 @@
+// The writer of Mach-O objects: macho64, and macho32 for the i386, as macOS
+// had it. The file is NASM's: the header, what the loader is to do with it (a
+// segment that has all sections, and where the symbols are), the sections'
+// bytes, their relocations, the last of a section's first, and the symbols.
+//
+// Sections have addresses here that go on from one to the next, and what
+// stands in a field is the address that comes of them. In 64 bits a
+// relocation always names a symbol: for a place in the file it's the nearest
+// one in front of it, as the linker cuts sections up at their symbols.
+
+mod:macho;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../contracts/formats.npk".*;
+use "../source/intern.npk".*;
+use "../source/diag.npk".*;
+use "../parse/stmt.npk".*;
+use "./bytes.npk".*;
+use "./objects.npk".*;
+
+fixed uint64:HAS_RELOCS     = 0100hexu64;       // S_ATTR_LOC_RELOC: some, and S_ATTR_EXT_RELOC: some that name a symbol
+fixed uint64:NAMES_SYMBOLS  = 0200hexu64;
+fixed uint64:BY_SYMBOLS     = 02000hexu64;      // of the file: MH_SUBSECTIONS_VIA_SYMBOLS
+
+fixed uint64:N_EXT  = 01hexu64;
+fixed uint64:N_PEXT = 010hexu64;
+fixed uint64:N_ABS  = 02hexu64;
+fixed uint64:N_SECT = 0Ehexu64;
+
+// A section as the file has it: one of the source's, or a made one. (It
+// isn't called Part because coff.npk has one, and npkc mixes up the List<> of
+// two private structs of one name: Nitpick's DEF-453.)
+#[derive(Copy)]
+struct:MachPart = {
+    int64:sec;
+    int64:aux;
+    uint64:address;
+    uint64:size;
+    uint64:offset;          // in the file
+    int64:relocs;
+    bool:named;             // one of them names a symbol
+};
+
+// One relocation, before it's packed. `symbol` is one of the table's, or -1
+// when it's the section `part`, counted from 1, and 0 there for no section.
+#[derive(Copy)]
+struct:Reloc = { uint64:at; int64:symbol; int64:part; bool:pc; uint64:log2; uint64:typ; };
+
+// A label by its place, to find the nearest one in front of another place.
+#[derive(Copy)]
+struct:Mark = { uint64:at; int64:symbol; };
+
+func:log2_of = uint64(int64:width) pure never fails {
+    pass is (width == 1i64) : 0u64 : (is (width == 2i64) : 1u64 : (is (width == 4i64) : 2u64 : 3u64));
+};
+
+func:round_up = uint64(uint64:v, uint64:to) never fails { pass (v + to - 1u64) / to * to; };
+
+func:align_of = int64(Session->:s, MachPart:p) never fails { pass is (p.aux >= 0i64) : s.aux_sections[p.aux].align : s.sections[p.sec].align; };
+
+func:is_zeros = bool(Session->:s, MachPart:p) never fails { pass p.aux < 0i64 && s.sections[p.sec].sec_type == SHT_NOBITS; };
+
+// Segment and section, each in 16 bytes, which needn't end in a zero.
+func:put_names = NIL(List<uint8>->:out, string:name) never fails {
+    int64:comma = 0i64;
+    while (comma < name.len && name.ptr[comma] != 44u8) decreases name.len - comma { comma += 1i64; }
+    for (int64:i in 0i64...16i64) { drop app_u8(out, is (comma + 1i64 + i < name.len) : name.ptr[comma + 1i64 + i] : 0u8); }
+    for (int64:i in 0i64...16i64) { drop app_u8(out, is (i < comma) : name.ptr[i] : 0u8); }
+    pass NIL;
+};
+
+func:name_of_part = string(Session->:s, MachPart:p) never fails {
+    if (p.aux >= 0i64) {
+        // .debug_line is __DWARF,__debug_line.
+        string:name = s.aux_sections[p.aux].name + "";
+        pass "__DWARF,__" + (string_slice(name, 1i64, name.len) ?| "");
+    }
+    string:name = raw name_of(s, s.sections[p.sec].name);
+    // .rodata can only be read when nothing in it has to be relocated, unless the source has one of these itself.
+    if (p.relocs == 0i64 && s.rodata == RODATA_PLAIN && raw name.eq("__DATA,__const") &&
+        s.names[(raw intern(s, "__TEXT,__const")).i].sec.i == 0i64) { pass "__TEXT,__const"; }
+    pass name;
+};
+
+// Sorts labels by their places; those at one place stay in order. It merges
+// runs, each twice as long as those before.
+func:sort_marks = NIL(List<Mark>->:marks) never fails {
+    int64:n = (<-marks).count;
+    List<Mark>:other = raw list_init::<Mark>(n);
+    for (int64:i in 0i64...n) { drop list_push(@other, (<-marks)[i]); }
+    int64:run = 1i64;
+    while (run < n) unbounded {
+        int64:from = 0i64;
+        while (from < n) unbounded {
+            int64:middle = is (from + run < n) : from + run : n;
+            int64:to = is (middle + run < n) : middle + run : n;
+            int64:a = from;
+            int64:b = middle;
+            for (int64:k in from...to) {
+                bool:left = a < middle && (b >= to || (<-marks)[a].at <= (<-marks)[b].at);
+                other[k] = is (left) : (<-marks)[a] : (<-marks)[b];
+                if (left) { a += 1i64; } else { b += 1i64; }
+            }
+            from = to;
+        }
+        for (int64:i in 0i64...n) { (<-marks)[i] = other[i]; }
+        run = run * 2i64;
+    }
+    pass NIL;
+};
+
+// How many of the labels, sorted, are in front of the place `at`.
+func:labels_before = int64(List<Mark>->:marks, uint64:at) never fails {
+    int64:low = 0i64;
+    int64:high = (<-marks).count;
+    while (low < high) decreases high - low {
+        int64:mid = (low + high) / 2i64;
+        if ((<-marks)[mid].at < at) { low = mid + 1i64; } else { high = mid; }
+    }
+    pass low;
+};
+
+// The label of the section `part` that NASM's relocation names for the place
+// `at`: its index among them all, or -1. That's the last one in front of it.
+// When there are some right at the place, any would do, and NASM has the one
+// that it meets first in a tree of them, which grows to one side: the odd ones
+// make a line down from the top, with an even one hanging at each. (That's so
+// when they're defined from low to high, as labels are; an equ needn't be.)
+func:nearest = int64(List<Mark>->:marks, int64:part, uint64:at) never fails {
+    uint64:base = (part =>! uint64) << 40u64;
+    int64:first = raw labels_before(marks, base);
+    int64:count = (raw labels_before(marks, base + (1u64 << 40u64))) - first;
+    int64:low = (raw labels_before(marks, base | at)) - first;
+    int64:last = (raw labels_before(marks, (base | at) + 1u64)) - first - 1i64;
+    if (last < 0i64) { pass 0i64 - 1i64; }
+    if (low > last) { pass first + last; }
+    int64:top = is (count < 3i64) : count - 1i64 : (count - 3i64) / 4i64 * 4i64 + (is (count % 4i64 == 2i64) : 3i64 : 1i64);
+    if (low <= top && top <= last) { pass first + top; }
+    int64:odd = is (last % 2i64 == 1i64) : last : last - 1i64;
+    pass first + (is (odd >= low) : odd : last);
+};
+
+func:before = bool(string:a, string:b) never fails {
+    int64:n = is (a.len < b.len) : a.len : b.len;
+    for (int64:i in 0i64...n) { if (a.ptr[i] != b.ptr[i]) { pass a.ptr[i] < b.ptr[i]; } }
+    pass a.len < b.len;
+};
+
+// Sorts symbols by name, by merging as sort_marks does.
+func:sort_names = NIL(Session->:s, List<int64>->:ids) never fails {
+    int64:n = (<-ids).count;
+    List<string>:names = raw list_init::<string>(n);
+    List<int64>:at = raw list_init::<int64>(n);
+    List<int64>:other = raw list_init::<int64>(n);
+    List<int64>:was = raw list_init::<int64>(n);
+    for (int64:i in 0i64...n) {
+        drop list_push(@names, raw full_name(s, s.syms[(<-ids)[i]]));
+        drop list_push(@at, i);
+        drop list_push(@other, i);
+        drop list_push(@was, (<-ids)[i]);
+    }
+    int64:run = 1i64;
+    while (run < n) unbounded {
+        int64:from = 0i64;
+        while (from < n) unbounded {
+            int64:middle = is (from + run < n) : from + run : n;
+            int64:to = is (middle + run < n) : middle + run : n;
+            int64:a = from;
+            int64:b = middle;
+            for (int64:k in from...to) {
+                bool:left = a < middle && (b >= to || !(raw before(names[at[b]] + "", names[at[a]] + "")));
+                other[k] = is (left) : at[a] : at[b];
+                if (left) { a += 1i64; } else { b += 1i64; }
+            }
+            from = to;
+        }
+        for (int64:i in 0i64...n) { at[i] = other[i]; }
+        run = run * 2i64;
+    }
+    for (int64:i in 0i64...n) { (<-ids)[i] = was[at[i]]; }
+    pass NIL;
+};
+
+// Whether a field is a call's or a jump's, which the linker may send through
+// a stub. As in NASM the bytes in front of it tell, so a call that's written
+// as data is one too, and a section that isn't for code has none.
+func:is_branch_at = bool(Session->:s, MachPart:p, Fixup:f) never fails {
+    int64:at = f.off =>! int64;
+    if (p.aux >= 0i64 || at < 1i64 || (s.sections[p.sec].traits & MACHO_MIXED) == 0u64) { pass false; }
+    uint8:last = s.sections[p.sec].bytes[at - 1i64];
+    bool:escaped = at >= 2i64 && s.sections[p.sec].bytes[at - 2i64] == 0Fhexu8;
+    if (last == 0E8hexu8 || last == 0E9hexu8) { pass !escaped || f.kind == AsmRelocKind.Branch32; }
+    pass escaped && (last & 0F0hexu8) == 080hexu8;
+};
+
+pub func:emit_macho = NIL(Session->:s) never fails {
+    bool:wide = s.opt.format == OutFormat.MachO64;
+    int64:word = is (wide) : 8i64 : 4i64;
+
+    // The sections. NASM's .text comes first, whether there's anything in it or not.
+    List<int64>:written = raw written_sections(s);
+    FixupOrder:order = raw fixup_order(s);
+    int64:text = s.names[(raw intern(s, "__TEXT,__text")).i].sec.i;
+    List<MachPart>:parts = raw list_init::<MachPart>(written.count + s.aux_sections.count + 1i64);
+    List<int64>:number = raw list_init::<int64>(s.sections.count);      // a section's in the file, from 1
+    for (int64:i in 0i64...s.sections.count) { drop list_push(@number, 0i64); discard(i); }
+    for (int64:k in 0i64 - 1i64...written.count) {
+        int64:i = is (k < 0i64) : text : written[k];
+        if (k >= 0i64 && i == text) { continue; }
+        drop list_push(@parts, MachPart{ sec: i, aux: 0i64 - 1i64, address: 0u64, size: s.sections[i].size, offset: 0u64,
+                                     relocs: order.to[i] - order.from[i], named: false });
+        number[i] = parts.count;
+    }
+    for (int64:a in 0i64...s.aux_sections.count) {
+        int64:n = 0i64;
+        for (int64:k in 0i64...s.aux_fixups.count) { if (s.aux_fixups[k].aux_sec == a && s.aux_fixups[k].target_aux < 0i64) { n += 1i64; } }
+        drop list_push(@parts, MachPart{ sec: 0i64, aux: a, address: 0u64, size: s.aux_sections[a].bytes.count =>! uint64, offset: 0u64, relocs: n, named: false });
+    }
+    if (parts.count > 255i64) { drop err(s, NO_LOC, OUT_SECTIONS, "a Mach-O file has 255 at most"); pass NIL; }
+
+    // The symbols: this file's own, then those it gives to others and those it wants, each by name.
+    List<int64>:locals = raw list_init::<int64>(64i64);
+    List<int64>:given = raw list_init::<int64>(16i64);
+    List<int64>:wanted = raw list_init::<int64>(16i64);
+    List<int64>:name_at = raw list_init::<int64>(s.syms.count);
+    List<uint8>:strings = raw list_init::<uint8>(256i64);
+    drop app_u8(@strings, 0u8);
+    for (int64:i in 0i64...s.syms.count) { drop list_push(@name_at, 0i64); discard(i); }
+    for (int64:turn in 0i64...2i64 * s.sym_order.count) {
+        // Their names stand in the source's order, but this file's own behind the others.
+        SymId:id = s.sym_order[turn % s.sym_order.count];
+        bool:own = s.syms[id.i].bind == 0u8 && s.syms[id.i].kind != SymKind.ExternSym && s.syms[id.i].kind != SymKind.CommonSym;
+        if (own != (turn >= s.sym_order.count)) { continue; }
+        SymPlace:p = raw symbol_place(s, id);
+        if (p.at == Whereabouts.Nowhere) { continue; }
+        name_at[id.i] = strings.count;
+        drop app_text(@strings, raw full_name(s, s.syms[id.i]));
+        drop app_u8(@strings, 0u8);
+        if (p.at == Whereabouts.Outside || p.at == Whereabouts.Common) { drop list_push(@wanted, id.i); }
+        else if (s.syms[id.i].bind != 0u8) { drop list_push(@given, id.i); }
+        else { drop list_push(@locals, id.i); }
+    }
+    if (s.errors != 0i64) { pass NIL; }
+    // What no_dead_strip names keeps its whole section alive.
+    for (int64:i in 0i64...s.kept_alive.count) {
+        SymPlace:p = raw symbol_place(s, s.kept_alive[i]);
+        if (p.at == Whereabouts.InSection) { s.sections[p.sec.i].traits = s.sections[p.sec.i].traits | MACHO_STAYS; }
+        else { drop err(s, NO_LOC, SYN_UNDEFINED, raw name_of(s, s.syms[s.kept_alive[i].i].name) + ", which no_dead_strip names"); }
+    }
+    if (s.errors != 0i64) { pass NIL; }
+    drop sort_names(s, @given);
+    drop sort_names(s, @wanted);
+    int64:symbols = locals.count + given.count + wanted.count;
+    List<int64>:index = raw list_init::<int64>(s.syms.count);
+    for (int64:i in 0i64...s.syms.count) { drop list_push(@index, 0i64 - 1i64); discard(i); }
+    for (int64:i in 0i64...locals.count) { index[locals[i]] = i; }
+    for (int64:i in 0i64...given.count) { index[given[i]] = locals.count + i; }
+    for (int64:i in 0i64...wanted.count) { index[wanted[i]] = locals.count + given.count + i; }
+
+    // Where everything goes. A section begins in memory where the one before
+    // ends, and in the file at the next multiple of 4; what that skips there
+    // is skipped in memory too, but only from the section after on.
+    uint64:commands = is (s.build_version[0i64] != 0u64) : 24u64 : 0u64;
+    uint64:segment = (is (wide) : 72i64 + 80i64 * parts.count : 56i64 + 68i64 * parts.count) =>! uint64;
+    commands = commands + segment + (is (symbols > 0i64) : 24u64 : 0u64);
+    uint64:data = commands + (is (wide) : 32u64 : 28u64);
+    uint64:memory = 0u64;
+    uint64:filled = 0u64;
+    for (int64:k in 0i64...parts.count) {
+        parts[k].address = raw round_up(memory, (raw align_of(s, parts[k])) =>! uint64);
+        memory = parts[k].address + parts[k].size;
+        if (raw is_zeros(s, parts[k])) { continue; }
+        uint64:skipped = (raw round_up(filled, 4u64)) - filled;
+        memory = memory + skipped;
+        filled = filled + skipped;
+        parts[k].offset = data + filled;
+        filled = filled + parts[k].size;
+        if (memory > 2147483647u64) { drop fatal(s, NO_LOC, LAY_TOO_BIG, ""); pass NIL; }
+    }
+
+    // The labels in each section, by place. In 64 bits a relocation names one of them.
+    List<Mark>:marks = raw list_init::<Mark>(locals.count + given.count);
+    if (wide) {
+        for (int64:k in 0i64...s.sym_order.count) {
+            SymId:id = s.sym_order[k];
+            if (index[id.i] < 0i64 || (s.syms[id.i].kind != SymKind.LabelSym && s.syms[id.i].kind != SymKind.EquSym)) { continue; }
+            SymPlace:p = raw symbol_place(s, id);
+            if (p.at != Whereabouts.InSection) { continue; }
+            // Section and place in one number, for a search through all of them.
+            drop list_push(@marks, Mark{ at: ((number[p.sec.i] =>! uint64) << 40u64) | p.value, symbol: id.i });
+        }
+        drop sort_marks(@marks);
+    }
+
+    // The relocations, and what stands in their fields.
+    List<Reloc>:relocs = raw list_init::<Reloc>(s.fixups.count + s.aux_fixups.count);
+    for (int64:k in 0i64...parts.count) {
+        MachPart:p = parts[k];
+        int64:to = is (p.aux >= 0i64) : s.aux_fixups.count : order.to[p.sec];
+        int64:from = is (p.aux >= 0i64) : 0i64 : order.from[p.sec];
+        while (to > from) decreases to - from {
+            to -= 1i64;
+            Fixup:f = Fixup{ sec: NO_SEC, off: 0u64, kind: AsmRelocKind.RelNone, sym: NO_SYM, sym_sec: NO_SEC, addend: 0i64, past: 0i64 };
+            if (p.aux >= 0i64) {
+                AuxFixup:made = s.aux_fixups[to];
+                if (made.aux_sec != p.aux) { continue; }
+                if (made.target_aux >= 0i64) {
+                    // How far into another part of the debug information: nothing moves those.
+                    drop set_bytes(@s.aux_sections[p.aux].bytes, made.off =>! int64, made.addend =>! uint64, raw reloc_width(made.kind));
+                    continue;
+                }
+                f = Fixup{ sec: NO_SEC, off: made.off, kind: made.kind, sym: made.sym, sym_sec: made.sym_sec, addend: made.addend, past: 0i64 };
+            } else { f = s.fixups[order.sorted[to]]; }
+            int64:width = raw reloc_width(f.kind);
+            bool:pc = f.kind == AsmRelocKind.Pc8 || f.kind == AsmRelocKind.Pc16 || f.kind == AsmRelocKind.Pc32 || f.kind == AsmRelocKind.Pc64 ||
+                      f.kind == AsmRelocKind.Branch32 || f.kind == AsmRelocKind.GotPcRel || (wide && f.kind == AsmRelocKind.Tlv32);
+            Reloc:r = Reloc{ at: f.off, symbol: 0i64 - 1i64, part: 0i64, pc: pc, log2: raw log2_of(width), typ: 0u64 };
+            uint64:value = f.addend =>! uint64;
+            bool:plain = false;             // the target is an address that no linker moves
+            if (f.sym.i != 0i64) {
+                r.symbol = index[f.sym.i];
+                SymPlace:place = raw symbol_place(s, f.sym);
+                plain = place.at == Whereabouts.Number;
+                if (wide && s.syms[f.sym.i].kind == SymKind.LabelSym) {
+                    if (place.at == Whereabouts.InSection) { r.symbol = index[marks[raw nearest(@marks, number[place.sec.i], place.value)].symbol]; }
+                }
+            }
+            else if (f.sym_sec.i != 0i64) {
+                r.part = number[f.sym_sec.i];
+                uint64:target = value +% (f.past =>! uint64);
+                if ((target >> 40u64) != 0u64) { target = 0FFFFFFFFFFhexu64; }      // in front of the section, which NASM takes for far behind it
+                // Debuggers read the debug information as it stands here, so that has addresses, as clang's has.
+                int64:m = is (wide && p.aux < 0i64) : raw nearest(@marks, r.part, target) : 0i64 - 1i64;
+                if (m >= 0i64) {
+                    r.symbol = index[marks[m].symbol];
+                    value = value -% (marks[m].at & 0FFFFFFFFFFhexu64);
+                } else { value = value +% parts[r.part - 1i64].address; }
+            }
+            if (wide && r.symbol >= 0i64) {
+                if (pc) { value = value +% (width =>! uint64); }        // the field's end is what it counts from
+                r.typ = is (pc) : 1u64 : 0u64;                          // X86_64_RELOC_SIGNED, and _UNSIGNED
+                if (pc && !plain && f.kind != AsmRelocKind.GotPcRel && raw is_branch_at(s, p, f)) { r.typ = 2u64; }
+                if (f.kind == AsmRelocKind.Tlv32) { r.typ = 9u64; }
+                if (f.kind == AsmRelocKind.GotPcRel) {
+                    // A load of a register from the table is one the linker can make a lea of.
+                    int64:at = f.off =>! int64;
+                    bool:load = (s.sections[p.sec].traits & MACHO_MIXED) != 0u64 && at >= 3i64 && s.sections[p.sec].bytes[at - 2i64] == 08Bhexu8 && (s.sections[p.sec].bytes[at - 3i64] & 0F8hexu8) == 048hexu8;
+                    r.typ = is (load) : 3u64 : 4u64;
+                }
+            } else if (pc) { value = value -% (p.address + f.off); }    // as it is before anything has moved
+            if (wide && r.symbol < 0i64) { r.typ = is (pc) : 1u64 : 0u64; }
+            if (!wide && f.kind == AsmRelocKind.Tlv32) { r.typ = 5u64; }
+            if (r.symbol >= 0i64) { parts[k].named = true; }
+            if (p.aux >= 0i64) { drop set_bytes(@s.aux_sections[p.aux].bytes, f.off =>! int64, value, width); }
+            else { drop set_bytes(@s.sections[p.sec].bytes, f.off =>! int64, value, width); }
+            drop list_push(@relocs, r);
+        }
+    }
+
+    // The file.
+    uint64:relocs_at = raw round_up(data + filled, word =>! uint64);
+    uint64:symbols_at = relocs_at + (relocs.count * 8i64) =>! uint64;
+    uint64:strings_at = symbols_at + (symbols * (is (wide) : 16i64 : 12i64)) =>! uint64;
+    drop list_clear(@s.out_bytes);
+    drop app_u32(@s.out_bytes, is (wide) : 0FEEDFACFhexu64 : 0FEEDFACEhexu64);
+    drop app_u32(@s.out_bytes, is (wide) : 01000007hexu64 : 7u64);      // CPU_TYPE_X86_64, or _I386
+    drop app_u32(@s.out_bytes, 3u64);                                   // any of them
+    drop app_u32(@s.out_bytes, 1u64);                                   // MH_OBJECT
+    drop app_u32(@s.out_bytes, 1u64 + (is (symbols > 0i64) : 1u64 : 0u64) + (is (s.build_version[0i64] != 0u64) : 1u64 : 0u64));
+    drop app_u32(@s.out_bytes, commands);
+    drop app_u32(@s.out_bytes, is (s.by_symbols) : BY_SYMBOLS : 0u64);
+    if (wide) { drop app_u32(@s.out_bytes, 0u64); }
+    if (s.build_version[0i64] != 0u64) {
+        drop app_u32(@s.out_bytes, 032hexu64);          // LC_BUILD_VERSION
+        drop app_u32(@s.out_bytes, 24u64);
+        for (int64:i in 0i64...3i64) { drop app_u32(@s.out_bytes, s.build_version[i]); }
+        drop app_u32(@s.out_bytes, 0u64);               // no tools
+    }
+    drop app_u32(@s.out_bytes, is (wide) : 019hexu64 : 1u64);           // LC_SEGMENT_64, or LC_SEGMENT
+    drop app_u32(@s.out_bytes, segment);
+    drop app_zeros(@s.out_bytes, 16i64);
+    drop app(@s.out_bytes, 0u64, word);
+    drop app(@s.out_bytes, memory, word);
+    drop app(@s.out_bytes, data, word);
+    drop app(@s.out_bytes, filled, word);
+    drop app_u32(@s.out_bytes, 7u64);                                   // to be read, written and executed
+    drop app_u32(@s.out_bytes, 7u64);
+    drop app_u32(@s.out_bytes, parts.count =>! uint64);
+    drop app_u32(@s.out_bytes, 0u64);
+    uint64:next = relocs_at;
+    for (int64:k in 0i64...parts.count) {
+        MachPart:p = parts[k];
+        drop put_names(@s.out_bytes, raw name_of_part(s, p));
+        drop app(@s.out_bytes, p.address, word);
+        drop app(@s.out_bytes, p.size, word);
+        drop app_u32(@s.out_bytes, p.offset);
+        int64:align = raw align_of(s, p);
+        uint64:code = 0u64;
+        while (align > 1i64) decreases align { align = align / 2i64; code += 1u64; }
+        drop app_u32(@s.out_bytes, code);
+        drop app_u32(@s.out_bytes, is (p.relocs > 0i64) : next : 0u64);
+        drop app_u32(@s.out_bytes, p.relocs =>! uint64);
+        uint64:traits = is (p.aux >= 0i64) : MACHO_DEBUG : s.sections[p.sec].traits;
+        if (p.relocs > 0i64) { traits = traits | HAS_RELOCS | (is (p.named) : NAMES_SYMBOLS : 0u64); }
+        drop app_u32(@s.out_bytes, traits);
+        drop app_zeros(@s.out_bytes, is (wide) : 12i64 : 8i64);
+        next = next + (p.relocs * 8i64) =>! uint64;
+    }
+    if (symbols > 0i64) {
+        drop app_u32(@s.out_bytes, 2u64);               // LC_SYMTAB
+        drop app_u32(@s.out_bytes, 24u64);
+        drop app_u32(@s.out_bytes, symbols_at);
+        drop app_u32(@s.out_bytes, symbols =>! uint64);
+        drop app_u32(@s.out_bytes, strings_at);
+        drop app_u32(@s.out_bytes, strings.count =>! uint64);
+    }
+    for (int64:k in 0i64...parts.count) {
+        MachPart:p = parts[k];
+        if (raw is_zeros(s, p)) { continue; }
+        drop app_zeros(@s.out_bytes, (p.offset =>! int64) - s.out_bytes.count);
+        if (p.aux >= 0i64) { drop app_all(@s.out_bytes, @s.aux_sections[p.aux].bytes); } else { drop app_all(@s.out_bytes, @s.sections[p.sec].bytes); }
+    }
+    drop app_zeros(@s.out_bytes, (relocs_at =>! int64) - s.out_bytes.count);
+    for (int64:i in 0i64...relocs.count) {
+        Reloc:r = relocs[i];
+        bool:named = r.symbol >= 0i64;
+        drop app_u32(@s.out_bytes, r.at);
+        drop app_u32(@s.out_bytes, ((is (named) : r.symbol : r.part) =>! uint64) | (is (r.pc) : 01000000hexu64 : 0u64) | (r.log2 << 25u64) |
+                                   (is (named) : 08000000hexu64 : 0u64) | (r.typ << 28u64));
+    }
+    for (int64:i in 0i64...symbols) {
+        int64:id = is (i < locals.count) : locals[i] : (is (i < locals.count + given.count) : given[i - locals.count] : wanted[i - locals.count - given.count]);
+        SymPlace:p = raw symbol_place(s, SymId{ i: id });
+        uint64:typ = 0u64;
+        uint64:section = 0u64;
+        uint64:value = p.value;
+        if (p.at == Whereabouts.Number) { typ = N_ABS; }
+        if (p.at == Whereabouts.InSection) {
+            typ = N_SECT;
+            section = number[p.sec.i] =>! uint64;
+            value = value + parts[number[p.sec.i] - 1i64].address;
+        }
+        if (p.at == Whereabouts.Common) { value = s.syms[id].value; }
+        if (i >= locals.count) { typ = typ | N_EXT | (is (s.syms[id].vis == 2u8) : N_PEXT : 0u64); }
+        drop app_u32(@s.out_bytes, name_at[id] =>! uint64);
+        drop app_u8(@s.out_bytes, typ =>! uint8);
+        drop app_u8(@s.out_bytes, section =>! uint8);
+        drop app_u16(@s.out_bytes, 0u64);
+        drop app(@s.out_bytes, value, word);
+    }
+    drop app_all(@s.out_bytes, @strings);
+    if (s.out_bytes.count > 2147483647i64) { drop fatal(s, NO_LOC, LAY_TOO_BIG, ""); }
+    pass NIL;
+};

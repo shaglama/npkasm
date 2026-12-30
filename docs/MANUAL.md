@@ -53,7 +53,7 @@ behind `=` or as the next word.
 | `-f format` | The [output format](#output-formats) |
 | `-o file` | The output |
 | `-l file`, `-L flags` | A [listing](#listings), and more in it |
-| `-g`, `-F format` | [Debug information](#debugging-and-unwinding): `dwarf` or `stabs` for ELF, `cv8` for Windows. `-g` alone is `dwarf` or `cv8` |
+| `-g`, `-F format` | [Debug information](#debugging-and-unwinding): `dwarf` for ELF and Mach-O, `stabs` for ELF, `cv8` for Windows. `-g` alone is `dwarf` or `cv8` |
 | `-O0`, `-O1`, `-Ox` | [How hard to look for short forms](#choosing-the-size-of-an-instruction); `-Ox` unless you say so |
 | `-I dir` | Another folder to look for `%include`d files in |
 | `-D name=text`, `-U name` | Define or undefine a macro. `-D name` alone makes it empty |
@@ -105,10 +105,11 @@ has been deleted.
 | `elf64` | An object for 64-bit Linux, the BSDs and others | 64 bits | `.o` |
 | `elf32`, `elf` | An object for 32-bit programs there | 32 bits | `.o` |
 | `elfx32` | 64-bit code with addresses of 32 bits (the x32 ABI) | 64 bits | `.o` |
-
 | `win64` | An object for 64-bit Windows | 64 bits | `.obj` |
 | `win32`, `win` | An object for 32-bit Windows | 32 bits | `.obj` |
 | `coff` | An object for DJGPP, 32-bit DOS | 32 bits | `.o` |
+| `macho64` | An object for macOS on Intel processors | 64 bits | `.o` |
+| `macho32`, `macho` | An object for 32-bit programs there, up to macOS 10.14 | 32 bits | `.o` |
 
 Each takes code of any mode after `bits`. `__?OUTPUT_FORMAT?__` is the name that `-f` was given, for `%ifidn`.
 
@@ -147,6 +148,43 @@ Name the section before the first label: NASM forgets that symbols are in a `.te
 | `global foo:function` *(npkasm)* | Says that `foo` is a function, which `/guard:cf` goes by |
 
 There's no relocation for an address in less than 32 bits, nor for a distance in 64.
+
+### macOS
+
+```nasm macho64
+        default rel
+        extern  _puts
+        global  _main
+section .text
+_main:  sub     rsp, 8
+        lea     rdi, [text]
+        call    _puts
+        xor     eax, eax
+        add     rsp, 8
+        ret
+section .rodata
+text:   db      "hello", 0
+```
+
+    npkasm -f macho64 hello.asm && cc -arch x86_64 hello.o -o hello && ./hello
+
+C's names have a `_` in front there; `--gprefix _` adds it to every global and external symbol. In 64-bit code an address can only be relative
+(`default rel`) or have all 8 bytes, as in `mov rax, text` and `dq text`.
+
+A section is called by its segment and its name, `section __DATA,__mine`, with 16 characters for each at most. `.text`, `.data`, `.rodata`, `.bss` and
+`.debug_info`, `.debug_abbrev`, `.debug_line` and `.debug_str` stand for the usual ones. Behind the name can come what's in it (`code`, `data`, `mixed`,
+`bss` or `zerofill`), `align=n`, and flags for the linker: `no_dead_strip`, `live_support`, `strip_static_syms` and `debug`.
+
+| | |
+|---|---|
+| `mov rax, [rel foo wrt ..gotpcrel]` | The address of `foo`, from the linker's global offset table |
+| `mov rdi, [rel foo wrt ..tlvp]` | Where a thread-local variable is described; `call [rdi]` then gives its address |
+| `global foo:private_extern` | A symbol for the other files of this program or library, and not for those that use it |
+| `subsections_via_symbols` | Lets the linker leave out or move what's behind a symbol when nothing asks for it. Each global or static label begins a new part: all branches are long then, and one part can't have its distance from another worked out |
+| `no_dead_strip foo, bar` | Keeps the sections that these are in, whether something asks for them or not |
+| `build_version macos, 11, 0 sdk_version 14, 2` | What the program is for: `macos`, `iossimulator`, `tvossimulator` or `watchossimulator`, the oldest version it runs on, and the SDK's |
+
+The last three are also `%pragma macho subsections_via_symbols` and so on, which the other formats pass over.
 
 ## A line of source
 
@@ -423,7 +461,7 @@ section .text
 
 ## Debugging and unwinding
 
-`-g` writes DWARF 5 into ELF files and CodeView, which Microsoft's linkers make a `.pdb` of, into those for Windows, so that `gdb` and `lldb` or Visual Studio show the source, step through it and know its labels. Instructions that came out of a macro
+`-g` writes DWARF 5 into ELF and Mach-O files and CodeView, which Microsoft's linkers make a `.pdb` of, into those for Windows, so that `gdb` and `lldb` or Visual Studio show the source, step through it and know its labels. Instructions that came out of a macro
 belong to the line of the call; `--debug-macros=body` gives them that of the macro's body. Labels in front of data are marked as objects of the size of one
 element. `-F stabs` writes the older STABS instead. That and CodeView have the macro's lines unless `--debug-macros=call` is said.
 

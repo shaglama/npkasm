@@ -152,6 +152,8 @@ func:lost_at = uint8(Session->:s, Stmt:st, uint64:here, uint8:how, uint8:was) ne
         Latch:l = s.latches[k];
         if (l.stmt.i != id) { break; }
         if ((lost & l.choice) != 0u8) { continue; }
+        // Under Mach-O's subsections_via_symbols the linker can move what's in between.
+        if (l.choice == CH_SHORT && s.by_symbols) { lost = lost | l.choice; continue; }
         if ((how & FIRST_PASS) != 0u8 && (raw unplaced(s, l.expr, 0i64)) != 0i64) {
             // As in NASM, a label not seen yet counts as near, but as far when it's in an address.
             if ((l.choice & (CH_ZERO | CH_DISP8)) != 0u8) { lost = lost | l.choice; }
@@ -267,6 +269,28 @@ func:place_now = OldPlace(Session->:s, SymId:id) never fails {
     pass p;
 };
 
+// Under Mach-O's subsections_via_symbols each global or static label begins another piece of its section.
+func:find_pieces = NIL(Session->:s) never fails {
+    drop list_clear(@s.sym_pieces);
+    drop list_clear(@s.stmt_pieces);
+    if (!s.by_symbols) { pass NIL; }
+    List<int64>:now = raw list_init::<int64>(s.sections.count);
+    for (int64:i in 0i64...s.sections.count) { drop list_push(@now, 1i64); discard(i); }
+    for (int64:i in 0i64...s.syms.count) { drop list_push(@s.sym_pieces, 1i64); discard(i); }
+    for (int64:i in 0i64...s.stmts.count) {
+        Stmt:st = s.stmts[i];
+        if (st.label.i != 0i64) {
+            AsmSym:sym = s.syms[st.label.i];
+            if (sym.kind == SymKind.LabelSym && (sym.bind != 0u8 || (sym.said & SAID_STATIC) != 0u8)) { now[st.sec.i] = now[st.sec.i] + 1i64; }
+            s.sym_pieces[st.label.i] = now[st.sec.i];
+        }
+        drop list_push(@s.stmt_pieces, now[st.sec.i]);
+    }
+    pass NIL;
+};
+
+func:piece_of = int64(Session->:s, int64:stmt) never fails { pass is (s.stmt_pieces.count == 0i64) : 0i64 : s.stmt_pieces[stmt]; };
+
 // One pass: gives every statement its place. What's returned is how many
 // have moved, section ends included.
 func:place = int64(Session->:s, List<int64>->:lengths, uint8:how) never fails {
@@ -279,6 +303,7 @@ func:place = int64(Session->:s, List<int64>->:lengths, uint8:how) never fails {
     s.placing = true;
     for (int64:i in 1i64...s.stmts.count) {
         Stmt:st = s.stmts[i];
+        s.piece = raw piece_of(s, i);
         uint64:cur = s.sections[st.sec.i].size;
         if (st.offset != cur) {
             s.stmts[i].offset = cur;
@@ -296,11 +321,13 @@ func:place = int64(Session->:s, List<int64>->:lengths, uint8:how) never fails {
             int64:code = is (size > 2147483647u64 - cur) : LAY_TOO_BIG : LIM_OUTPUT;
             drop fatal(s, st.loc, code, raw name_of(s, s.sections[st.sec.i].name));
             s.placing = false;
+            s.piece = 0i64;
             pass moved;
         }
         s.sections[st.sec.i].size = cur + size;
     }
     s.placing = false;
+    s.piece = 0i64;
     for (int64:i in 0i64...s.sections.count) { if (s.sections[i].size != sizes[i]) { moved += 1i64; } }
     pass moved;
 };
@@ -345,6 +372,7 @@ pub func:layout = NIL(Session->:s) never fails {
     if (s.told) { drop catch_up(s); }       // which ends the pass that the preprocessor began
     drop list_clear(@s.latches);
     drop list_clear(@s.repeated);
+    drop find_pieces(s);
     List<int64>:lengths = raw list_init::<int64>(s.stmts.count);
     drop list_push(@lengths, 0i64);
     for (int64:i in 1i64...s.stmts.count) {
@@ -353,9 +381,11 @@ pub func:layout = NIL(Session->:s) never fails {
         // Whatever goes by an equ from further down has a choice to make.
         SymId:label = s.stmts[i].label;
         if (label.i != 0i64 && s.syms[label.i].kind == SymKind.EquSym) { s.syms[label.i].known = true; }
+        s.piece = raw piece_of(s, i);
         if (s.stmts[i].kind == StmtKind.InsnStmt) { len = raw prepare_insn(s, i); }
         drop list_push(@lengths, len);
     }
+    s.piece = 0i64;
     if (!s.told) { for (int64:i in 0i64...s.syms.count) { s.syms[i].known = false; } }
     if (s.told) {
         // One more pass, to see whether anything moves. If it does, what the
@@ -499,6 +529,7 @@ pub func:materialize = NIL(Session->:s) never fails {
     for (int64:i in 1i64...s.stmts.count) {
         if (s.stopped) { break; }
         s.list_stmt = i;
+        s.piece = raw piece_of(s, i);
         Stmt:st = s.stmts[i];
         if (s.errors == 0i64 && s.sections[st.sec.i].sec_type != SHT_NOBITS &&
             (s.sections[st.sec.i].bytes.count =>! uint64) != st.offset) {
@@ -509,6 +540,7 @@ pub func:materialize = NIL(Session->:s) never fails {
         if (st.kind == StmtKind.InsnStmt) { drop write_insn(s, i, st); }
         else if (st.kind != StmtKind.Empty && st.kind != StmtKind.OrgStmt) { drop write_data(s, i, st); }
     }
+    s.piece = 0i64;
     for (int64:i in 1i64...s.sections.count) {
         if (s.errors == 0i64 && s.sections[i].sec_type != SHT_NOBITS &&
             (s.sections[i].bytes.count =>! uint64) != s.sections[i].size) {

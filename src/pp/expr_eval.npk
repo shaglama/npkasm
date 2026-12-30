@@ -127,6 +127,22 @@ func:give_up = Value(Session->:s) never fails {
     pass raw abs_of(0u64);
 };
 
+// Under Mach-O's subsections_via_symbols the linker can move each global symbol
+// and what's behind it, up to the next one. So for a distance they count as
+// sections of their own: this is the one that `sym` is in or, without a
+// symbol, the statement that's being read. Outside a statement s.piece is 0,
+// and a section is one again.
+func:apart = SecId(Session->:s, SecId:sec, SymId:sym) never fails {
+    if (s.piece == 0i64 || sec.i == 0i64) { pass sec; }
+    int64:piece = is (sym.i == 0i64) : s.piece : s.sym_pieces[sym.i];
+    pass SecId{ i: sec.i + piece * PIECES };
+};
+
+// The section itself, whichever piece of it this is.
+pub func:whole = SecId(SecId:sec) never fails { pass SecId{ i: sec.i % PIECES }; };
+
+fixed int64:PIECES = 100000000hex;      // more than there can be sections
+
 func:quick = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage, int64:depth) never fails {
     ExprNode:n = s.exprs[e.i];
     if (depth > TOO_DEEP || s.gave_up) { pass raw give_up(s); }
@@ -138,12 +154,12 @@ func:quick = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage, int
             if (stage != AT_LAYOUT) { drop tell_place(s); }
             ExprId:base = s.sections[sec.i].base;
             if (base.i != 0i64) { pass raw absolute_place(raw quick(s, base, NO_SEC, 0u64, stage, depth + 1i64), off); }
-            pass Value{ class: ValueClass.Sec, bits: off, sec: sec, sym: NO_SYM, place: n.loc };
+            pass Value{ class: ValueClass.Sec, bits: off, sec: raw apart(s, sec, NO_SYM), sym: NO_SYM, place: n.loc };
         },
         (ExprOp.DollarDollar) {
             ExprId:base = s.sections[sec.i].base;
             if (base.i != 0i64) { pass raw quick(s, base, NO_SEC, 0u64, stage, depth + 1i64); }
-            pass Value{ class: ValueClass.Sec, bits: 0u64, sec: sec, sym: NO_SYM, place: n.loc };
+            pass Value{ class: ValueClass.Sec, bits: 0u64, sec: raw apart(s, sec, NO_SYM), sym: NO_SYM, place: n.loc };
         },
         (ExprOp.Sym) {
             SymId:id = is (stage == AT_LAYOUT || n.sym.i != 0i64) : n.sym : s.names[n.value =>! int64].sym;
@@ -160,11 +176,19 @@ func:quick = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage, int
                 s.eval_moves = true;
                 ExprId:base = s.sections[sym.sec.i].base;
                 if (base.i != 0i64) { pass raw absolute_place(raw quick(s, base, NO_SEC, 0u64, stage, depth + 1i64), sym.value); }
-                pass Value{ class: ValueClass.Sec, bits: sym.value, sec: sym.sec, sym: id, place: n.loc };
+                pass Value{ class: ValueClass.Sec, bits: sym.value, sec: raw apart(s, sym.sec, id), sym: id, place: n.loc };
             }
             if (sym.kind == SymKind.EquSym) {
-                Value:v = is (s.placing || stage == AT_PP) : s.equ_now[id.i] : raw quick(s, sym.equ, sym.sec, sym.value, stage, depth + 1i64);
-                if (v.class == ValueClass.Diff && sym.sec.i != sec.i) { pass raw give_up(s); }
+                Value:v = ABS_ZERO;
+                if (s.placing || stage == AT_PP) {
+                    v = s.equ_now[id.i];
+                    if (v.sec.i < PIECES) { v.sec = raw apart(s, v.sec, id); }
+                } else {
+                    int64:piece = raw enter_piece(s, id);
+                    v = raw quick(s, sym.equ, sym.sec, sym.value, stage, depth + 1i64);
+                    s.piece = piece;
+                }
+                if (v.class == ValueClass.Diff && (raw apart(s, sym.sec, id)).i != (raw apart(s, sec, NO_SYM)).i) { pass raw give_up(s); }
                 pass v;
             }
             // External, common, and not-yet-defined alike: the name plus
@@ -197,7 +221,7 @@ func:quick = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage, int
     if (add && a.class == ValueClass.Abs) { b.bits = joined; pass b; }
     if (add || b.class != ValueClass.Sec || (raw is_weak(s, b.sym))) { pass raw give_up(s); }
     if (a.class == ValueClass.Sec && a.sec.i == b.sec.i && !(raw is_weak(s, a.sym))) { pass raw abs_of(joined); }
-    if ((a.class == ValueClass.Sec || a.class == ValueClass.Ext) && b.sec.i == sec.i) {
+    if ((a.class == ValueClass.Sec || a.class == ValueClass.Ext) && b.sec.i == (raw apart(s, sec, NO_SYM)).i) {
         pass Value{ class: ValueClass.Diff, bits: joined, sec: a.sec, sym: a.sym, place: n.loc };
     }
     pass raw give_up(s);
@@ -300,7 +324,10 @@ func:sum_of = Sum(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage, int6
         }
         if (sym.kind == SymKind.EquSym) {
             if ((s.placing || stage == AT_PP) && s.equ_now[id.i].class == ValueClass.Abs) { pass raw number_sum(s.equ_now[id.i].bits); }
-            pass raw sum_of(s, sym.equ, sym.sec, sym.value, stage, depth + 1i64);
+            int64:piece = raw enter_piece(s, id);
+            Sum:r = raw sum_of(s, sym.equ, sym.sec, sym.value, stage, depth + 1i64);
+            s.piece = piece;
+            pass r;
         }
         pass raw place_sum(0u64, NO_SEC, id);
     }
@@ -345,13 +372,14 @@ func:spot = Sum(Session->:s, SecId:sec, uint64:off, SymId:sym, int64:stage, int6
         // By name, so nothing cancels it but itself; and from its own start.
         pass raw place_sum(0u64, NO_SEC, sym);
     }
-    pass raw place_sum(off, sec, sym);
+    pass raw place_sum(off, raw apart(s, sec, sym), sym);
 };
 
 // What a sum is to the field it stands in, at a place in `sec`.
 func:value_of = Value(Session->:s, Sum:v, SecId:sec, Loc:loc) never fails {
     if (v.n == 0i64) { pass raw abs_of(v.bits); }
     if (v.sec[0i64].i == 0i64 && v.sym[0i64].i == 0i64) { pass UNKNOWN; }
+    SecId:here = raw apart(s, sec, NO_SYM);
     int64:plus = is (v.times[0i64] == 1u64) : 0i64 : 1i64;
     if (v.n <= 2i64 && plus < v.n && v.times[plus] == 1u64) {
         Value:r = Value{ class: ValueClass.Ext, bits: v.bits, sec: v.sec[plus], sym: v.sym[plus], place: loc };
@@ -363,14 +391,15 @@ func:value_of = Value(Session->:s, Sum:v, SecId:sec, Loc:loc) never fails {
         if (v.n == 1i64) { pass r; }
         int64:minus = 1i64 - plus;
         if (v.times[minus] == ~0u64) {
-            if (v.sec[minus].i != 0i64 && v.sec[minus].i == sec.i) { r.class = ValueClass.Diff; pass r; }
+            if (v.sec[minus].i != 0i64 && v.sec[minus].i == here.i) { r.class = ValueClass.Diff; pass r; }
             if (raw is_weak(s, v.sym[minus])) { drop err(s, loc, EXP_CLASSES, "a weak symbol can't stand for a fixed place"); }
+            else if ((raw whole(v.sec[minus])).i == sec.i) { drop err(s, loc, EXP_CLASSES, "the linker can move the subtracted place, because of subsections_via_symbols"); }
             else { drop err(s, loc, EXP_CLASSES, "the subtracted place is in a different section"); }
             pass raw abs_of(0u64);
         }
     }
     // 5 - label, or $: how far it is from here to a fixed address.
-    if (v.n == 1i64 && v.times[0i64] == ~0u64 && v.sec[0i64].i != 0i64 && v.sec[0i64].i == sec.i) {
+    if (v.n == 1i64 && v.times[0i64] == ~0u64 && v.sec[0i64].i != 0i64 && v.sec[0i64].i == here.i) {
         pass Value{ class: ValueClass.Diff, bits: v.bits, sec: NO_SEC, sym: NO_SYM, place: loc };
     }
     drop err(s, loc, EXP_CLASSES, "");
@@ -379,9 +408,21 @@ func:value_of = Value(Session->:s, Sum:v, SecId:sec, Loc:loc) never fails {
 
 func:worked_out = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage) never fails {
     Value:v = raw quick(s, e, sec, at, stage, 0i64);
-    if (!s.gave_up) { pass v; }
-    s.gave_up = false;
-    pass raw value_of(s, raw sum_of(s, e, sec, at, stage, 0i64), sec, s.exprs[e.i].loc);
+    if (s.gave_up) {
+        s.gave_up = false;
+        v = raw value_of(s, raw sum_of(s, e, sec, at, stage, 0i64), sec, s.exprs[e.i].loc);
+    }
+    // Only a piece that isn't the statement's own is something apart from its section.
+    SecId:all = raw whole(v.sec);
+    if (v.sec.i == (raw apart(s, all, NO_SYM)).i) { v.sec = all; }
+    pass v;
+};
+
+// In an equ `$` is where that stands. What's returned is the piece to come back to.
+func:enter_piece = int64(Session->:s, SymId:equ) never fails {
+    int64:was = s.piece;
+    if (was != 0i64) { s.piece = s.sym_pieces[equ.i]; }
+    pass was;
 };
 
 // The value of an expression at assembly time. `at` is the offset of the

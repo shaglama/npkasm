@@ -8,8 +8,8 @@ static ..got|nop
 static ..foo|nop
 common ..got 4|nop
 common ..foo 4|nop
-~dotdot-extern[ith,srec,coff,win32,win64] extern ..got|nop
-~dotdot-extern[ith,srec,coff,win32,win64] extern ..plt|nop
+~dotdot-extern[ith,srec,coff,win32,win64,macho32,macho64] extern ..got|nop
+~dotdot-extern[ith,srec,coff,win32,win64,macho32,macho64] extern ..plt|nop
 global ..@x|..@x: nop
 global ..sym|..sym: nop
 required ..got|nop

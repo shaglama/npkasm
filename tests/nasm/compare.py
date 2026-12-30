@@ -51,8 +51,9 @@ INCLUDED = []               # whether --included was said
 HANGS = "nasm-hangs"        # NASM isn't run for these: npkasm just has to end properly
 WARNING = re.compile(r"^([^:\n]+:\d+):(?:\d+:)? warning: .*-w\+([a-z0-9-]+)\]", re.M)
 Case = collections.namedtuple("Case", "label source fmt options code warnings")
-FORMATS = {"bin", "elf32", "elf64", "elfx32", "coff", "win32", "win64"}
+FORMATS = {"bin", "elf32", "elf64", "elfx32", "coff", "win32", "win64", "macho32", "macho64"}
 COFF = {"coff", "win32", "win64"}
+MACHO = {"macho32", "macho64"}
 
 
 def read_object(data):
@@ -129,9 +130,41 @@ def read_coff(data):
     return sections, relocs, symbols
 
 
+def read_macho(data):
+    """A Mach-O object as ({section: ...}, {section: relocations}, symbols), and its header's commands."""
+    wide = data[0] == 0xcf
+    at, commands = (32 if wide else 28), [struct.unpack_from("<7I", data)]
+    sections, relocs, symbols, found = {}, {}, [], []
+    for _ in range(commands[0][4]):
+        kind, size = struct.unpack_from("<II", data, at)
+        head, one = (72, 80) if wide else (56, 68)
+        commands.append((kind, data[at + 8:at + (head if kind in (1, 25) else size)].hex(" ")))
+        if kind in (1, 25):
+            for k in range(struct.unpack_from("<I", data, at + head - 8)[0]):
+                found.append(struct.unpack_from("<16s16sQQ8I" if wide else "<16s16s9I", data, at + head + one * k))
+        elif kind == 2:
+            table, count, text, length = struct.unpack_from("<4I", data, at + 8)
+            strings = data[text:text + length]
+            for i in range(count):
+                name, *rest = struct.unpack_from("<IBBHQ" if wide else "<IBBHI", data, table + (16 if wide else 12) * i)
+                symbols.append((strings[name:strings.index(b"\0", name)].decode("latin1"), *rest))
+        at += size
+    for k, (name, segment, address, size, offset, align, start, count, *flags) in enumerate(found, 1):
+        name = f"{k} {segment.rstrip(bytes(1)).decode('latin1')},{name.rstrip(bytes(1)).decode('latin1')}"
+        sections[name] = data[offset:offset + size].hex(" ") if offset else size, hex(address), align, *map(hex, flags)
+        entries = [struct.unpack_from("<iI", data, start + 8 * r) for r in range(count)]
+        relocs[name] = [(hex(a), symbols[b & 0xffffff][0] if b >> 27 & 1 else b & 0xffffff, b >> 24 & 7, b >> 28) for a, b in entries]
+    return sections, relocs, symbols, commands
+
+
 def what_differs(a, b, fmt):
     if a == b:
         return ""
+    if fmt in MACHO and a and b:
+        parts = list(zip(("sections", "relocations", "symbols", "commands"), read_macho(a), read_macho(b)))
+        found = "".join(f"{what}\n   nasm:   {str(x)[:900]}\n   npkasm: {str(y)[:900]}\n" for what, x, y in parts if x != y)
+        if found:
+            return found
     if fmt in COFF and a and b:
         parts = list(zip(("sections", "relocations", "symbols"), read_coff(a), read_coff(b)))
         found = "".join(f"{what}\n   nasm:   {str(x)[:900]}\n   npkasm: {str(y)[:900]}\n" for what, x, y in parts if x != y)
@@ -207,6 +240,8 @@ def difference(source, fmt, options=(), nasm_too=True):
     if theirs.code != 0:
         return "" if theirs.code == 1 else f"nasm ended with {theirs.code}", ""
     n, k = sorted(WARNING.findall(theirs.messages)), sorted(WARNING.findall(ours.messages))
+    if fmt in MACHO:                # NASM says of each item, and twice, that .bss can't hold it
+        n, k = [w for i, w in enumerate(n) if w not in n[:i]], [w for i, w in enumerate(k) if w not in k[:i]]
     if EVERY:
         n, k = [w for w in n if not noise(source, *w)], [w for w in k if w[1] not in OWN and not noise(source, *w)]
     if OTHERS and fmt in COFF:      # npkasm warns of a section's words that COFF doesn't know, and NASM doesn't

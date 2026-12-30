@@ -1,0 +1,216 @@
+;lines macho64,macho32
+;; sections: .text is always there, addresses go on from one to the next, and files are filled up to 4 bytes
+nop
+section .data|db 1
+section .text|nop|section .data|db 1|section .bss|resb 3|section .rodata|db 1,2,3
+section .data|db 1|section .text|nop|section __DATA,__x|db 1,2|section .bss|resb 5|section __DATA,__y|dd 1
+section .data align=16|db 1|section .bss align=32|resb 1|section __DATA,__q align=64|db 1
+section .bss|resb 1|section .data|db 1,2,3|section __DATA,__c align=2|db 1,2,3|section .text|nop
+section .text|align 16|nop|align 32|ret|section .data|align 8|db 1
+section .data align=0|nop
+section .data align=3|nop
+section .data align=8|db 1|section .data align=4|db 2|section .data align=32|db 3
+section __TEXT,__text|nop|section .text|cli
+section __DATA,__data|db 1|section .data|db 2
+section __DATA,__bss|resb 4|section .bss|resb 4
+section __TEXT,__cstring|db "hello",0|section __TEXT,__literal16 align=16|dd 1.0
+section foo|nop
+section ,foo|nop
+section foo,|nop
+section .debug_foo|nop
+section .tdata|nop
+section __DWARF,__debug_info|db 1
+section .debug_info|db 1|section .debug_abbrev|db 2|section .debug_line|db 3|section .debug_str|db 4
+section __DWARF,__debug_ranges|db 1
+section __ABCDEFGHIJKLMN,__abcdefghijklmn|nop
+section __ABCDEFGHIJKLMNO,__abcdefghijklmn|nop
+section __ABCDEFGHIJKLMN,__abcdefghijklmno|nop
+section __TEXT,__a|nop|section __TEXT,__b|nop|section __TEXT,__a|cli
+;; what's in a section
+section __DATA,__x data|db 1|section __TEXT,__y code|nop|section __TEXT,__z mixed|nop
+section __DATA,__x bss|resb 1|section __DATA,__y zerofill|resb 1
+section __DATA,__x bss|db 1
+section __TEXT,__x no_dead_strip|nop|section __TEXT,__y live_support|nop|section __TEXT,__z strip_static_syms|nop|section __DATA,__w debug|db 1
+section __TEXT,__x code no_dead_strip live_support align=8|nop
+section __TEXT,__x code|nop|section __TEXT,__x data|nop
+section __TEXT,__x|nop|section __TEXT,__x code|nop
+section __TEXT,__x code|section __TEXT,__x data|nop
+section .text data|nop
+section .data code|nop
+section .data bss|resb 1
+section .text foo|nop
+section .text no_dead_strip|nop
+;; .rodata, which is in __TEXT when nothing in it needs relocating
+section .rodata|dd 1
+section .rodata|x: dq x
+section .rodata|dd 1|section __TEXT,__const|dd 2
+section .rodata|dd 1|section __DATA,__const|dd 2
+section __DATA,__const|dd 1
+section __DATA,__const|dd 1|section .rodata|dd 2
+section __TEXT,__const|dd 1|section .rodata|dd 2
+extern e|section .rodata|dq e
+;; symbols: this file's own, then those for others by name, then those of others by name
+a: nop|b: nop|c equ 5
+global zed,abc,mid|mid: nop|abc: nop|zed: nop|own: nop
+extern zed,abc,mid|own: nop|call mid|call zed|call abc
+extern zed|common abc 8|common mid 16:8|call zed|own: nop|global out|out: nop
+extern unused|nop
+global e|e equ 5
+global never|nop
+global f:private_extern|f: nop
+global f: private_extern|f: nop
+~coff-manual[win32,win64] global f:function|f: nop
+~type-words global f: function|f: nop
+global f:private_extern, g|f: nop|g: nop
+global B,a,_c,A,b|B: nop|a: nop|_c: nop|A: nop|b: nop
+.x: nop|a:|.x: nop|..@y: nop
+section .data|x: db 1|section .text|y: nop|section .bss|z: resb 1
+common c 4|common d 8:16
+common c 4:3
+static a|a: nop|global b|b: nop
+[gprefix _]|global main|extern puts|main: call puts|loc: ret
+[lsuffix x]|global main|main: nop|loc: ret
+struc q|.a: resb 5|.b: resb 1|endstruc|nop
+e equ -1|nop
+extern x|required y|nop
+x equ y+1|y equ 5|nop
+;; relocations by the nearest label, and what stands in the field
+a: call b|call a|jmp b|b: nop
+extern e|call e|jmp e|call e+4|jmp e-4
+extern e|global g|g: call g|call e|call l|l: nop
+section .data|x: dd 1|y: dd 2|section .text|t: dd y-$, x-$, x+4-$, x+5-$, y+400-$
+section .data|dd 1|y: dd 2|section .text|t: dd y-$, y+3-$
+section .data|a: dd 1|b: dd 2|section .text|t: dd a-5-$, b-9-$
+section .bss|resb 5|x: resb 1|section .data|dd 1|y:|section .text|dd x-$, y-$
+section .text|nop|section .data|x: dd x-$, $-x|dd x-$$
+extern e|dd e-$, e+5-$|x: dd e-x|dd $-e
+extern e|dw e-$
+~coff-distance[coff,win32,win64] extern e|db e-$
+~coff-distance[win64] extern e|dq e-$
+~coff-distance[win64] section .data|x: dd 1|section .text|dq x-$
+~coff-distance[coff,win32,win64] extern e|jmp short e
+~coff-distance[coff,win32,win64] extern e|loop e
+~coff-distance[coff,win32,win64] extern e|jecxz e
+x: jmp short x|loop x
+~branch-number[elf64,elfx32] e equ 5|jmp e|call e
+~branch-number[elf64,elfx32] e equ 3|f equ 9|jmp 5|jmp 9|jmp 100
+~branch-number[elf64,elfx32] struc q|.a: resb 5|.b: resb 1|endstruc|jmp 5
+~branch-number[elf64,elfx32] e equ 5|f equ 5|jmp 5
+extern e|times 3 call e|section .data|times 2 dd e-$
+a: nop|a.b: nop|call a.b|call a+1
+default rel|section .data|x: dd 1|section .text|lea eax,[x]|mov eax,[x+2]
+;lines macho64
+extern e|dq e, e+5, e-5
+extern e|mov rax,e|mov rax,[abs qword e]|mov rax,[rel e]|lea rax,[rel e+8]
+extern e|dd e
+extern e|mov eax,e
+extern e|mov eax,[abs e]
+extern e|push e
+~coff-narrow[win64] extern e|dw e
+section .data|a: dq 1|b: dq 2|section .text|t: dq a, b, a+4, a+8, a+15, b+100
+section .data|a: dq 1|b: dq 2|section .text|t: dq a-5, b-9, a-200
+section .data|dq 1|b: dq 2|section .text|t: dq b+3
+~takes-more section .data|dq 1|b: dq 2|section .text|t: dq b-3
+~takes-more dq $
+section .data|dq 1|section .text|x: lea rax,[rel y]|section .data|y equ $-4
+x: dq $, $$, x+1
+section .data|a:|b:|c: dq 1|section .text|dq a,b,c
+extern e|mov byte [rel e],1|mov word [rel e],1|mov dword [rel e+8],1|cmp byte [rel e+4],1
+section .data|x: dd 5|section .text|mov byte [rel x],1|mov dword [rel x+3],1|cmp byte [rel x],1
+extern e|mov rax,[rel e wrt ..gotpcrel]|mov r9d,[rel e wrt ..gotpcrel]|mov eax,[rel e wrt ..gotpcrel]|push qword [rel e wrt ..gotpcrel]
+extern e|call [rel e wrt ..gotpcrel]|jmp [rel e wrt ..gotpcrel]|cmp rax,[rel e wrt ..gotpcrel]|add rax,[rel e wrt ..gotpcrel]
+extern e|mov rax,[rel e+4 wrt ..gotpcrel]|mov rax,[rel e-4 wrt ..gotpcrel]|dd e+8-$ wrt ..gotpcrel
+extern e|mov rax,e wrt ..gotpcrel[rel 0]
+extern e|mov rax,e wrt ..gotpcrel
+extern e|dq e wrt ..gotpcrel
+extern e|dd e wrt ..gotpcrel
+extern e|mov rax,[abs e wrt ..gotpcrel]
+a: nop|mov rax,[rel a wrt ..gotpcrel]|b: nop
+a: nop|mov rax,[rel a+1 wrt ..gotpcrel]
+global a|a: nop|mov rax,[rel a wrt ..gotpcrel]
+common c 8|mov rax,[rel c+4 wrt ..gotpcrel]
+section __DATA,__thread_vars|extern __tlv_bootstrap|t: dq __tlv_bootstrap, 0, x|section __DATA,__thread_bss|x: resb 8|section .text|mov rdi,[rel t wrt ..tlvp]|call [rdi]
+extern e|mov rdi,[rel e wrt ..tlvp]|lea rdi,[rel e wrt ..tlvp]|mov rdi,[rel e+4 wrt ..tlvp]
+extern e|dd e-$ wrt ..tlvp
+extern e|dq e wrt ..got
+extern e|call e wrt ..plt
+default rel|extern e|global _main|section .text|_main: lea rdi,[msg]|xor eax,eax|call e|ret|section .data|msg: db "hi",0
+default rel|section .data|x: dq 1|section .text|t: mov rax,[x]|mov [x],rax|lea rcx,[t]|section .bss|z: resq 1|section .text|mov rdx,[z]
+align 16|nop|section .data align=16|x: dq x|section .bss|y: resq 1|section .rodata|dq y
+;lines macho32
+extern e|dd e, e+5, e-5
+extern e|mov eax,e|mov eax,[e]|lea eax,[e+8]|push e
+~coff-narrow[win64] extern e|dw e
+~coff-narrow[win64] extern e|db e
+extern e|dq e
+section .data|a: dd 1|b: dd 2|section .text|t: dd a, b, a+4, a+7, b+100, a-5
+section .data|dd 1|b: dd 2|section .text|dd b+3, b-3|dd $, $$
+~negated-label[elf64,elfx32] extern e|jmp 5|call e|dd 5-$
+extern e|mov byte [e],1|mov dword [e+8],1|mov eax,[ebx+e]
+extern e|mov eax,[e wrt ..tlvp]|mov eax,[e+4 wrt ..tlvp]
+extern e|dd e wrt ..tlvp
+extern e|dd e wrt ..gotpcrel
+section .data|x: dd 1|section .text|call x|mov eax,[x]|call [x]
+bits 16|extern e|mov ax,[e]|call e
+bits 64|extern e|mov rax,[rel e]
+;lines macho64,macho32
+;; its own directives
+subsections_via_symbols|nop
+nop|subsections_via_symbols
+%pragma macho subsections_via_symbols|nop
+~takes-more [subsections_via_symbols]|nop
+subsections_via_symbols: nop
+~macho-keep a: nop|no_dead_strip a
+~macho-keep %pragma macho no_dead_strip a|section __TEXT,__x|a: nop
+no_dead_strip nobody|nop
+no_dead_strip
+build_version macos,10,14|nop
+build_version macos,10,14,3|nop
+build_version macos, 10, 14 sdk_version 10, 15|nop
+build_version macos, 10, 14, 1 sdk_version 10, 15, 2|nop
+build_version iossimulator, 12, 1|nop
+build_version tvossimulator, 12, 1|nop
+build_version watchossimulator, 5, 1|nop
+%pragma macho build_version macos,11,0|nop
+build_version linux,1,2|nop
+build_version macos,1|nop
+build_version macos,10,14|build_version macos,11,0|nop
+build_version:
+build_version equ 5
+%pragma macho foo|nop
+%pragma macho64 subsections_via_symbols|nop
+%pragma asm gprefix _|global f|f: nop
+%pragma macho gprefix _|global f|f: nop|extern g|call g
+%pragma output gprefix _|global f|f: nop
+%ifidn __?OUTPUT_FORMAT?__,macho64|db 1|%else|db 2|%endif
+db __?OUTPUT_FORMAT?__
+;; subsections_via_symbols: every branch is long, and what's between two global symbols' parts is the linker's to say
+subsections_via_symbols|a: jmp a|jz b|jmp $+5|jmp short b|loop a|b: nop
+subsections_via_symbols|a: jmp b|call b|.x: jz .x|b: xbegin a
+subsections_via_symbols|bits 16|a: jmp a|jz a
+global g,h|subsections_via_symbols|g: nop|call h|call g|dd h-$, g-$, $$-$|lea eax,[g]|h: nop|call g|call h|jz g|dd g-$
+global f,g,h|subsections_via_symbols|f: call g|call h|l: nop|g: call f|call l|call h|m: call m|h: call f|call l|call m
+global g,h|subsections_via_symbols|g: db "hi",0|len equ $-g|here equ $|h: dd len|dd here-$|call g
+global g,h|subsections_via_symbols|g: nop|h: nop|dd h-g
+global g,h|subsections_via_symbols|g: nop|h: jmp short g
+global g,h|subsections_via_symbols|g: nop|h: times $-g nop
+global g,h|static s|subsections_via_symbols|g: nop|s: call g|h: call s
+global g,h|subsections_via_symbols|section .data|g: dd 1|section .text|nop|section .data|x: dd 2|h: dd x-$, g-$
+~macho-pieces global g|subsections_via_symbols|a: nop|g: call a
+global g,h|subsections_via_symbols|g: nop|section .data|dd 1|section .text|h: nop
+~macho-pieces global h,g|subsections_via_symbols|nop|g:|section .text|h:
+global g,h|g: nop|call h|h: nop|subsections_via_symbols
+~takes-more global g|a: dd g-$|nop|g: nop|subsections_via_symbols
+~macho-call[macho64] extern e|db 0x0f|call e
+extern e|db 0xe8|dd e-$|db 0x0f,0x85|dd e-$|db 0x0f,0x35|dd e-$|db 0xeb|dd e-$
+;lines macho64
+;; which of several labels at one place
+section .data|a:|b:|c: dq 1|section .text|dq a, b, c
+section .data|a:|b:|c:|d: dq 1|section .text|dq a, d
+section .data|a:|b:|c:|d:|e:|f: dq 1|section .text|dq a, f+1
+section .data|a:|b:|c:|d:|e:|f:|g: dq 1|section .text|dq a|dd a-$
+section .data|n: db 1|a:|b:|c:|d:|e:|f: dq 1|m: dq 2|section .text|dq a, m
+section .data|a:|b:|c:|d: dq 1|m: dq 2|k: dq 3|section .text|dq a, b
+a:|b:|c:|mov rax,[rel a wrt ..gotpcrel]
+section .data|a: dq 1|b equ a+2|c equ a+2|section .text|dq a+2, a+3
+section .data|a: dq 1,2|b: dq 3|section .text|x: nop|t: dd a+4-x, a+4-t, b-t

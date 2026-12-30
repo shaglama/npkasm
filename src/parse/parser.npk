@@ -59,13 +59,13 @@ func:is_free = bool(Session->:s, Tok:t) never fails {
 
 // The directives that are nothing but one word.
 func:is_wordless = bool(int64:kw) never fails {
-    pass kw == KW_ENDSTRUC || kw == KW_IEND || (kw >= KW_USE16 && kw <= KW_USE64);
+    pass kw == KW_ENDSTRUC || kw == KW_IEND || kw == KW_BY_SYMBOLS || (kw >= KW_USE16 && kw <= KW_USE64);
 };
 
 // Whether a word is a directive that means something only with words behind
 // it. NASM has these as macros with parameters.
 func:takes_words = bool(int64:kw) never fails {
-    if (kw == KW_INCBIN || kw == KW_STRUC || kw == KW_ISTRUC || kw == KW_AT || kw >= KW_SAFESEH) { pass true; }
+    if (kw == KW_INCBIN || kw == KW_STRUC || kw == KW_ISTRUC || kw == KW_AT || (kw >= KW_SAFESEH && kw != KW_BY_SYMBOLS)) { pass true; }
     pass kw >= KW_SECTION && kw <= KW_OSABI && !(kw >= KW_USE16 && kw <= KW_USE64) && kw != KW_WEAK;
 };
 
@@ -387,9 +387,11 @@ func:parse_rest = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) neve
         if (raw is_taken(s, t)) { break; }
         if (kw == KW_EQU && (raw peek(toks, pos + 1i64, stop)).kind != TokKind.Colon) { drop err(s, t.loc, SYN_TOKEN, "equ wants a name in front"); pass NIL; }
         Tok:next = raw peek(toks, pos + 1i64, stop);
-        bool:colon = next.kind == TokKind.Colon && !(raw takes_words(kw));
+        // NASM's build_version is a macro of three words or more, so with fewer it's a name.
+        bool:just_a_name = kw == KW_BUILD_VERSION && (next.kind == TokKind.Colon || (raw keyword(s, next)) == KW_EQU);
+        bool:colon = next.kind == TokKind.Colon && (just_a_name || !(raw takes_words(kw)));
         int64:after = is (colon) : pos + 2i64 : pos + 1i64;
-        if ((raw keyword(s, raw peek(toks, after, stop))) == KW_EQU && (colon || raw is_free(s, t))) {
+        if ((raw keyword(s, raw peek(toks, after, stop))) == KW_EQU && (colon || just_a_name || raw is_free(s, t))) {
             // An equ's name doesn't become the parent of .locals.
             drop place_label(s, label, t.loc);
             pos = after + 1i64;
@@ -400,7 +402,7 @@ func:parse_rest = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) neve
             if (braced && (raw peek(toks, pos - 1i64, stop)).kind != TokKind.RBrace) { drop err(s, t.loc, SYN_TOKEN, "a sum that begins with {dfv=...} wants parentheses"); }
             drop refuse_special(s, t);
             drop warn_of_ptr(s, t);
-            if (raw is_wordless(kw)) { drop err(s, t.loc, MAC_NEAR, raw tok_text(s, t)); }
+            if (just_a_name || raw is_wordless(kw)) { drop err(s, t.loc, MAC_NEAR, raw tok_text(s, t)); }
             drop define_equ(s, sym, value, t.loc);
             if ((raw peek(toks, pos, stop)).kind == TokKind.Comma && pos + 1i64 == stop) { pos = stop; }
             drop expect_end(s, toks, pos, stop);
@@ -422,7 +424,7 @@ func:parse_rest = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) neve
             if (!alone && !(raw after_label(s, toks, after, stop))) { break; }
             if (alone) { drop err(s, t.loc, SYN_ALONE, raw tok_text(s, t)); }
         }
-        if (raw is_wordless(kw)) { drop err(s, t.loc, MAC_NEAR, raw tok_text(s, t)); }
+        if (just_a_name || raw is_wordless(kw)) { drop err(s, t.loc, MAC_NEAR, raw tok_text(s, t)); }
         SymId:sym = raw define_label(s, t);
         drop place_label(s, label, t.loc);
         label = sym;

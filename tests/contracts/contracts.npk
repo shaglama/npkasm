@@ -52,7 +52,7 @@ func:types_round_trip = bool() never fails {
     if (st.kind != StmtKind.InsnStmt || st.bits != 64i64) { pass false; }
 
     Fixup:f = Fixup{ sec: SecId{ i: 1i64 }, off: 12u64, kind: AsmRelocKind.Pc32,
-                     sym: SymId{ i: 9i64 }, sym_sec: NO_SEC, addend: 0i64 - 4i64 };
+                     sym: SymId{ i: 9i64 }, sym_sec: NO_SEC, addend: 0i64 - 4i64, past: 4i64 };
     if (f.kind != AsmRelocKind.Pc32 || f.addend != (0i64 - 4i64)) { pass false; }
 
     CfiOp:c = CfiOp{ proc: ProcId{ i: 1i64 }, after_off: 1u64, op: CfiOpKind.OffsetReg,

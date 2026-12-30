@@ -357,7 +357,7 @@ safeseh
 [safeseh]
 safeseh:
 subsections_via_symbols
-[subsections_via_symbols]
+~takes-more[macho32,macho64] [subsections_via_symbols]
 subsections_via_symbols:
 limit
 [limit]
@@ -413,7 +413,7 @@ section a=b
 ^section .x align=8, nobits
 section .x,align=8
 section -
-^[elf32,coff,win32] section .bss|cell: resq 1|dq cell
+^[elf32,coff,win32,macho32] section .bss|cell: resq 1|dq cell
 ^section .bss|cell: resq 1|call cell
 .a|s
 .|s:|.
@@ -527,7 +527,7 @@ prefix a
 [unknown]
 rep
 repne
-~nasm-crashes[elf64,elfx32,win64] o64
+~nasm-crashes[elf64,elfx32,win64,macho64] o64
 o16
 o32
 a32
@@ -549,7 +549,7 @@ bnd jmp $
 bnd call $
 bnd loop $
 bnd jrcxz $
-~nasm-crashes[elf64,elfx32,win64] o64 rep
+~nasm-crashes[elf64,elfx32,win64,macho64] o64 rep
 nobnd nop
 rep bnd ret
 xacquire lock
@@ -577,7 +577,7 @@ lock lock
 xrelease lock rep
 {pn}
 {pt} lock
-^~notrack[elf32,elf64,elfx32,coff,win32,win64] notrack
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack
 wait lock
 lock a: nop
 lock|nop
@@ -719,7 +719,7 @@ global e:data
 ~type-words [global e:data,f]|e:|f:
 global 'e':data|e:
 ~type-words global e :data|e:
-global e: data|e:
+~type-words[macho32,macho64] global e: data|e:
 global e:'data|e:
 global e:%$|e:
 default rel|mov rcx,abs [x]|x:
@@ -1079,9 +1079,9 @@ global a:data hidden|a: nop
 common a 4:8
 required a:weak|nop
 extern a:|nop
-extern x|b equ x
-~coff-equ[coff,win32,win64] extern x|b equ x|dd b
-extern x|b equ x|dd b-x
+~nasm-crashes[macho32,macho64] extern x|b equ x
+~coff-equ[coff,win32,win64] ~nasm-crashes[macho32,macho64] extern x|b equ x|dd b
+~nasm-crashes[macho32,macho64] extern x|b equ x|dd b-x
 extern x|b equ x-x|dd b
 extern x|dd x,x,x+1
 ~coff-narrow[win64] extern x|db x
@@ -1112,9 +1112,9 @@ extern x:function|nop
 ;; equ for other files' symbols
 ~global-equ extern x|global b|b equ x+5
 ~global-equ extern x|global b|b equ x+5|dd b
-~coff-equ[coff,win32,win64] extern x|b equ x+5|dd b
-common z 8|b equ z+4
-extern x|b equ x-$
+~coff-equ[coff,win32,win64] ~nasm-crashes[macho32,macho64] extern x|b equ x+5|dd b
+~nasm-crashes[macho32,macho64] common z 8|b equ z+4
+~nasm-crashes[macho32,macho64] extern x|b equ x-$
 section .data|a: dd 1|section .text|b equ a|c equ a+4
 ;lines elf64
 ;; sizes of commons, and locals before any label
