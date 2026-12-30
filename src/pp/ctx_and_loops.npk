@@ -87,6 +87,7 @@ pub func:nasm_macro = bool(Session->:s, StrId:name, Arity:want) never fails {
 
 // Whether a multi-line macro exists that could take these many arguments.
 func:macro_exists = bool(Session->:s, List<Tok>->:toks, Loc:loc) never fails {
+    drop join_name(s, toks, 0i64);
     if ((<-toks).count == 0i64 || !(raw is_name_tok((<-toks)[0i64])) || raw is_ctx((<-toks)[0i64])) {
         drop err(s, loc, MAC_SYNTAX, "%ifmacro wants a macro's name");
         pass false;

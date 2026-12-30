@@ -83,7 +83,7 @@ pub func:label_sizes = List<int64>(Session->:s, bool:numbers) never fails {
         bool:data = st.kind == StmtKind.DataStmt || st.kind == StmtKind.ResStmt || st.kind == StmtKind.FillStmt;
         if (label.i == 0i64 || size == 0i64 || (!data && st.kind != StmtKind.AlignStmt)) { continue; }
         // What `times 0` leaves out doesn't count, though `resb 0` does.
-        if (data && st.times.i != 0i64 && (raw critical(s, st.times, st.sec, st.offset, st.loc)) == 0i64) { continue; }
+        if (data && st.times.i != 0i64 && (raw turns(s, st, st.offset)) == 0i64) { continue; }
         bool:big = st.kind == StmtKind.DataStmt && size >= 16i64;
         sizes[label.i] = is (big) : (is (size == 64i64) : 0i64 : size * 2i64) : size;
         label = NO_SYM;

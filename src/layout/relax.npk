@@ -187,17 +187,29 @@ func:guesses = bool(Session->:s, Stmt:st) never fails {
 // No length: the next pass has to find it out.
 fixed int64:TO_MEASURE = -1i64;
 
+// Whether an address's length depends on which of its registers is the base,
+// and that on where labels are: it's measured anew in each pass.
+func:base_waits = bool(Session->:s, Stmt:st) never fails {
+    StoredInsn:insn = s.insns[st.insn.i];
+    for (int64:k in 0i64...(insn.op_count => int64)) {
+        StoredOp:o = s.operands[(insn.op_first => int64) + k];
+        if (o.kind == OperandKind.MemOp && s.eas[o.ea_idx => int64].sums_count > 0i64 && raw one_needs_disp(s.eas[o.ea_idx => int64])) { pass true; }
+    }
+    pass false;
+};
+
 // An instruction's size at offset `cur` in its section, for all its copies.
 // In the first pass NASM gives `push label` the short form, for all it knows
 // of the label is that it's a number.
 pub func:insn_size = uint64(Session->:s, Stmt:st, uint64:cur, uint8:how, int64->:length) never fails {
+    if (s.order_sums.count > 0i64 && raw base_waits(s, st)) { <-length = raw measure(s, st, cur, raw grown_of(s, st, 0u8)); }
     uint64:size = raw known_size(s, st, cur, how, length);
     if ((how & FIRST_PASS) == 0u8 || raw is_branch(s.insns[st.insn.i].mnem)) { pass size; }
     if (raw guesses(s, st)) {
         s.as_is = true;
         int64:one = raw measure(s, st, cur, 0u8);
         s.as_is = false;
-        size = raw product(one =>! uint64, (raw critical(s, st.times, st.sec, cur, st.loc)) =>! uint64);
+        size = raw product(one =>! uint64, (raw turns(s, st, cur)) =>! uint64);
     }
     // What a name not seen yet turns out to be can lead to another form.
     if (st.latch >= 0i64) {
@@ -210,7 +222,7 @@ pub func:insn_size = uint64(Session->:s, Stmt:st, uint64:cur, uint8:how, int64->
 // The same for one that's no guess.
 // `length` is what one copy without a choice of its own came to last time.
 func:known_size = uint64(Session->:s, Stmt:st, uint64:cur, uint8:how, int64->:length) never fails {
-    int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
+    int64:times = raw turns(s, st, cur);
     if (st.latch < 0i64) { pass raw product((<-length) =>! uint64, times =>! uint64); }
     int64:repeat = s.latches[st.latch].repeat => int64;
     if (repeat < 0i64) {
@@ -253,7 +265,7 @@ pub func:stmt_size = uint64(Session->:s, Stmt:st, uint64:cur) never fails {
     // For these `times` isn't how often they stand here.
     if (st.times.i == 0i64 || st.kind == StmtKind.AlignStmt || st.kind == StmtKind.SectAlignStmt ||
         st.kind == StmtKind.FillStmt) { pass size; }
-    pass raw product(size, (raw critical(s, st.times, st.sec, cur, st.loc)) =>! uint64);
+    pass raw product(size, (raw turns(s, st, cur)) =>! uint64);
 };
 
 // What the next reading of the source starts from.
@@ -444,7 +456,7 @@ pub func:layout = NIL(Session->:s) never fails {
 func:write_insn = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
     uint64:cur = st.offset;
     bool:do_list = s.opt.listing.len > 0i64;
-    int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
+    int64:times = raw turns(s, st, cur);
     uint64:here = cur;
     if (times == 0i64) { pass NIL; }
     if (raw has_no_room(s, st)) {

@@ -1299,10 +1299,8 @@ func:do_directive = NIL(Session->:s, PpState->:pp, int64:word) never fails {
     Tok:t0 = pp.line[0i64];
     drop splice_line(s, @pp.line, @pp.work);
     bool:names = word >= PW_DEFINE && word <= PW_IDEFALIAS || word >= PW_STRLEN && word <= PW_PATHSEARCH || word >= PW_ISTRLEN && word <= PW_IPATHSEARCH;
-    if (names && !(raw join_name(s, @pp.line))) {
-        drop err(s, pp.line[1i64].loc, MAC_SYNTAX, "a name was wanted here, not what this one stands for and more");
-        pass NIL;
-    }
+    bool:macros = word >= PW_MACRO && word <= PW_IRMACRO || word == PW_UNMACRO || word == PW_UNIMACRO;
+    if (names || macros || word == PW_PUSH || word == PW_REPL) { drop join_name(s, @pp.line, 1i64); }
     if (word >= PW_DEFINE && word <= PW_IXDEFINE) {
         drop do_define(s, @pp.line, word >= PW_XDEFINE, word == PW_IDEFINE || word == PW_IXDEFINE);
         pass NIL;

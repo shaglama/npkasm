@@ -150,9 +150,14 @@ func:nearest_number = SymId(Session->:s, uint64:bits) never fails {
 func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, WrtKind:wrt,
                       bool:pc_rel, bool:is_signed, uint64:past, Loc:loc) never fails {
     if (v.class == ValueClass.Abs) {
-        if (wrt != WrtKind.None) { drop err(s, loc, REL_REFUSED, "wrt needs a named symbol"); pass NIL; }
+        // With a plain number there's nothing for `wrt` to say. Macros write it
+        // behind an address all the same, as in [rdi+8 wrt ..sym].
+        if (!pc_rel) {
+            if (!(raw knows_wrt(s.opt.format, wrt))) { drop err(s, loc, REL_REFUSED, "a file of this format can't say that"); }
+            pass NIL;
+        }
         // A branch to a plain address: only the linker knows how far that is.
-        if (!pc_rel) { pass NIL; }
+        if (wrt != WrtKind.None) { drop err(s, loc, REL_REFUSED, "wrt needs a named symbol"); pass NIL; }
     }
     bool:diff = v.class == ValueClass.Diff;
     if (raw is_omf(s.opt.format)) {

@@ -534,6 +534,9 @@ pub struct:Session = {
     List<int64>:stmt_pieces;
     bool:gave_up;               // the quick way through an expression led nowhere
     List<RegTerm>:reg_terms;    // the registers of the address being parsed
+    List<ExprId>:hint_sums;     // the sums in it that lose the hint unless they come to 0
+    bool:hint_waits;            // whether such sums are noted there, or lose it at once
+    List<ExprId>:order_sums;    // those of all addresses that wait for them
     int64:hint;                 // HINT_x of that address
     Reg:hint_reg;               // and the register it's about
     int64:nesting;              // how many ( are open around the expression
@@ -658,7 +661,7 @@ pub func:new_session = Session(move Options:opt) never fails {
         sections: raw list_init::<Section>(8i64),
         cpu: CPU_ANY + CPU_FLAGS, decos: raw list_init::<Deco>(8i64), eval_moves: false, gave_up: false,
         piece: 0i64, sym_pieces: raw list_init::<int64>(0i64), stmt_pieces: raw list_init::<int64>(0i64),
-        reg_terms: raw list_init::<RegTerm>(8i64), hint: HINT_NONE, hint_reg: NO_REG, nesting: 0i64,
+        reg_terms: raw list_init::<RegTerm>(8i64), hint_sums: raw list_init::<ExprId>(2i64), hint_waits: false, order_sums: raw list_init::<ExprId>(2i64), hint: HINT_NONE, hint_reg: NO_REG, nesting: 0i64,
         agains: raw list_init::<Again>(4i64),
         stmts: raw list_init::<Stmt>(1024i64),
         insns: raw list_init::<StoredInsn>(1024i64),

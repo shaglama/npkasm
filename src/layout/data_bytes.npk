@@ -45,6 +45,18 @@ pub func:critical = int64(Session->:s, ExprId:e, SecId:sec, uint64:at, Loc:loc) 
     pass n;
 };
 
+// How often `times` has a statement that stands at `at`. It's a number of 32
+// bits, as in NASM: x86inc.asm counts on it, with the ((a-$)>>31)+1 that is
+// 1 at `a` and 2^33 behind it, which is none.
+pub func:turns = int64(Session->:s, Stmt:st, uint64:at) never fails {
+    int64:n = (raw critical_signed(s, st.times, st.sec, at, st.loc)) & 4294967295i64;
+    if (n > 2147483647i64) {
+        drop err(s, st.loc, SYN_TOKEN, "a count can't be negative");
+        pass 0i64;
+    }
+    pass n;
+};
+
 pub func:align_up = uint64(uint64:off, int64:align) never fails {
     if (align <= 1i64) { pass off; }
     uint64:a = align =>! uint64;
@@ -396,7 +408,7 @@ pub func:write_data = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
         if (n > 0i64 && !(raw has_no_room(s, st))) { drop write_run(s, stmt_id, st, 0u8, n); }
         pass NIL;
     }
-    int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
+    int64:times = raw turns(s, st, cur);
     if (st.kind == StmtKind.ResStmt) {
         int64:count = raw critical(s, s.data_items[st.data_first].expr, st.sec, cur, st.loc);
         int64:total = count * st.elem_size * times;

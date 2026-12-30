@@ -71,6 +71,16 @@ func:note_reg = NIL(Given->:g, Reg:r) never fails {
     pass NIL;
 };
 
+// What the offsets in a sum come to, each in its own section, whatever the
+// sum itself may mean.
+func:offsets_of = uint64(Session->:s, ExprId:e, SecId:sec, uint64:at) never fails {
+    ExprNode:x = s.exprs[e.i];
+    if (x.op == ExprOp.Add) { pass (raw offsets_of(s, x.lhs, sec, at)) +% raw offsets_of(s, x.rhs, sec, at); }
+    if (x.op == ExprOp.Sub) { pass (raw offsets_of(s, x.lhs, sec, at)) -% raw offsets_of(s, x.rhs, sec, at); }
+    if (x.op == ExprOp.Neg) { pass 0u64 -% raw offsets_of(s, x.lhs, sec, at); }
+    pass (raw eval_expr(s, e, sec, at)).bits;
+};
+
 func:read_operands = NIL(Session->:s, InsnId:id, SecId:sec, uint64:at, Given->:g) never fails {
     StoredInsn:insn = s.insns[id.i];
     g.count = insn.op_count => int64;
@@ -91,6 +101,14 @@ func:read_operands = NIL(Session->:s, InsnId:id, SecId:sec, uint64:at, Given->:g
         else if (o.kind == OperandKind.MemOp) {
             g.mem = i;
             g.ea = s.eas[o.ea_idx => int64];
+            for (int64:k in 0i64...g.ea.sums_count) {
+                // NASM's hint about the base got lost in this sum, if it isn't 0.
+                if ((raw offsets_of(s, s.order_sums[g.ea.sums_first + k], sec, at)) == 0u64) { continue; }
+                Reg:was = g.ea.base;
+                g.ea.base = g.ea.index;
+                g.ea.index = was;
+                break;
+            }
             drop note_reg(g, g.ea.base);
             drop note_reg(g, g.ea.index);
             if (g.ea.disp.i != 0i64) {
@@ -488,9 +506,12 @@ func:put_address = NIL(Session->:s, Given->:g, uint8:reg_field, int64:shift, boo
         if (ea.width == DispWidth.Byte) { width = 1i64; }
         else if (ea.width != DispWidth.Free) { width = wide; }
         else if (ea.disp.i == 0i64) { width = is (needs_one) : 1i64 : 0i64; }
-        else if (plain && ea.wrt == WrtKind.None) {
+        else if (plain) {
             out.asked_disp = ea.disp;
             out.disp_shift = shift =>! int8;
+            // While the other register can still become the base, layout has to
+            // know of this choice too, though it isn't there with this one.
+            if (needs_one && g.disp_moves && ea.sums_count > 0i64 && raw one_needs_disp(ea)) { out.asked = out.asked | (CH_ZERO & ~grown); }
             if (!needs_one && raw short_form(out, grown, CH_ZERO, g.disp_moves, whole == 0u64)) { width = 0i64; }
             else if (raw short_form(out, grown, CH_DISP8, g.disp_moves, fits8)) { width = 1i64; }
         }
@@ -825,11 +846,25 @@ func:settle = NIL(Session->:s, SecId:sec, uint64:at, bool:is_long, Loc:loc, Enco
     pass NIL;
 };
 
+// Whether one of two registers can't be the base without a displacement.
+pub func:one_needs_disp = bool(EffAddr:ea) never fails {
+    pass ((raw reg_index(ea.base)) & 7i64) == 5i64 || ((raw reg_index(ea.index)) & 7i64) == 5i64;
+};
+
+// Whether the name says that memory is four bytes: movd, vmovd.
+func:says_dword = bool(int64:rows) never fails {
+    string:name = "movd ";
+    int64:v = is (INSN_ROWS[rows].ptr[0i64] == 118u8) : 1i64 : 0i64;
+    for (int64:i in 0i64...5i64) { if (INSN_ROWS[rows].ptr[v + i] != name.ptr[i]) { pass false; } }
+    pass true;
+};
+
 // Whether another form would take the operands as well, and only reads
 // memory of another size: then the source should have said which.
 func:size_guessed = bool(Session->:s, Given->:g, int64:rows, int64:row, SecId:sec, uint8:grown, bool:loose) never fails {
     int64:mine = 0i64;
     int64:n = raw cell(rows, row, ROW_NOPS);
+    if (raw says_dword(rows)) { pass false; }
     if (n != g.count || (raw cell(rows, row, ROW_FLAGS) & FORM_OSIZE) != 0i64) { pass false; }
     mine = raw memory_size(raw cell(rows, row, ROW_OPS + g.mem));
     if (mine == 0i64) { pass false; }

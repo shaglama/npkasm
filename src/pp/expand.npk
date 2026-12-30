@@ -319,18 +319,29 @@ func:is_macro_here = bool(Session->:s, Tok:t) never fails {
     pass (raw single_of(s, raw ctx_name(s, t))).i != 0i64;
 };
 
-// The name a directive is given, with the word right behind a %$name, as in
-// %define %{$a}b. False when that %$name is a macro: then it's its value that
-// stands there, and that's no name.
-pub func:join_name = bool(Session->:s, List<Tok>->:line) never fails {
+// The name a directive is given at line[at], when it's put together from words
+// with no space between them and a %$name among them, as in %define %{$a}b or
+// %macro x%$a 1: they're expanded and joined, and what that comes to takes
+// their place. A word or a %$name alone is just that name.
+pub func:join_name = NIL(Session->:s, List<Tok>->:line, int64:at) never fails {
     int64:n = (<-line).count;
-    if (n < 4i64 || !(raw is_ctx((<-line)[1i64])) || (<-line)[2i64].space_before || !(raw is_wordy((<-line)[2i64].kind))) { pass true; }
-    if (raw is_macro_here(s, (<-line)[1i64])) { pass false; }
-    Tok:whole = raw joined_word(s, (<-line)[1i64], (<-line)[2i64]);
-    (<-line)[1i64] = whole;
-    for (int64:i in 3i64...n) { (<-line)[i - 1i64] = (<-line)[i]; }
-    drop list_truncate(line, n - 1i64);
-    pass true;
+    int64:past = at;
+    bool:some = false;
+    while (past < n && (past == at || !(<-line)[past].space_before)) decreases n - past {
+        Tok:t = (<-line)[past];
+        if (raw is_ctx(t)) { some = true; }
+        else if (!(raw is_wordy(t.kind)) && (past == at || !(raw is_tail_sign(s, t)))) { break; }
+        past += 1i64;
+    }
+    if (!some || past < at + 2i64) { pass NIL; }
+    List<Tok>:rest = raw list_init::<Tok>(n - past);
+    for (int64:i in past...n) { drop list_push(@rest, (<-line)[i]); }
+    List<Tok>:name = raw list_init::<Tok>(4i64);
+    drop expand_tokens(s, line, at, past - at, @name, false);
+    drop list_truncate(line, at);
+    for (int64:i in 0i64...name.count) { drop list_push(line, name[i]); }
+    for (int64:i in 0i64...rest.count) { drop list_push(line, rest[i]); }
+    pass NIL;
 };
 
 // Puts the names that the %$names of a finished line stand for in their
@@ -585,15 +596,6 @@ pub func:do_define = NIL(Session->:s, List<Tok>->:toks, bool:eager, bool:ci) nev
     d.loc = (<-toks)[1i64].loc;
     Tok:called = (<-toks)[1i64];
     int64:body_at = 2i64;
-    if ((raw is_ctx((<-toks)[2i64])) && !(<-toks)[2i64].space_before) {
-        // What a %$name right behind the name comes to is a part of it.
-        List<Tok>:rest = raw list_init::<Tok>(2i64);
-        List<Tok>:whole = raw list_init::<Tok>(2i64);
-        drop list_push(@whole, called);
-        drop expand_tokens(s, toks, 2i64, 1i64, @rest, false);
-        for (int64:i in 0i64...rest.count) { drop push_glued(s, @whole, 0i64, rest[i]); }
-        if (whole.count == 1i64) { called = whole[0i64]; body_at = 3i64; }
-    }
     d.name = raw define_name(s, called);
     d.ci = ci;
     if (body_at < ntoks && (<-toks)[body_at].kind == TokKind.LParen && !(<-toks)[body_at].space_before) {

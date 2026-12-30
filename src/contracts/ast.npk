@@ -100,6 +100,8 @@ pub struct:EffAddr = {
     int64:said_size;    // the same where a word in the brackets said it, or 0
     bool:idle_size;     // a size stands in the brackets that only a moffs, if anything, takes note of
     int64:alone;        // a single register's scale when it's the index as written, or 0
+    int64:sums_first;   // sums in Session.order_sums: when one isn't 0, base and index change places
+    int64:sums_count;
 };
 
 // FarOp is segment:offset, the offset in `imm` and the segment in ea.disp.
@@ -125,7 +127,8 @@ pub struct:Operand = {
 
 pub fixed EffAddr:NO_EA = EffAddr{
     base: NO_REG, index: NO_REG, scale: 1i64, disp: NO_EXPR, rel: false,
-    wrt: WrtKind.None, seg: 0i64 - 1i64, width: DispWidth.Free, addr_size: 8i64, said_size: 0i64, idle_size: false, alone: 0i64 };
+    wrt: WrtKind.None, seg: 0i64 - 1i64, width: DispWidth.Free, addr_size: 8i64, said_size: 0i64, idle_size: false, alone: 0i64,
+    sums_first: 0i64, sums_count: 0i64 };
 
 pub fixed Operand:NO_OPERAND = Operand{
     kind: OperandKind.ImmOp, reg: NO_REG, ea: NO_EA, imm: NO_EXPR,

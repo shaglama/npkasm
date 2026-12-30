@@ -5,6 +5,8 @@
 
 mod:formats;
 
+use "./ast.npk".*;
+
 #[derive(Copy)]
 pub enum:OutFormat = { Bin; Ith; Srec; Elf64; Elf32; ElfX32; Coff; Win32; Win64; MachO32; MachO64; Aout; Aoutb; As86; Omf; Omf2; };
 
@@ -98,4 +100,13 @@ pub func:extension_of = string(OutFormat:f) pure never fails {
     if (f == OutFormat.Srec) { pass ".srec"; }
     if (raw is_windows(f) || raw is_omf(f)) { pass ".obj"; }
     pass is (f == OutFormat.Bin) : "" : ".o";
+};
+
+// Whether a format has any use for a `wrt`.
+pub func:knows_wrt = bool(OutFormat:format, WrtKind:wrt) never fails {
+    if (wrt == WrtKind.None) { pass true; }
+    if (raw is_coff(format)) { pass wrt == WrtKind.SymTab || (wrt == WrtKind.ImageBase && format != OutFormat.Coff); }
+    if (raw is_macho(format)) { pass wrt == WrtKind.Tlvp || (wrt == WrtKind.GotPcRel && format == OutFormat.MachO64); }
+    pass (raw is_elf(format) || format == OutFormat.Aoutb) &&
+         !(wrt == WrtKind.ImageBase || wrt == WrtKind.SymTab || wrt == WrtKind.GotPcRel || wrt == WrtKind.Tlvp);
 };
