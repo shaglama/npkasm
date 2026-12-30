@@ -37,3 +37,11 @@ version = "4.16.0"
 # wrote, in build/venv where the test scripts make it.
 [jsonschema]
 version = "4.26.0"
+
+# The game whose renderer rung 6 of the ladder borrows (tests/trophies). It has
+# the recording that it plays with --demo in it, and makes the digest itself:
+# FNV-1a over the state, the picture and the sound of all 720 tics.
+[noom]
+repo = "https://github.com/shaglama/noom.git"
+commit = "37e21d38d80c2d6b14f9e74e1afd0a85e0ea6056"
+digest = "5135e68678f9937c"

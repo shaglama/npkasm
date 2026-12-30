@@ -84,7 +84,7 @@ The tests compare npkasm with other tools rather than with files that somebody o
 | `tests/malformed.py` | 100,000 damaged sources: no crash, no hang, and NASM's verdict |
 | `tests/proofs.py` | Z3 proves the functions that pack instruction bytes, for every input |
 | `tests/debug_cfi.py` | GDB, `llvm-dwarfdump` and a C++ exception against the debug and unwind information |
-| `tests/trophies/run.py` | Programs that run: a boot sector, SHA-256, ChaCha20, and the Nitpick runtime's assembly |
+| `tests/trophies/run.py` | Programs that run: a boot sector, SHA-256, ChaCha20, the Nitpick runtime's assembly, and a game whose renderer has its inner loops from npkasm |
 | `tests/speed.py` | How long 200,000 lines take, and that 128 MiB are enough for them |
 
 ## The source
