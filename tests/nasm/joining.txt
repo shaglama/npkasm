@@ -459,3 +459,10 @@
 %macro m 1 {(x: 1)}|%defstr s_ %2|db s_|%endmacro|m 1
 %macro m 1- 2|%endmacro
 %macro m 1 - 2|%defstr s_ %2|db s_|%endmacro|m 1
+;; __LINE__ in a macro with .nolist is where that was called
+%macro m 0.nolist|dw __LINE__|%endmacro|m
+%macro m 0.nolist|n|%endmacro|%macro n 0|dw __LINE__|%endmacro|nop|m
+%macro m 0|n|%endmacro|%macro n 0.nolist|dw __LINE__|%endmacro|nop|m
+%macro m 1.nolist|dw __LINE__, %1|%endmacro|m __LINE__
+%macro m 0.nolist|%assign x __LINE__|%endmacro|m|dw x
+%macro m 0.nolist|%rep 2|dw __LINE__|%endrep|%endmacro|nop|m

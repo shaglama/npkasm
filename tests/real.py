@@ -10,11 +10,16 @@ read it. Files that take NASM long are left out unless --all is said.
 A file passes when both write the same bytes and the same listing, or when
 both refuse it, as they do what is only there to be included. In a listing the
 words of the messages aren't compared, and in COFF not when the file was made.
+Those of the projects' files that take next to no time are assembled with -g
+as well, for STABS and CodeView. CodeView is compared where all the code is in
+.text (see cv8-sections in docs/NASM.md).
 """
 import argparse, concurrent.futures, os, re, resource, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests" / "nasm"))
+import compare as programs
 NPKASM = os.environ.get("NPKASM", str(ROOT / "build/npkasm"))
 NASM = os.environ.get("NASM", "nasm")
 WHERE = ROOT / "build" / "real"
@@ -127,6 +132,13 @@ def assemble(tool, f, source, options, out, own):
     return r, data, rows
 
 
+def without_name(data):
+    """A COFF object's parts, without the assembler's name; or nothing where there's code outside of .text."""
+    parts = programs.read_coff(data)
+    outside = [n for n, (_, flags) in parts[0].items() if int(flags, 16) & 0x20 and not n.endswith(".text")]
+    return None if outside else parts
+
+
 def compare(job):
     name, f, source, options = job
     with tempfile.TemporaryDirectory(prefix="real-") as d:
@@ -135,6 +147,12 @@ def compare(job):
         t1 = time.time()
         b, y, yl = assemble(NPKASM, f, source, options, d + "/npkasm", ["--no-gnu-stack"])
         t2 = time.time()
+        style = {"elf64": "stabs", "elf32": "stabs", "win64": "cv8", "win32": "cv8"}.get(f)
+        debug = []
+        if style and x is not None and x == y and t1 - t0 < 1:
+            for tool, own in ((NASM, []), (NPKASM, ["--no-gnu-stack"])):       # into the same file: CodeView has its name
+                r, data, _ = assemble(tool, f, source, options, d + "/debug", [*own, "-g", "-F", style])
+                debug.append(data if style == "stabs" or data is None else without_name(data))
     warned = [sorted({w for w in WARNING.findall(r.stderr) if w[1] not in OWN}) for r in (a, b)]
     wrong = ""
     if x is None or y is None:
@@ -147,6 +165,8 @@ def compare(job):
     elif xl != yl:
         i = next((i for i in range(min(len(xl), len(yl))) if xl[i] != yl[i]), min(len(xl), len(yl)))
         wrong = "the listings, from line %d on\n    nasm:   %s\n    npkasm: %s" % (i + 1, *((l[i] if i < len(l) else "")[:160] for l in (xl, yl)))
+    elif debug and debug[0] is not None and debug[0] != debug[1]:       # NASM can't do -F cv8 without a line of code
+        wrong = "what -F %s writes" % style
     elif warned[0] != warned[1]:
         wrong = "only nasm warns %s\n    only npkasm warns %s" % tuple([w for w in p if w not in q][:4] for p, q in (warned, warned[::-1]))
     return job, wrong, x is None, t1 - t0, t2 - t1

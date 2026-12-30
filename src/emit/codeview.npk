@@ -82,12 +82,14 @@ func:app_place = NIL(Session->:s, List<uint8>->:body, int64:at, SecId:sec, SymId
     pass NIL;
 };
 
-// The code of a type that's `size` bytes in one element: unsigned numbers, and floats above 8 bytes.
+// The code of a type that's `size` bytes in one element: unsigned numbers, and floats above 8 bytes
+// and where a dd has one.
 func:type_code = uint64(int64:size) pure never fails {
     pick (size) {
         (1i64)  { pass 020hexu64; },
         (2i64)  { pass 021hexu64; },
         (4i64)  { pass 022hexu64; },
+        (260i64) { pass 040hexu64; },      // SIZE_FLOAT
         (8i64)  { pass 023hexu64; },
         (10i64) { pass 042hexu64; },
         (16i64) { pass 043hexu64; },
@@ -109,7 +111,7 @@ func:code_lines = List<CodeLine>(Session->:s, FileId:main_file, List<StrId>->:fi
     int64:last_sec = 0i64;
     for (int64:i in 1i64...s.stmts.count) {
         Stmt:st = s.stmts[i];
-        if (ends[i] <= st.offset || s.sections[st.sec.i].base.i != 0i64) { continue; }
+        if (ends[i] <= st.offset) { continue; }        // a struc's fields count, for the file
         Place:p = raw place_of(s, is (s.opt.debug_macros == DEBUG_CALL) : st.loc : raw body_loc(s, st.loc));
         if (p.line == last_line && p.name.i == last_name.i && st.sec.i == last_sec) { continue; }
         last_line = p.line;
@@ -118,7 +120,7 @@ func:code_lines = List<CodeLine>(Session->:s, FileId:main_file, List<StrId>->:fi
         int64:file = 0i64;
         while (file < (<-files).count && (<-files)[file].i != p.name.i) decreases (<-files).count - file { file += 1i64; }
         if (file == (<-files).count) { drop list_push(files, p.name); }
-        if (raw is_code(s, st.sec.i)) { drop list_push(@lines, CodeLine{ sec: st.sec.i, file: file, off: st.offset, line: p.line }); }
+        if (s.sections[st.sec.i].base.i == 0i64 && raw is_code(s, st.sec.i)) { drop list_push(@lines, CodeLine{ sec: st.sec.i, file: file, off: st.offset, line: p.line }); }
     }
     if ((<-files).count == 0i64) { drop list_push(files, s.files[main_file.i].path); }
     pass lines;

@@ -912,7 +912,7 @@ func:push_builtin = NIL(Session->:s, int64:which, Tok:t, List<Tok>->:dst, ExpId:
     int64:start = (<-dst).count;
     Loc:loc = raw placed(within, t.loc, start);
     if (which == BI_LINE) {
-        drop push_number(s, dst, (raw written_line(s, loc)) =>! uint64, loc, t.space_before);
+        drop push_number(s, dst, (raw written_line(s, raw shown_loc(s, loc))) =>! uint64, loc, t.space_before);
     } else if (which == BI_BITS) {
         drop push_number(s, dst, s.bits =>! uint64, loc, t.space_before);
     } else if (which == BI_SECTALIGN) {

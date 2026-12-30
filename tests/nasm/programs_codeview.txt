@@ -60,3 +60,15 @@ section .data
 dd 2
 %include "dat.inc"
 ;file dat.inc: dd 1\n
+=== a struc in another file win64
+;options -g
+%include "s.inc"
+section .text
+nop
+;file s.inc: struc s\n.a: resd 1\nendstruc\n
+=== a struc in another file win32
+;options -g
+%include "s.inc"
+section .text
+nop
+;file s.inc: struc s\n.a: resd 1\nendstruc\n

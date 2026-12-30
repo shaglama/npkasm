@@ -21,3 +21,26 @@ section .text|%line 5+1 t.asm|a: nop
 %ifidn __?DEBUG_FORMAT?__,cv8|section .data|db 1|%endif
 ~cv8-sections section foo code|c: nop|section .text|d: nop
 ~cv8-nofile section .text|%line 5+1 nofile.c|a: nop
+;; a dd with a floating-point number in it has another type; what a macro with .nolist does counts for its call
+section .data|x: dd 1.5
+section .data|x: times 4 dd 1.5
+section .data|x: dd 1,1.5
+section .data|x: dq 1.5
+section .data|x: dw 1.5
+section .data|x: dt 1.5
+section .data|x: do 1.5
+section .data|x: dd -1.5
+section .data|x: dd ?,1.5
+section .data|x: dd 2 dup (1,1.5)
+section .data|x: dd %(1.5)
+section .data|x: dd __Infinity__
+section .data|x: dd __float32__(1.5)
+%macro m 0.nolist|nop|nop|%endmacro|section .text|nop|m|nop
+%macro m 0.nolist|nop|n|nop|%endmacro|%macro n 0|nop|nop|%endmacro|section .text|m|nop
+%macro m 0|nop|n|nop|%endmacro|%macro n 0.nolist|nop|nop|%endmacro|section .text|m|nop
+~cv8-first-line nop|nop
+;; prefixes alone, and a db without a value
+section .text|a: rep|ret
+section .text|a: times 2 rep|ret
+section .data|a: db|section .text|nop
+section .data|a: dd|dw 5

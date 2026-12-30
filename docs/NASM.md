@@ -122,6 +122,7 @@ These are in `win64`, `win32` and `coff`, unless a format is named.
 | `coff-narrow` | `dw foo`, `mov ax, foo` (win64) | Writes a relocation for four bytes over two or one | An error: COFF has none that small |
 | `coff-distance` | `dq foo-$` (win64), `db foo-$`, `jmp short foo`, with `foo` elsewhere | Writes no bytes for it, and says nothing | An error |
 | `coff-equ` | `b equ foo+5`, then `dd b` or `dd foo`, with `foo` another file's | Asks the linker for a symbol `b`, which nobody has | `foo+5`, and `foo` |
+| `cv8-first-line` | `nop` in front of any `section` line (win64), with `-g` | Forgets the line of the first code in `.text`, when nothing has named that section | Has it |
 | `cv8-sections` | Code in another section than `.text`, with `-g` | Counts its lines as if they were in `.text` | A table for each section with code |
 | `coff-seg` | `mov ax, seg foo` (win64) | Writes the symbol's address, in too many bytes | An error: there are no segments |
 | `coff-bss` | `section x bss comdat=2:foo` | Writes the reserved bytes into the file | Leaves them out, as of any `bss` |
