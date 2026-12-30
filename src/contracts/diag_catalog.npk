@@ -232,7 +232,7 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == GEN_DEFECT) { pass "a defect in npkasm"; }
     if (code == CLI_USAGE) { pass "a wrong command line"; }
     if (code == CLI_OPTION) { pass "npkasm has no such option"; }
-    if (code == CLI_FORMAT) { pass "npkasm writes bin, elf64, elf32 and elfx32, and no other format"; }
+    if (code == CLI_FORMAT) { pass "npkasm has no such output format"; }
     if (code == CLI_LIMIT) { pass "there is no limit of this name"; }
     if (code == CLI_SAME_NAME) { pass "the output would have the source's own name, and gets another"; }
     if (code == OUT_OVER_SOURCE) { pass "this would be written over the source"; }

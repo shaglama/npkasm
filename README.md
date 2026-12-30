@@ -6,7 +6,7 @@ An x86 assembler that reads NASM's language, takes NASM's command line, and writ
 from scratch in [Nitpick](https://github.com/alternative-intelligence-cp/nitpick), without a look at NASM's source.
 
 - **16, 32 and 64-bit code**, with every instruction in NASM's list up to AVX-512, AVX10, AMX and APX.
-- **ELF objects and flat binaries**: `elf64`, `elf32`, `elfx32` and `bin`, with listings, linker maps, dependency files for `make`, and DWARF 5 or STABS debug information.
+- **ELF objects and flat binaries**: `elf64`, `elf32`, `elfx32`, `bin`, and Intel Hex and S-records, with listings, linker maps, dependency files for `make`, and DWARF 5 or STABS debug information.
 - **NASM's whole macro language**, and more: parameters with types, `%scope`, `%let` and `%for`.
 - **`%proc`** checks a function's stack and saved registers while it assembles, and writes the unwind information that debuggers and C++
   exceptions need.
@@ -41,8 +41,7 @@ text:   db      "hello", 0
 
 ## What's missing
 
-NASM's other output formats: `win32`, `win64`, `macho32`, `macho64`, `coff`, `obj`, `obj2`, `aout`, `aoutb`, `ieee`, `ith`, `srec`, `as86` and
-`dbg`. Everything else that differs is on purpose, and [NASM.md](docs/NASM.md) says why.
+NASM's other output formats: `win32`, `win64`, `macho32`, `macho64`, `coff`, `obj`, `obj2`, `aout`, `aoutb`, `ieee`, `as86` and `dbg`. Everything else that differs is on purpose, and [NASM.md](docs/NASM.md) says why.
 
 ## Build it
 

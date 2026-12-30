@@ -554,7 +554,7 @@ pub func:do_pragma = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:stop) 
         pass NIL;
     }
     bool:ours = raw tok_is(s, space, "output");
-    ours = ours || raw tok_is(s, space, s.opt.format_name + "") || raw tok_is(s, space, is (raw is_flat(s.opt.format)) : "bin" : (is (s.opt.format == OutFormat.ElfX32) : "elfx32" : "elf"));
+    ours = ours || raw tok_is(s, space, s.opt.format_name + "") || raw tok_is(s, space, raw pragma_name(s.opt.format)) || (s.opt.format == OutFormat.Elf32 && raw tok_is(s, space, "elf32"));
     int64:kw = raw keyword(s, what);
     if (ours && kw >= KW_PREFIX && kw <= KW_LPOSTFIX) { drop do_affix(s, toks, pos + 1i64, stop, kw); pass NIL; }
     if (raw tok_is(s, space, "list") && raw tok_is(s, what, "options")) {

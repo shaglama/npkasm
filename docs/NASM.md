@@ -42,8 +42,8 @@ program that is marked as a difference. So these tables can't go stale.
 
 ## What NASM has and npkasm hasn't
 
-- **Output formats other than `elf64`, `elf32`, `elfx32` and `bin`.** There is no `win32`, `win64`, `coff`, `macho32`, `macho64`, `obj`,
-  `obj2`, `aout`, `aoutb`, `as86`, `ieee`, `ith`, `srec` or `dbg`.
+- **Output formats other than `elf64`, `elf32`, `elfx32`, `bin`, `ith` and `srec`.** There is no `win32`, `win64`, `coff`, `macho32`, `macho64`,
+  `obj`, `obj2`, `aout`, `aoutb`, `as86`, `ieee` or `dbg`.
 
 `-F stabs` writes what NASM writes. `-F dwarf`, which `-g` stands for, doesn't try to: it's DWARF 5 with a line table that knows of macros, and
 NASM's is of an older version.

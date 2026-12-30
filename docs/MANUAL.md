@@ -100,6 +100,8 @@ has been deleted.
 | `-f` | | Begins in | Output's name |
 |---|---|---|---|
 | `bin` | A [flat binary](#flat-binaries): the bytes and nothing else | 16 bits | without an extension |
+| `ith` | A flat binary as Intel Hex, for ROM programmers | 16 bits | `.ith` |
+| `srec` | A flat binary as Motorola S-records | 16 bits | `.srec` |
 | `elf64` | An object for 64-bit Linux, the BSDs and others | 64 bits | `.o` |
 | `elf32`, `elf` | An object for 32-bit programs there | 32 bits | `.o` |
 | `elfx32` | 64-bit code with addresses of 32 bits (the x32 ABI) | 64 bits | `.o` |
@@ -358,6 +360,9 @@ taking room in the file. `section name start=address`, `follows=other`, `vstart=
 `section.name.start` and `section.name.vstart` are what came of it. `[map all file.map]` writes that down.
 
 There's nobody to fill in an address later, so an `extern` can't be used here.
+
+`-f ith` and `-f srec` take the same source and write it as text, each line with the address its bytes belong to. The gap between two sections isn't in there, so a
+ROM can have one part at 0 and its reset vector at `start=0xfffffff0`.
 
 ## Structures
 

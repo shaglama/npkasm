@@ -83,6 +83,17 @@ value:  dd 5
 pointer: dd value + 4, other - $
 """
 
+ROM = """
+        org  0x1fff0
+        bits 32
+start:  jmp  near far_away
+        times 700 db $-$$ & 0xff
+section .data align=64
+        dd   start, far_away
+section high start=0x30005
+far_away: ret
+"""
+
 LINES = """
 global _start
 section .text
@@ -134,6 +145,15 @@ def x32(folder):
     assert words == [5, symbols["value"] + 4, symbols["other"] - symbols["pointer"] & 0xffffffff], (words, symbols)
 
 
+def hex_files(folder, fmt, reader):
+    """objcopy makes of the text what -f bin writes."""
+    text = assemble(folder, "rom", ROM, fmt)
+    flat = folder / "rom.bin"
+    run(NPKASM, "-f", "bin", "-o", flat, folder / "rom.asm")
+    run(tool("objcopy", ["--version"], "2.46"), "-I", reader, "-O", "binary", text, folder / "back.bin")
+    assert (folder / "back.bin").read_bytes() == flat.read_bytes()
+
+
 def dwarf(folder, fmt, emulation):
     """-g in files with addresses of 4 bytes, before and after linking."""
     dump = tool("llvm-dwarfdump-20", ["--version"], VERSION)
@@ -159,6 +179,8 @@ def stabs(folder, fmt):
 CHECKS = {
     "elf32": lambda d: elf32(d),
     "elfx32": lambda d: x32(d),
+    "ith": lambda d: hex_files(d, "ith", "ihex"),
+    "srec": lambda d: hex_files(d, "srec", "srec"),
     "dwarf elf32": lambda d: dwarf(d, "elf32", "elf_i386"),
     "dwarf elfx32": lambda d: dwarf(d, "elfx32", "elf32_x86_64"),
     "stabs elf32": lambda d: stabs(d, "elf32"),

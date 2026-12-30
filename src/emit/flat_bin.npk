@@ -1,4 +1,5 @@
-// The flat binary (-f bin, doc 03 section 5; WP-28).
+// The flat binary (-f bin, doc 03 section 5; WP-28), and what -f ith and
+// -f srec have in common with it: everything but how the file is written.
 //
 // Sections with bytes go into the file one behind the other, .text first
 // and the others as they appear in the source, each on 4 bytes unless it
@@ -23,6 +24,7 @@ use "../parse/stmt.npk".*;
 use "../encode/x86_64.npk".*;
 use "../layout/data_bytes.npk".*;
 use "./map.npk".*;
+use "./hex_files.npk".*;
 
 // --- section.<name>.start and .vstart ------------------------------------------------
 
@@ -50,9 +52,15 @@ func:section_in = SecId(Session->:s, string:name, string:what) never fails {
 pub func:define_section_names = NIL(Session->:s) never fails {
     if (!(raw is_flat(s.opt.format))) { pass NIL; }
     for (int64:i in 1i64...s.syms.count) {
-        if (s.syms[i].kind != SymKind.Undef || (s.syms[i].said & SAID_USED) == 0u8) { continue; }
+        bool:open = s.syms[i].kind == SymKind.ExternSym || (s.syms[i].kind == SymKind.Undef && (s.syms[i].said & SAID_USED) != 0u8);
+        if (!open && !s.syms[i].defined) { continue; }
         string:name = raw name_of(s, s.syms[i].name);
+        if (!(raw reads_at(name, 0i64, "section."))) { continue; }
         SecId:sec = raw section_in(s, name, ".vstart");
+        if (!open) {
+            if (sec.i == 0i64 && (raw section_in(s, name, ".start")).i != 0i64) { drop err(s, s.syms[i].defined_at, SYN_REDEFINED, name + ", which says where a section is"); }
+            continue;
+        }
         if (sec.i == 0i64) {
             sec = raw section_in(s, name, ".start");
             if (sec.i == 0i64) { continue; }
@@ -181,6 +189,7 @@ func:start_of = uint64(Session->:s, int64:i) never fails {
 func:too_far = bool(Session->:s, int64:i, uint64:from) never fails {
     uint64:max_out = s.opt.limit_output_bytes =>! uint64;
     uint64:size = s.sections[i].size;
+    if (s.opt.format != OutFormat.Bin) { from = 0u64; }     // there the gaps take no room
     bool:machine = from > 2147483647u64 || size > 2147483647u64 - from;
     if (!machine && from + size <= max_out) { pass false; }
     drop fatal(s, NO_LOC, is (machine) : LAY_TOO_BIG : LIM_OUTPUT, raw name_of(s, s.sections[i].name));
@@ -312,6 +321,17 @@ func:patch_trouble = int64(BinPatch:p, uint64:val) never fails {
     pass is (as_signed || (val <= most && !p.is_signed)) : 0i64 : OUT_FIELD;
 };
 
+// The sections one behind the other, with zeros where nothing is said.
+func:write_picture = NIL(Session->:s, List<int64>->:order) never fails {
+    for (int64:oi in 0i64...(<-order).count) {
+        int64:si = (<-order)[oi];
+        if (s.sections[si].bytes.count == 0i64) { continue; }
+        for (int64:k in s.out_bytes.count...(s.sections[si].place =>! int64)) { drop list_push(@s.out_bytes, 0u8); discard(k); }
+        for (int64:k in 0i64...s.sections[si].bytes.count) { drop list_push(@s.out_bytes, s.sections[si].bytes[k]); }
+    }
+    pass NIL;
+};
+
 // `output` is the name of the file, for the map.
 pub func:emit_flat_bin = NIL(Session->:s, string:output) never fails {
     List<int64>:order = raw list_init::<int64>(s.sections.count);
@@ -321,13 +341,6 @@ pub func:emit_flat_bin = NIL(Session->:s, string:output) never fails {
     for (int64:i in 1i64...s.sections.count) {
         int64:of = s.sections[i].start_of.i;
         if (of != 0i64) { s.sections[i].address = origin +% s.sections[of].place; }
-    }
-    drop list_clear(@s.out_bytes);
-    for (int64:oi in 0i64...order.count) {
-        int64:si = order[oi];
-        if (s.sections[si].bytes.count == 0i64) { continue; }
-        for (int64:k in s.out_bytes.count...(s.sections[si].place =>! int64)) { drop list_push(@s.out_bytes, 0u8); discard(k); }
-        for (int64:k in 0i64...s.sections[si].bytes.count) { drop list_push(@s.out_bytes, s.sections[si].bytes[k]); }
     }
     for (int64:pi in 0i64...s.bin_patches.count) {
         BinPatch:p = s.bin_patches[pi];
@@ -343,11 +356,15 @@ pub func:emit_flat_bin = NIL(Session->:s, string:output) never fails {
             s.warn_set = p.warn_set => int64;
             drop err(s, p.loc, trouble, "");
         }
-        int64:at = (s.sections[p.sec.i].place + p.off) =>! int64;
+        int64:at = p.off =>! int64;
         for (int64:k in 0i64...p.width) {
-            s.out_bytes[at + k] = is (k >= 8i64) : 0u8 : ((val >> ((k * 8i64) =>! uint64)) =>! uint8);
+            s.sections[p.sec.i].bytes[at + k] = is (k >= 8i64) : 0u8 : ((val >> ((k * 8i64) =>! uint64)) =>! uint8);
         }
     }
+    drop list_clear(@s.out_bytes);
+    if (s.opt.format == OutFormat.Ith) { drop write_ith(s, @order, origin); }
+    else if (s.opt.format == OutFormat.Srec) { drop write_srec(s, @order, origin); }
+    else { drop write_picture(s, @order); }
     drop draw_map(s, origin, @order, @named, output);
     pass NIL;
 };
