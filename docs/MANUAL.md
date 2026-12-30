@@ -538,7 +538,8 @@ function is a [`%proc`](MACROS.md#proc), and checks its stack and registers on t
 `-l file` writes the source with the address and the bytes of each line next to it, just as NASM does. Bytes in `[ ]` are filled in by the linker,
 in `( )` too, as a distance. `-L` followed by letters gives more: `e` the lines after expansion, `m` macro calls with their arguments, `s`
 the definitions of single-line macros, `d` counts in decimal, `f` the bodies of `.nolist` macros, `F` what `[list -]` leaves out, and `+` all of it.
-In the source, `[list -]` leaves out the lines up to `[list +]`.
+In the source, `[list -]` leaves out the lines up to `[list +]`. Warnings and errors stand below their lines, and there's a listing even when
+nothing else is written because of them.
 
 ## Warnings and errors
 

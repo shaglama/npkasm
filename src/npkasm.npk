@@ -146,6 +146,15 @@ func:no_old_files = NIL(Session->:s, string:output) never fails {
     pass NIL;
 };
 
+// The listing of a source with errors, which has them below their lines. It
+// shows bytes only when nothing was wrong before those were written.
+func:list_errors = NIL(Session->:s) never fails {
+    if (s.opt.listing.len == 0i64 || s.defect) { pass NIL; }
+    drop emit_listing(s);
+    discard(raw put_file(s, s.opt.listing + "", @s.list_bytes));
+    pass NIL;
+};
+
 // Reads the source and assembles it, once. What's returned is the exit
 // code; Session.unsettled says that it has to be done again, and then
 // nothing has been written.
@@ -213,8 +222,11 @@ func:assemble_once = int32(Session->:s) never fails {
             drop emit_elf(s, main_file);
         }
     }
-    if (s.errors != 0i64) { drop no_old_files(s, out_name); }
-    if (s.errors != 0i64) { pass is (s.defect) : EXIT_DEFECT : EXIT_SOURCE; }
+    if (s.errors != 0i64) {
+        drop no_old_files(s, out_name);
+        drop list_errors(s);
+        pass is (s.defect) : EXIT_DEFECT : EXIT_SOURCE;
+    }
     pass raw write_files(s, out_name);
 };
 

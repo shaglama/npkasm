@@ -355,7 +355,7 @@ def check_one(td: Path, name: str, data: bytes, nasm: str):
     src = td / f"{name}.asm"
     src.write_bytes(data)
     try:
-        code, says, wrote = assemble(NPKASM, ["--no-gnu-stack"], src, td / "npkasm.o")
+        code, says, wrote = assemble(NPKASM, ["--no-gnu-stack", "-l", "npkasm.lst"], src, td / "npkasm.o")
         if code is None:
             return "FAIL", f"npkasm took more than {LIMIT_SECONDS}s"
         if code not in (0, 1):

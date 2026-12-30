@@ -411,7 +411,7 @@ def check_refusals(tmp):
     for src, flags, code in cases:
         r, out, lst = run_npk(tmp, src, *flags, list_name="case.lst")
         log = r.stdout + r.stderr
-        assert r.returncode == 1 and not out.exists() and not lst.exists(), (src, flags, r.returncode, log)
+        assert r.returncode == 1 and not out.exists() and " error: " in lst.read_text(), (src, flags, r.returncode, log)
         assert f"NPKASM-{code}" in log, (src, flags, code, log)
     return len(cases)
 

@@ -353,6 +353,7 @@ fixed int64:STALLED = 100i64;
 fixed int64:GIVE_UP = 1000i64;
 
 pub func:layout = NIL(Session->:s) never fails {
+    s.list_stmt = 0i64 - 1i64;
     if (raw is_omf(s.opt.format)) { drop settle_groups(s); }
     drop define_section_names(s);
     drop check_undefined(s);
@@ -544,6 +545,7 @@ pub func:materialize = NIL(Session->:s) never fails {
         else if (st.kind != StmtKind.Empty && st.kind != StmtKind.OrgStmt) { drop write_data(s, i, st); }
     }
     s.piece = 0i64;
+    s.list_stmt = 0i64 - 1i64;
     for (int64:i in 1i64...s.sections.count) {
         if (s.errors == 0i64 && s.sections[i].sec_type != SHT_NOBITS &&
             (s.sections[i].bytes.count =>! uint64) != s.sections[i].size) {

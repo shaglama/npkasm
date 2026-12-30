@@ -213,8 +213,7 @@ A source that uses one of these doesn't assemble with NASM.
 - **`.note.GNU-stack`.** npkasm adds this empty section to an ELF object. Without it a linker makes the program's stack
   executable, or warns. `--no-gnu-stack` leaves it out, and then the file is NASM's, byte for byte. An object that
   has the section already is left as it is.
-- **After errors** the output of an earlier run is deleted, as NASM does it, so that nothing goes on with it. npkasm deletes the
-  listing too, where NASM may write a part of one. `--keep-all` leaves everything there.
+- **After errors** the output of an earlier run is deleted, as NASM does it, so that nothing goes on with it. `--keep-all` leaves it there.
 - **The source** is never written over. NASM refuses only an `-o` or `-l` spelled as the source is: `-o ./a.asm a.asm` destroys it.
 - **`-E`** says which lines come from `--before`, `-D` and `-P`; NASM counts them to line 0 of the source.
 - **Include files** are looked for as NASM does it: from the current folder, then in each `-I` folder. If the file is in none of
@@ -242,7 +241,10 @@ A source that uses one of these doesn't assemble with NASM.
 
 - In npkasm directives like `section` and `struc` aren't macros. So `-Lm` and `-Le` show no expansion for them, and `-Ls` doesn't
   list their macros, nor the ones a `%use` package brings.
-- `-Lb`, `-Lp` and `-Lw` are accepted, and do nothing.
+- With errors in the source there's a listing too, with each error below its line. NASM writes one only when the errors come up in its
+  last pass; with `-Lp` it writes one in every pass, and npkasm needs no such option.
+- `-Lb` has nothing to show, because what a `%use` package brings is built in. `-Lw` tells NASM to write each line out at once; npkasm
+  writes the whole listing at the end.
 - Data in a NOBITS section shows no bytes, because none are written.
 
 ## Messages and warnings
@@ -256,8 +258,8 @@ A source that uses one of these doesn't assemble with NASM.
 - npkasm warns where NASM is silent: when a `section` line of a COFF file has a word that means nothing there, when a 64-bit displacement is cut, when an address doesn't fit where a flat binary holds it,
   when a comparison of two numbers 2^63 or more apart gives the wrong sign, and when something at a line's end is ignored.
 - NASM's classes `directive-garbage-eol`, `forward`, `label-redef-late`, `phase`, `pragma-empty`, `pragma-na`,
-  `prefix-badmode-o64`, `prefix-bnd` and `section-alignment-rounded` can be named, but npkasm gives no such warning: what
-  they are about is an error, or can't happen.
+  `prefix-badmode-o64` and `prefix-bnd` can be named, but npkasm gives no such warning: what they are about is an error, or
+  can't happen.
 
 ## What only npkasm has
 
