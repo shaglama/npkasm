@@ -80,7 +80,7 @@ The tests compare npkasm with other tools rather than with files that somebody o
 |---|---|
 | `tests/nasm/compare.py` | More than 16,000 small programs through both assemblers: files, warnings and what they print must be the same. `--as elf32` takes them all through another output format |
 | `tests/formats.py` | The other output formats: linked, run where that's possible, and their debug information read |
-| `tests/real.py` | Ten projects that were written for NASM: the same objects, listings and warnings. It fetches what it needs of them the first time |
+| `tests/real.py` | Fourteen projects that were written for NASM: the same objects, listings, debug information and warnings. It fetches what it needs of them the first time |
 | `tests/diff_nasm.py` | Random instructions from every row of the instruction table, and random programs, against NASM |
 | `tests/diff_macros.py` | Random macro programs against NASM |
 | `tests/llvm_decode.py` | Whether LLVM reads the instructions as they were meant |

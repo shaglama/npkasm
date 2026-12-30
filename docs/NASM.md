@@ -28,7 +28,7 @@ Five suites compare the two tools with each other, and look at the whole output 
 | Suite | What it compares |
 |---|---|
 | [tests/nasm](../tests/nasm) | Thousands of small programs, one behaviour each: the preprocessor, data, sections, symbols, addresses, layout |
-| [tests/real.py](../tests/real.py) | Those projects, each at a commit of its own: 947 files, or with `--all` every one |
+| [tests/real.py](../tests/real.py) | Those projects, each at a commit of its own: 1,336 files, or with `--all` every one |
 | [tests/diff_nasm.py](../tests/diff_nasm.py) | Random instructions in 16, 32 and 64-bit code, from every row of the instruction table, and random programs |
 | [tests/diff_macros.py](../tests/diff_macros.py) | Random programs for the preprocessor: joined words, macros in macros, contexts, strings, calls with too few arguments and loose braces |
 | [tests/at17_list.py](../tests/at17_list.py) | Listings, line by line, with each set of `-L` flags |
