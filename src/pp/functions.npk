@@ -83,6 +83,11 @@ func:arg_text = NIL(Session->:s, FnArgs->:args, int64:a, int64->:off, int64->:le
     pass NIL;
 };
 
+// The same for one that can be left out, or be empty.
+func:arg_or = int64(Session->:s, FnArgs->:args, int64:a, int64:usual, Loc:loc) never fails {
+    pass is (a < args.count.count && args.count[a] > 0i64) : raw arg_number(s, args, a, loc) : usual;
+};
+
 func:arg_number = int64(Session->:s, FnArgs->:args, int64:a, Loc:loc) never fails {
     List<Tok>:one = raw list_init::<Tok>(8i64);
     for (int64:k in 0i64...args.count[a]) { drop list_push(@one, args.toks[args.first[a] + k]); }
@@ -361,7 +366,7 @@ func:apply_function = NIL(Session->:s, int64:fn, FnArgs->:args, Tok:t, List<Tok>
         (4i64) {
             drop arg_text(s, args, 0i64, @off, @len);
             int64:from = raw arg_number(s, args, 1i64, t.loc);
-            int64:want = is (n == 3i64) : raw arg_number(s, args, 2i64, t.loc) : 0i64 - 1i64;
+            int64:want = raw arg_or(s, args, 2i64, 0i64 - 1i64, t.loc);
             int64:start = 0i64;
             int64:take = 0i64;
             drop substr_range(len, from, want, @start, @take);
@@ -400,8 +405,8 @@ func:apply_function = NIL(Session->:s, int64:fn, FnArgs->:args, Tok:t, List<Tok>
         },
         (10i64) {
             uint64:v = (raw arg_number(s, args, 0i64, t.loc)) =>! uint64;
-            int64:digits = is (n >= 2i64) : raw arg_number(s, args, 1i64, t.loc) : 0i64 - 1i64;
-            int64:base = is (n >= 3i64) : raw arg_number(s, args, 2i64, t.loc) : 10i64;
+            int64:digits = raw arg_or(s, args, 1i64, 0i64 - 1i64, t.loc);
+            int64:base = raw arg_or(s, args, 2i64, 10i64, t.loc);
             int64:made = s.text.count;
             if (!(raw push_based(s, v, digits, base))) { drop err(s, t.loc, MAC_SYNTAX, "%num's base is 2 to 64"); }
             drop push_string(s, dst, made, t.loc);
@@ -417,15 +422,15 @@ func:apply_function = NIL(Session->:s, int64:fn, FnArgs->:args, Tok:t, List<Tok>
         },
         (12i64) {
             List<uint8>:bytes = raw list_init::<uint8>(8i64);
-            for (int64:a in 0i64...n) { drop list_push(@bytes, ((raw arg_number(s, args, a, t.loc)) & 255i64) =>! uint8); }
+            for (int64:a in 0i64...n) { if (args.count[a] > 0i64) { drop list_push(@bytes, ((raw arg_number(s, args, a, t.loc)) & 255i64) =>! uint8); } }
             int64:made = s.text.count;
             for (int64:k in 0i64...bytes.count) { drop list_push(@s.text, bytes[k]); }
             drop push_string(s, dst, made, t.loc);
         },
         (13i64) {
             drop arg_text(s, args, 0i64, @off, @len);
-            int64:from = is (n >= 2i64) : raw arg_number(s, args, 1i64, t.loc) : 1i64;
-            int64:want = is (n >= 3i64) : raw arg_number(s, args, 2i64, t.loc) : 1i64;
+            int64:from = raw arg_or(s, args, 1i64, 1i64, t.loc);
+            int64:want = raw arg_or(s, args, 2i64, 1i64, t.loc);
             int64:start = 0i64;
             int64:take = 0i64;
             drop substr_range(len, from, want, @start, @take);

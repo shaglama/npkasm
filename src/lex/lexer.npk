@@ -287,7 +287,10 @@ func:lex_percent = int64(Session->:s, int64:base_at, int64:pos, int64:stop, Tok-
             if (s.text[base_at + i] == 58u8) {
                 i += 1i64;
                 int64:b = 0i64;
-                if (raw read_param(s, base_at, @i, close, @b) && i == close) {
+                while (i < close && raw is_space(s.text[base_at + i])) decreases close - i { i += 1i64; }
+                bool:read = raw read_param(s, base_at, @i, close, @b);
+                while (i < close && raw is_space(s.text[base_at + i])) decreases close - i { i += 1i64; }
+                if (read && i == close) {
                     t.kind = TokKind.ParamRange;
                     t.num = raw range_num(a, b);
                     t.text_len = after - pos;

@@ -102,3 +102,5 @@ extern a|mov eax,[ebx+a+2 wrt ..got]
 %use masm|proc foo near|nop|foo endp
 bits 32|%use smartalign|alignmode generic, 1000|times 7 db 0|align 128|nop
 bits 32|%use smartalign|alignmode generic, 1000|times 113 db 0|align 128|nop
+;; nothing behind the colon says nothing
+common a 50:,b 4

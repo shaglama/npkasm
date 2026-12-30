@@ -2162,6 +2162,21 @@ db %realpath("a" b)
 %defstr x 2.x|db x
 db 2.x
 mov ax, 2.x
+;; an argument that can be left out can be empty too
+%defstr x %substr("abc",2,)|db x
+%defstr x %substr("abc", 1 , )|db x
+%defstr x %num(10,,16)|db x
+%defstr x %num(10,5,)|db x
+%defstr x %num(10,,)|db x
+%defstr x %ord("abc",)|db x
+%defstr x %ord("abc",2,)|db x
+%defstr x %chr(,65,,66)|db x
+%defstr x %substr("abc",,1)|db x
+%defstr x %num(,5)|db x
+;; spaces in a range of parameters
+%macro m 1-*|%defstr x %{1: -1 }|db x|%endmacro|m a,{b c},d
+%macro m 1-*|%defstr x %{-1:1	}|db x|%endmacro|m a,{b c},d
+%macro m 1-*|%defstr x %{1:  2}x|db x|%endmacro|m a,{b c},d
 ;; %substr reads its second number from behind the token after the first
 %substr z "abc" 1 x,2|db z
 ^%substr z "abc" 1 x 2|db z

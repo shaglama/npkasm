@@ -646,7 +646,7 @@ xacquire
 xrelease
 bnd
 nobnd
-~notrack notrack
+notrack
 wait
 a16
 a32
@@ -1030,7 +1030,7 @@ a: xacquire
 a: xrelease
 a: bnd
 a: nobnd
-~notrack a: notrack
+a: notrack
 a: wait
 a: a16
 a: a32

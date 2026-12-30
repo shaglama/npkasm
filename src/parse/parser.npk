@@ -260,6 +260,11 @@ func:do_insn = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, SymId:l
         pos += 1i64;
         break;
     }
+    if (m.i == 0i64 && (insn.prefixes & PFX_NOTRACK) != 0i32) {         // unlike the others it's nothing by itself
+        drop err(s, loc, SYN_UNKNOWN, "notrack");
+        drop place_label(s, label, loc);
+        pass NIL;
+    }
     insn.mnem = m;
     if ((insn.prefixes & (PFX_TAKEN | PFX_NOTTAKEN)) != 0i32) {
         bool:both = (insn.prefixes & PFX_TAKEN) != 0i32 && (insn.prefixes & PFX_NOTTAKEN) != 0i32;
@@ -421,8 +426,8 @@ func:parse_rest = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) neve
         if (!colon) {
             // NASM's directives are macros, so one without its words is a
             // name like any other.
-            bool:wordless = after >= stop && !labelled && (raw takes_words(kw) || kw == KW_WEAK);
-            if (wordless && kw != KW_WEAK) { drop err(s, t.loc, MAC_NEAR, raw tok_text(s, t)); }
+            bool:wordless = after >= stop && !labelled && (raw takes_words(kw) || kw == KW_WEAK || kw == KW_NOTRACK);
+            if (wordless && kw != KW_WEAK && kw != KW_NOTRACK) { drop err(s, t.loc, MAC_NEAR, raw tok_text(s, t)); }
             if (kw == KW_INCBIN) { wordless = false; }
             bool:named = !labelled && kw != KW_NOTRACK && raw is_free(s, t) && raw starts_statement(s, raw peek(toks, after, stop));
             if (labelled || (!wordless && !named && raw starts_statement(s, t))) { break; }

@@ -214,3 +214,6 @@ section .data|a:|b:|c:|d: dq 1|m: dq 2|k: dq 3|section .text|dq a, b
 a:|b:|c:|mov rax,[rel a wrt ..gotpcrel]
 section .data|a: dq 1|b equ a+2|c equ a+2|section .text|dq a+2, a+3
 section .data|a: dq 1,2|b: dq 3|section .text|x: nop|t: dd a+4-x, a+4-t, b-t
+;lines win64,macho64,elf32
+;; nothing behind the colon says nothing
+common a 50:,b 4

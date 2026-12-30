@@ -3243,3 +3243,11 @@ cpu none|bits 64|aesenc xmm1,xmm2
 cpu none|bits 64|popcnt eax,eax
 cpu x64:
 cpu x86|bits 64
+;; before the 386 a far conditional jump is two, and bnd goes with neither
+cpu 8086|bnd jz $+1000
+cpu 8086|nobnd jz $+1000
+cpu 286|bnd jz $
+cpu 8086|default bnd|jz $+1000|jz $
+cpu 8086|jz $+1000
+notrack|jmp notrack
+x notrack
