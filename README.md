@@ -64,6 +64,7 @@ build/npkasm --help
 python3 tests/all.py                    # everything, some minutes
 python3 tests/all.py at16 layout        # only the gates with one of these in their name
 python3 tests/all.py -x at02_nikos      # everything but that one
+python3 tests/all.py --part 1/3         # a third of it, when three machines share the work
 ```
 
 GitHub runs everything but `at02_nikos` for each pull request and each push to `main`: hosted runners don't have NIKOS. The

@@ -17,6 +17,12 @@ concurrency:
   cancel-in-progress: true
 jobs:
   gates:
+    # tests/all.py deals the gates out, each to one part.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/3", "2/3", "3/3"]
+    name: gates ${{ matrix.part }}
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
@@ -32,4 +38,4 @@ jobs:
       - name: Set up the pinned tools
         run: .github/ci/setup-tools.sh
       - name: Gates
-        run: python3 tests/all.py -j 4 -x at02_nikos
+        run: python3 tests/all.py -j 4 -x at02_nikos --part ${{ matrix.part }}
