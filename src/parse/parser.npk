@@ -347,7 +347,7 @@ func:parse_statement = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop,
             if (!two || (kw != KW_SECTION && kw != KW_SEGMENT)) { stop -= 1i64; }
         }
         if (s.sane_empty && kw == KW_SECTALIGN) { drop err(s, (<-toks)[stop - 1i64].loc, SYN_NEWLINE, ""); pass NIL; }
-        if (s.sane_empty && !fills && kw != KW_STRUC && kw != KW_ISTRUC && !(kw >= KW_GLOBAL && kw <= KW_COMMON)) { stop -= 1i64; }
+        if (s.sane_empty && !fills && kw != KW_SECTION && kw != KW_SEGMENT && kw != KW_STRUC && kw != KW_ISTRUC && !(kw >= KW_GLOBAL && kw <= KW_COMMON)) { stop -= 1i64; }
     }
     if (kw == KW_INCBIN) { drop do_incbin(s, toks, pos, stop, label, times, loc); pass NIL; }
     if (times.i != 0i64) {

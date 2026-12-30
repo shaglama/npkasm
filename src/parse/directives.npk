@@ -10,6 +10,7 @@ use "../contracts/tokens.npk".*;
 use "../contracts/encoder_spec.npk".*;
 use "../contracts/ast.npk".*;
 use "../contracts/diag_catalog.npk".*;
+use "../contracts/formats.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
 use "../source/limits.npk".*;
@@ -129,8 +130,9 @@ func:elf_flag = bool(Session->:s, Tok:t, Attrs->:a) never fails {
 // of these words from its start as the source has, `len` characters at
 // `off`. 0 when it's none of them.
 func:entry_size = int64(Session->:s, int64:off, int64:len) never fails {
+    int64:pointer = raw pointer_size(s.opt.format);
     string[11]:words = ["byte", "word", "dword", "pointer", "qword", "tbyte", "tword", "oword", "xword", "yword", "zword"];
-    int64[11]:sizes = [1i64, 2i64, 4i64, 8i64, 8i64, 10i64, 10i64, 16i64, 16i64, 32i64, 64i64];
+    int64[11]:sizes = [1i64, 2i64, 4i64, pointer, 8i64, 10i64, 10i64, 16i64, 16i64, 32i64, 64i64];
     for (int64:i in 0i64...11i64) {
         if (len > words[i].len) { continue; }
         string:start = string_slice(words[i], 0i64, len) ?| "";
@@ -201,7 +203,7 @@ func:elf_attrs = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:stop, SecI
     drop elf_words(s, toks, from, stop, @a);
     bool:merge = (a.flags & SHF_MERGE) != 0u64;
     if (a.step_align == 0i64 && (a.pointers || (merge && (a.flags & SHF_STRINGS) != 0u64))) {
-        a.step = is (a.pointers) : 8i64 : 1i64;
+        a.step = is (a.pointers) : raw pointer_size(s.opt.format) : 1i64;
         a.step_align = a.step;
     }
     int64:align = is (a.align != 0i64) : a.align : a.step_align;
@@ -297,7 +299,8 @@ func:do_section = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:
     int64:from = pos;
     if (pos >= stop) { drop wrong(s, raw peek(toks, pos, stop), "a section name was wanted here"); pass NIL; }
     StrId:name = raw joined_name(s, toks, @pos, stop, true);
-    if (s.opt.format == OutFormat.Elf64 && (raw name_reads(s, name, ".strtab") || raw name_reads(s, name, ".shstrtab") || raw name_reads(s, name, ".symtab"))) {
+    bool:flat = raw is_flat(s.opt.format);
+    if (!flat && (raw name_reads(s, name, ".strtab") || raw name_reads(s, name, ".shstrtab") || raw name_reads(s, name, ".symtab"))) {
         drop wrong(s, (<-toks)[from], "an object file has a section of its own by this name");
         pass NIL;
     }
@@ -305,7 +308,7 @@ func:do_section = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:
     SecId:sec = raw ensure_section(s, name);
     drop go_to_section(s, sec);
     if (fresh) { s.sections[sec.i].loc = loc; }
-    if (s.opt.format == OutFormat.Bin) { drop bin_attrs(s, toks, pos, stop, sec); } else { drop elf_attrs(s, toks, pos, stop, sec, loc); }
+    if (flat) { drop bin_attrs(s, toks, pos, stop, sec); } else { drop elf_attrs(s, toks, pos, stop, sec, loc); }
     s.sections[sec.i].has_attrs = true;
     if (!bracketed) {
         s.sect_sec = sec;
@@ -393,11 +396,12 @@ func:name_here = Tok(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never
 func:do_names = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, int64:kw) never fails {
     if (pos >= stop) { drop wrong(s, raw peek(toks, pos, stop), "a name was wanted here"); pass NIL; }
     bool:typed = false;
+    bool:typeless = raw is_flat(s.opt.format);
     while (pos < stop) unbounded {              // each turn takes a name
         Tok:t = raw name_here(s, toks, pos, stop);
         if (t.kind != TokKind.Ident) { drop wrong(s, t, "a name was wanted here"); pass NIL; }
         pos += 1i64;
-        if (s.opt.format == OutFormat.Elf64 && (raw wrt_word(s, t)) >= 0i64) { drop refuse_special(s, t); }
+        if (!typeless && (raw wrt_word(s, t)) >= 0i64) { drop refuse_special(s, t); }
         SymId:sym = raw symbol_for(s, t);
         uint8:said = s.syms[sym.i].said;
         if (kw == KW_GLOBAL || kw == KW_WEAK) {
@@ -423,10 +427,9 @@ func:do_names = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, int64:
         typed = (raw peek(toks, pos, stop)).kind == TokKind.Colon;
         if (typed) { pos += 1i64; }
         bool:empty = pos >= stop || (raw peek(toks, pos, stop)).kind == TokKind.Comma;
-        bool:typeless = s.opt.format == OutFormat.Bin;
         if (typed && !empty && typeless && kw == KW_REQUIRED) { drop err(s, t.loc, OUT_NOT_IN_BIN, "a symbol's type"); pass NIL; }
         if (typed && !empty && typeless) { s.syms[sym.i].said = s.syms[sym.i].said | SAID_TYPED; }
-        if (typed && s.opt.format == OutFormat.Elf64) { drop symbol_attrs(s, toks, @pos, stop, sym, kw != KW_EXTERN); }
+        if (typed && !typeless) { drop symbol_attrs(s, toks, @pos, stop, sym, kw != KW_EXTERN); }
         if (typed && (typeless || kw == KW_EXTERN)) {
             // What else is said of a symbol of another file is for that file to say.
             while (pos < stop && (raw peek(toks, pos, stop)).kind != TokKind.Comma) decreases stop - pos { pos += 1i64; }
@@ -444,7 +447,7 @@ func:do_names = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, int64:
 
 // common name size[:align]
 func:do_common = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
-    if (s.opt.format == OutFormat.Bin) { drop err(s, (raw peek(toks, pos, stop)).loc, OUT_NOT_IN_BIN, "common"); pass NIL; }
+    if (raw is_flat(s.opt.format)) { drop err(s, (raw peek(toks, pos, stop)).loc, OUT_NOT_IN_BIN, "common"); pass NIL; }
     if (pos >= stop) { drop wrong(s, raw peek(toks, pos, stop), "a name was wanted here"); }
     while (pos < stop) unbounded {              // each turn takes a name
         Tok:t = raw name_here(s, toks, pos, stop);
@@ -551,8 +554,7 @@ pub func:do_pragma = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:stop) 
         pass NIL;
     }
     bool:ours = raw tok_is(s, space, "output");
-    if (s.opt.format == OutFormat.Bin) { ours = ours || raw tok_is(s, space, "bin"); }
-    else { ours = ours || raw tok_is(s, space, "elf64") || raw tok_is(s, space, "elf"); }
+    ours = ours || raw tok_is(s, space, s.opt.format_name + "") || raw tok_is(s, space, is (raw is_flat(s.opt.format)) : "bin" : (is (s.opt.format == OutFormat.ElfX32) : "elfx32" : "elf"));
     int64:kw = raw keyword(s, what);
     if (ours && kw >= KW_PREFIX && kw <= KW_LPOSTFIX) { drop do_affix(s, toks, pos + 1i64, stop, kw); pass NIL; }
     if (raw tok_is(s, space, "list") && raw tok_is(s, what, "options")) {
@@ -796,7 +798,7 @@ pub func:run_directive = NIL(Session->:s, List<Tok>->:toks, int64:kw, int64:pos,
             else if (kw >= KW_PREFIX && kw <= KW_LPOSTFIX) { drop do_affix(s, toks, pos, stop, kw); }
             else if (kw == KW_PRAGMA) { drop do_pragma(s, toks, pos, stop); }
             else if (kw == KW_MAP) {
-                if (s.opt.format != OutFormat.Bin) { drop err(s, loc, SYN_UNKNOWN, "map"); } else { drop do_map(s, toks, pos, stop); }
+                if (!(raw is_flat(s.opt.format))) { drop err(s, loc, SYN_UNKNOWN, "map"); } else { drop do_map(s, toks, pos, stop); }
             }
             else if (kw == KW_OSABI) { drop do_osabi(s, toks, pos, stop); }
             else if (kw == KW_DEBUG && (raw name_here(s, toks, pos, stop)).kind != TokKind.Ident) {

@@ -77,7 +77,7 @@ pub fixed int64:HINT_LOST = 3i64;
 // --- effective addresses and operands ----------------------------------------
 
 #[derive(Copy)]
-pub enum:WrtKind = { None; Plt; Got; GotPc; GotOff; Sym; GotTpOff; TpOff; };
+pub enum:WrtKind = { None; Plt; Got; GotPc; GotOff; Sym; GotTpOff; TpOff; TlsIe; };
 
 // A displacement whose width the source fixed: Free lets layout choose.
 #[derive(Copy)]

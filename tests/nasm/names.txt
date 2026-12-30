@@ -1260,7 +1260,7 @@ dw org|$org equ 5
 ;lines bin
 ;; org and osabi, each a directive of one format
 ^dw org|$org equ 5
-osabi|jmp osabi
+^[elf32,elf64,elfx32] osabi|jmp osabi
 org:
 org nop
 org: nop

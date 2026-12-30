@@ -1073,6 +1073,7 @@ extern foo
 extern foo
  mov rax,[foo wrt ..tlsie]
 === mov eax,[foo wrt ..tlsie]
+;differs[elf32]: tls-type
 extern foo
  mov eax,[foo wrt ..tlsie]
 === mov rax,[rbx+foo wrt ..tlsie]
@@ -1082,15 +1083,18 @@ extern foo
 extern foo
  mov rax, foo wrt ..tlsie
 === mov eax, foo wrt ..tlsie
+;differs[elf32]: tls-type
 extern foo
  mov eax, foo wrt ..tlsie
 === lea rax,[rel foo wrt ..tlsie]
 extern foo
  lea rax,[rel foo wrt ..tlsie]
 === dq foo wrt ..tlsie
+;differs[elf32]: tls-type
 extern foo
  dq foo wrt ..tlsie
 === dd foo wrt ..tlsie
+;differs[elf32]: tls-type
 extern foo
  dd foo wrt ..tlsie
 === dw foo wrt ..tlsie
@@ -1112,6 +1116,7 @@ extern foo
 extern foo
  push qword foo wrt ..tlsie
 === call [rel foo wrt ..tlsie]
+;differs[elf32]: tls-type
 extern foo
  call [rel foo wrt ..tlsie]
 === call foo wrt ..tpoff
@@ -1149,6 +1154,7 @@ extern foo
 extern foo
  lea rax,[rel foo wrt ..tpoff]
 === dq foo wrt ..tpoff
+;differs[elf32]: wrt-tpoff
 extern foo
  dq foo wrt ..tpoff
 === dd foo wrt ..tpoff
@@ -1175,6 +1181,7 @@ extern foo
 extern foo
  push qword foo wrt ..tpoff
 === call [rel foo wrt ..tpoff]
+;differs[elf32]: wrt-tpoff
 extern foo
  call [rel foo wrt ..tpoff]
 === call foo wrt ..bogus

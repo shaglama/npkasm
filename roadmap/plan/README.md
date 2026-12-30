@@ -38,4 +38,5 @@ language, and npkasm now does everything as NASM 3.01 does, unless [docs/NASM.md
 | `%include` looks next to the asking file first | In the current folder and those of `-I` first, as NASM does |
 | The options and limits of doc 00 | [docs/MANUAL.md](../../docs/MANUAL.md#limits) |
 | `flat_bin_list.npk` | `flat_bin.npk`, `listing.npk` and `map.npk` |
+| `elf64.npk` | `elf.npk`, which writes ELF32 as well |
 | Comparison with NASM 2.16.01 | With 3.01 |

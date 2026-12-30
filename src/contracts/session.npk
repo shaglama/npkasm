@@ -15,12 +15,11 @@ use "./tokens.npk".*;
 use "./encoder_spec.npk".*;
 use "./ast.npk".*;
 use "./diag_catalog.npk".*;
-
-#[derive(Copy)]
-pub enum:OutFormat = { Elf64; Bin; };
+use "./formats.npk".*;
 
 pub struct:Options = {
     OutFormat:format;
+    string:format_name;         // as -f gave it
     string:input;
     string:output;
     string:listing;
@@ -36,7 +35,9 @@ pub struct:Options = {
     bool:tasm;                  // -t
     bool:no_eh_frame;
     bool:no_gnu_stack;
-    int64:debug_macros;         // 0 the call's line, 1 the body's line
+    DebugFormat:debug_format;   // what -g writes
+    string:debug_name;          // -F's word or -g's, in lower case; "" for the format's own choice
+    int64:debug_macros;         // whose line a macro's instructions have: DEBUG_CALL, DEBUG_BODY, or 0 when it wasn't said
     bool:json_diag;
     int64:messages_to;          // TO_STDERR, TO_STDOUT (-s) or TO_FILE (-Z)
     string:messages;            // the file of -Z
@@ -77,6 +78,9 @@ pub struct:Options = {
     int64:limit_output_bytes;
     int64:limit_errors;
 };
+
+pub fixed int64:DEBUG_BODY = 1i64;
+pub fixed int64:DEBUG_CALL = 2i64;
 
 pub fixed int64:TO_STDERR = 0i64;
 pub fixed int64:TO_STDOUT = 1i64;
@@ -190,6 +194,7 @@ pub struct:Again = { SymId:sym; StmtId:stmt; ExprId:equ; bool:label; Loc:loc; };
 pub struct:Expansion = {
     MacroId:which;
     Loc:loc;            // where it was called
+    Loc:body;           // the line of the macro's body it came from, or NO_LOC for a single-line one
     int64:first;
     int64:count;
 };
@@ -381,15 +386,19 @@ pub struct:AuxFixup = {
     int64:addend;
 };
 
-// One generated unwind or debug section handed to elf64.npk.
+// One generated unwind or debug section handed to elf.npk.
 pub struct:AuxSection = {
     string:name;
+    int64:part;         // 0, or AUX_STAB for a table that belongs to the AUX_STABSTR behind it
     int64:sec_type;
     uint64:flags;
     int64:align;
     int64:entsize;
     List<uint8>:bytes;
 };
+
+pub fixed int64:AUX_STAB = 1i64;
+pub fixed int64:AUX_STABSTR = 2i64;
 
 // What the last reading of the source had found a name to be: a place, or
 // a plain number.
@@ -657,7 +666,7 @@ pub func:new_session = Session(move Options:opt) never fails {
         reg: 0i32, mnem: 0i32, stmt: 0i32, word: 0i32 });
     drop list_push(@s.syms, NEW_SYM);
     drop list_push(@s.macros, NO_MACRO_DEF);
-    drop list_push(@s.exps, Expansion{ which: NO_MACRO, loc: NO_LOC, first: 0i64, count: 0i64 });
+    drop list_push(@s.exps, Expansion{ which: NO_MACRO, loc: NO_LOC, body: NO_LOC, first: 0i64, count: 0i64 });
     List<uint8>:no_bytes = raw list_init::<uint8>(1i64);
     drop list_push(@s.sections, Section{
         name: NO_STR, base: NO_EXPR, named: false, has_attrs: false, order: 0i64 - 1i64, sec_type: 0i64, flags: 0u64,

@@ -174,6 +174,17 @@ pub func:written_loc = Loc(Session->:s, Loc:loc) never fails {
     pass l;
 };
 
+// The line a token came from: of a macro's body when it's out of one, even if
+// it was an argument there, or else of the source.
+pub func:body_loc = Loc(Session->:s, Loc:loc) never fails {
+    Loc:l = loc;
+    while (raw is_expansion(l)) unbounded {     // each one was made before the one it leads to
+        Expansion:e = s.exps[(raw loc_exp(l)).i];
+        l = is (e.body.v != 0i64) : e.body : e.loc;
+    }
+    pass l;
+};
+
 pub func:written_line = int64(Session->:s, Loc:loc) never fails {
     pass (raw place_of(s, raw written_loc(s, loc))).line;
 };

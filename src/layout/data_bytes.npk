@@ -9,6 +9,7 @@ use "../contracts/session.npk".*;
 use "../contracts/encoder_spec.npk".*;
 use "../contracts/ast.npk".*;
 use "../contracts/diag_catalog.npk".*;
+use "../contracts/formats.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
 use "../source/pool.npk".*;
@@ -185,7 +186,7 @@ func:alignment_ok = bool(Session->:s, int64:a, Loc:loc) never fails {
 
 func:raise_align = NIL(Session->:s, SecId:sec, int64:a) never fails {
     if (a < 1i64 || (a & (a - 1i64)) != 0i64 || s.sections[sec.i].base.i != 0i64) { pass NIL; }
-    bool:first = s.opt.format == OutFormat.Bin && !s.sections[sec.i].asked_align;
+    bool:first = raw is_flat(s.opt.format) && !s.sections[sec.i].asked_align;
     if (first || a > s.sections[sec.i].align) { s.sections[sec.i].align = a; }
     s.sections[sec.i].asked_align = true;
     pass NIL;
@@ -242,7 +243,7 @@ func:write_value = NIL(Session->:s, int64:stmt_id, Stmt:st, uint64:at, DataItem:
         if (v.bits > top && v.bits < bottom) { drop err(s, it.loc, EXP_RANGE, ""); }
     }
     if (it.wrt != WrtKind.None || !known) {
-        if (s.opt.format == OutFormat.Elf64) {
+        if (!(raw is_flat(s.opt.format))) {
             drop data_fixup(s, st.sec, at, width, v, it.wrt, it.loc);
         } else if (it.wrt != WrtKind.None) { drop err(s, it.loc, OUT_NOT_IN_BIN, "wrt"); }
         else {

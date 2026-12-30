@@ -1,0 +1,104 @@
+;lines elf32,elfx32
+;; relocations: the kinds, their addends, and what 32-bit addresses can't have
+extern e|global g|section .text|g: mov eax,[e]|call e|jmp g|call e+4|mov eax,g+3|section .data|x: dd g, e, e+5, x|dw e|db e|dq e|dd e-$|section .init_array|dd g|foo equ 5|section .note|db 1
+extern e|global g|section .text|g: mov eax,[e wrt ..got]|call e wrt ..plt|add ebx,_G wrt ..gotpc|dd e wrt ..sym,g wrt ..sym|extern _G
+global g|g: lea eax,[g wrt ..gotoff]
+extern e|dq e-5
+extern e|dq e-5|dd e|section b pointer|dd 1
+global a|a: nop|dw a-5
+dq x-$|x:
+extern e|dq e-$
+extern e|dt e
+extern e|do e
+extern e|dq e wrt ..got
+extern e|dq e wrt ..plt
+extern e|dq e wrt ..gotpc
+x: dq x wrt ..gotoff
+x: dw x wrt ..gotoff
+~tls-type[elf32] extern e|dq e wrt ..tlsie
+extern e|dw e wrt ..sym
+extern e|dw e wrt ..got
+extern e|db e wrt ..plt
+extern e|call e wrt ..tlsie
+extern e|call e wrt ..got
+extern e|call e wrt ..gotpc
+extern e|dd e+4 wrt ..got
+~wrt-here x: dd x wrt ..got
+extern e|dd e-$ wrt ..plt
+extern e|dd e-$ wrt ..got
+extern e|dd e-$ wrt ..gotpc
+extern e|dd e-$ wrt ..sym
+~tls-type[elfx32] extern e|dd e-$ wrt ..gottpoff
+extern e|dd e-$ wrt ..gotoff
+extern e|dw e-$ wrt ..plt
+extern e|dd e+1-$ wrt ..plt
+extern e|call e+4 wrt ..plt
+extern e|call e wrt ..sym
+~wrt-distance[elfx32] extern a|nop|dd a-$ wrt ..got
+extern a|nop|dd a-$$ wrt ..got
+extern a|nop|dd a+1-$ wrt ..gotpc
+~wrt-here[elfx32] section x|dd 1|a: dd 1|section .text|dd a-$ wrt ..plt
+extern e|bits 64|mov rax,e
+bits 64|x: mov rax,x
+bits 64|extern e|mov eax,[rel e]
+bits 64|extern e|mov eax,[abs e]
+~tls-type[elfx32] bits 64|extern e|mov rax,[rel e wrt ..gottpoff]
+bits 64|extern e|mov rax,[rel e wrt ..got]
+extern e|dd e wrt ..gottpoff
+extern e|jmp short e
+extern e|bits 16|jmp e|mov ax,e
+~sym-addend[elf32] extern a|dd a+2 wrt ..sym
+~sym-addend[elf32] extern a|mov eax,a+2 wrt ..sym
+extern a|dd a+2 wrt ..gotpc
+x: dd x+2 wrt ..gotoff
+;; symbols and sections
+common c 4:4|dd c
+extern e:weak|dd e
+~weak global a:weak|a: nop|call a|dd a+1
+osabi 3|nop
+section .init_array|dd 0|section b pointer|dd 0|section c merge pointer|dd 5
+section .init_array|section .fini_array|section .preinit_array
+section b pointer*3|dd 1
+global a:function 5|a: nop
+global a:data hidden (b-a)|a: dd 1|b:
+section .tdata|global t|t: dd 1|section .tbss|u: resd 1
+org 5
+%ifidn __?OUTPUT_FORMAT?__,elf32|db 1|%else|db 2|%endif
+%pragma elf gprefix _|global a|a: nop
+%pragma elf32 gprefix _|global a|a: nop
+%pragma elfx32 gprefix _|global a|a: nop
+%pragma elf64 gprefix _|global a|a: nop
+times 20 nop|align 32|nop
+%use smartalign|alignmode generic, 32|db 1|align 16|db 2
+%use smartalign|alignmode generic, 100|db 1|align 64|db 2
+resb 5|section .bss|resb 5|section .text|nop
+section a|db 1|section b|db 1|section c|db 1|section d|db 1
+;lines elf64
+;; the same corners in elf64
+extern a|dd a-$ wrt ..plt
+extern a|dd a-$ wrt ..got
+extern a|dq a-$ wrt ..got
+extern a|dq a-$ wrt ..gotpc
+extern a|dq a-$ wrt ..plt
+extern a|dq a-$ wrt ..sym
+extern a|dq a-$ wrt ..gottpoff
+~tls-type extern a|dd a-$ wrt ..gottpoff
+extern a|nop|dd a-$$ wrt ..got
+extern a|nop|dd a-$-1 wrt ..got
+~wrt-distance extern a|nop|dd a-$ wrt ..got
+~wrt-distance extern a|nop|dq a-$ wrt ..gotpc
+extern a|dd a+2 wrt ..got
+extern a|dq a+2 wrt ..got
+extern a|default rel|mov eax,[a+2 wrt ..got]
+extern a|mov eax,[ebx+a+2 wrt ..got]
+extern a|dd a+2 wrt ..sym
+~wrt-here global a|a: nop|b: nop|dd b wrt ..sym
+%pragma preproc sane_empty_expansion|section foo,|nop
+;lines elf64 -g
+%ifdef __?DEBUG_FORMAT?__|section __?DEBUG_FORMAT?__
+%ifdef __DEBUG_FORMAT__|%error yes|%endif
+;lines bin,elf64
+%ifdef __?DEBUG_FORMAT?__|db 1|%endif
+%use masm|proc foo near|nop|foo endp
+bits 32|%use smartalign|alignmode generic, 1000|times 7 db 0|align 128|nop
+bits 32|%use smartalign|alignmode generic, 1000|times 113 db 0|align 128|nop

@@ -31,11 +31,11 @@ default fs: rel
 ^default fs bnd
 ~half-line default fs:bnd
 default fs 5
-x: dd -x
-x: dq -x
-x: dq 5-$
-x: mov eax,-x
-x: push -x
+~negated-label[elf64,elfx32] x: dd -x
+~negated-label[elf64] x: dq -x
+~negated-label[elf64] x: dq 5-$
+~negated-label[elf64,elfx32] x: mov eax,-x
+~negated-label[elf64,elfx32] x: push -x
 x: nop|section .data|dd -x
 x: nop|section .data|dq x-$
 x: nop|section .data|dq $-x
@@ -401,7 +401,7 @@ section h,$|db 1
 section a,b
 section a , b
 section a $
-^section "a b"
+^~quoted-section[elf32,elf64,elfx32] section "a b"
 section a.b$c
 section a+b
 section a b c
@@ -413,7 +413,7 @@ section a=b
 ^section .x align=8, nobits
 section .x,align=8
 section -
-section .bss|cell: resq 1|dq cell
+^[elf32] section .bss|cell: resq 1|dq cell
 ^section .bss|cell: resq 1|call cell
 .a|s
 .|s:|.
@@ -527,7 +527,7 @@ prefix a
 [unknown]
 rep
 repne
-o64
+~nasm-crashes[elf64,elfx32] o64
 o16
 o32
 a32
@@ -549,7 +549,7 @@ bnd jmp $
 bnd call $
 bnd loop $
 bnd jrcxz $
-o64 rep
+~nasm-crashes[elf64,elfx32] o64 rep
 nobnd nop
 rep bnd ret
 xacquire lock
@@ -577,7 +577,7 @@ lock lock
 xrelease lock rep
 {pn}
 {pt} lock
-^notrack
+^~notrack[elf32,elf64,elfx32] notrack
 wait lock
 lock a: nop
 lock|nop
@@ -610,12 +610,12 @@ section .data|x: db 1|section .text|nop|dd x-$, x-$$|dq x-$
 section .data|x: db 1|section .text|nop|db x-$
 x: dd x*2
 x: mov eax, x+x
-jmp 0x100
-call 0x100
-jmp short 0x10
-jo 0x100
+~branch-number[elf64,elfx32] jmp 0x100
+~branch-number[elf64,elfx32] call 0x100
+~branch-number[elf64,elfx32] jmp short 0x10
+~branch-number[elf64,elfx32] jo 0x100
 mov eax,[rel 0x100]
-nop|jmp 0x100
+~branch-number[elf64,elfx32] nop|jmp 0x100
 mov al,[0x100]
 ;lines elf64
 common a 5
@@ -862,7 +862,7 @@ extern a|jmp short a
 extern a|jo short a
 extern a|mov eax,[rel a+4], 
 extern a|mov dword [rel a+4], 5
-extern a|dd a wrt ..got, a+2 wrt ..sym
+~sym-addend[elf32] extern a|dd a wrt ..got, a+2 wrt ..sym
 extern a|x: dd 1, a wrt ..gotpc
 ~takes-more extern a|mov eax,[rel a-$]
 extern a|mov eax,[a-$]

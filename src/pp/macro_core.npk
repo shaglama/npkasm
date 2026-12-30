@@ -17,6 +17,7 @@ use "../../.nitpick/lib/nio.npk".*;
 use "../contracts/handles.npk".*;
 use "../contracts/loc.npk".*;
 use "../contracts/session.npk".*;
+use "../contracts/formats.npk".*;
 use "../contracts/tokens.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../contracts/encoder_spec.npk".*;
@@ -342,7 +343,7 @@ func:put_arg = NIL(Session->:s, PpState->:pp, CallState:c, int64:a, bool:space_b
 func:read_with_params = NIL(Session->:s, PpState->:pp, int64:call, int64:from, int64:last) never fails {
     CallState:c = pp.calls[call];
     ExpId:exp = ExpId{ i: s.exps.count };
-    drop list_push(@s.exps, Expansion{ which: c.which, loc: c.called, first: s.exp_origins.count, count: 0i64 });
+    drop list_push(@s.exps, Expansion{ which: c.which, loc: c.called, body: is (from < last) : s.macro_tokens[from].loc : NO_LOC, first: s.exp_origins.count, count: 0i64 });
     bool:seam = false;      // a parameter ends here
     for (int64:k in from...last) {
         Tok:t = s.macro_tokens[k];
@@ -1427,7 +1428,8 @@ func:define_builtins = NIL(Session->:s) never fails {
     drop own_macro(s, "NASM_VERSION_ID", 0i64, "003010000h");
     drop own_macro(s, "NASM_VER", 0i64, "\"3.01\"");
     drop own_macro(s, "NASM_HAS_IFDIRECTIVE", 0i64, "1");
-    drop own_macro(s, "OUTPUT_FORMAT", 0i64, is (s.opt.format == OutFormat.Bin) : "bin" : "elf64");
+    drop own_macro(s, "OUTPUT_FORMAT", 0i64, s.opt.format_name + "");
+    if (s.opt.debug && s.opt.debug_format != DebugFormat.NoDebug) { drop own_macro(s, "DEBUG_FORMAT", 0i64, s.opt.debug_name + ""); }
     drop own_macro(s, "NPKASM", 0i64, "1");
     pass NIL;
 };

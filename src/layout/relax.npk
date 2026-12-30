@@ -22,6 +22,7 @@ use "../contracts/session.npk".*;
 use "../contracts/encoder_spec.npk".*;
 use "../contracts/ast.npk".*;
 use "../contracts/diag_catalog.npk".*;
+use "../contracts/formats.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
 use "../source/warnings.npk".*;
@@ -329,7 +330,7 @@ pub func:layout = NIL(Session->:s) never fails {
     drop check_undefined(s);
     for (int64:i in 1i64...s.stmts.count) {
         if (s.stopped) { pass NIL; }
-        if (s.stmts[i].kind == StmtKind.OrgStmt && s.opt.format == OutFormat.Bin) {
+        if (s.stmts[i].kind == StmtKind.OrgStmt && raw is_flat(s.opt.format)) {
             Value:ov = raw eval_expr(s, s.stmts[i].times, s.stmts[i].sec, 0u64);
             if (ov.class != ValueClass.Abs) {
                 drop err(s, s.stmts[i].loc, EXP_FORWARD, "");
@@ -435,7 +436,7 @@ func:write_insn = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
                     EncField:f = enc.fields[fi];
                     if (f.kind != FieldKind.NoField && f.at == k &&
                         (f.value.class != ValueClass.Abs ||
-                         (s.opt.format == OutFormat.Bin && f.kind == FieldKind.RelField))) {
+                         (raw is_flat(s.opt.format) && f.kind == FieldKind.RelField))) {
                         hit = fi;
                         break;
                     }
@@ -455,7 +456,7 @@ func:write_insn = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
         for (int64:fi in 0i64...enc.field_count) {
             EncField:f = enc.fields[fi];
             if (f.kind == FieldKind.NoField) { continue; }
-            if (s.opt.format == OutFormat.Bin) {
+            if (raw is_flat(s.opt.format)) {
                 if (f.value.class != ValueClass.Abs || f.kind == FieldKind.RelField) {
                     for (int64:k in 0i64...f.width) { enc.bytes[f.at + k] = 0u8; }
                     drop tell_reloc(s, f.width, f.pc_rel || f.value.class == ValueClass.Diff, st.loc);
@@ -485,7 +486,7 @@ func:write_insn = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
 pub func:materialize = NIL(Session->:s) never fails {
     // Reject a file already too large on its content alone, before
     // expanding times. The emitter checks padding and metadata as well.
-    uint64:total = is (s.opt.format == OutFormat.Elf64) : 64u64 : 0u64;
+    uint64:total = is (raw is_flat(s.opt.format)) : 0u64 : 64u64;
     for (int64:i in 1i64...s.sections.count) {
         drop list_clear(@s.sections[i].bytes);
         if (s.sections[i].sec_type != SHT_NOBITS) { total = total + s.sections[i].size; }

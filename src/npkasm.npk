@@ -13,6 +13,7 @@ use "./contracts/tokens.npk".*;
 use "./contracts/encoder_spec.npk".*;
 use "./contracts/ast.npk".*;
 use "./contracts/diag_catalog.npk".*;
+use "./contracts/formats.npk".*;
 use "./source/intern.npk".*;
 use "./source/pool.npk".*;
 use "./source/diag.npk".*;
@@ -25,10 +26,11 @@ use "./pp/macro_core.npk".*;
 use "./parse/stmt.npk".*;
 use "./layout/relax.npk".*;
 use "./layout/early.npk".*;
-use "./emit/elf64.npk".*;
+use "./emit/elf.npk".*;
 use "../.nitpick/lib/nfs.npk".*;
 use "./emit/eh_frame.npk".*;
 use "./emit/debug_sections.npk".*;
+use "./emit/stabs.npk".*;
 use "./emit/flat_bin.npk".*;
 use "./emit/listing.npk".*;
 use "./sema/proc_abi.npk".*;
@@ -183,12 +185,14 @@ func:assemble_once = int32(Session->:s) never fails {
     drop analyze_procs(s);
     if (s.errors == 0i64) { drop materialize(s); }
     if (s.errors == 0i64) {
-        if (s.opt.format == OutFormat.Bin) {
+        if (raw is_flat(s.opt.format)) {
             drop emit_flat_bin(s, out_name);
         } else {
-            drop build_eh_frame(s);
-            drop build_debug_sections(s, main_file);
-            drop emit_elf64(s, main_file);
+            // A %proc is code for 64 bits, and what unwinds it belongs in a file for that.
+            if (s.opt.format != OutFormat.Elf32) { drop build_eh_frame(s); }
+            if (s.opt.debug && s.opt.debug_format == DebugFormat.Dwarf) { drop build_debug_sections(s, main_file); }
+            if (s.opt.debug && s.opt.debug_format == DebugFormat.Stabs) { drop build_stabs(s, main_file); }
+            drop emit_elf(s, main_file);
         }
     }
     if (s.errors != 0i64) { drop no_old_files(s, out_name); }

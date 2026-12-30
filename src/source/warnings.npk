@@ -17,11 +17,11 @@ use "../contracts/diag_catalog.npk".*;
 pub fixed uint8:WARN_ON    = 1u8;
 pub fixed uint8:WARN_ERROR = 2u8;
 
-pub fixed int64:WARNINGS = 84i64;
+pub fixed int64:WARNINGS = 85i64;
 
 struct:WarnRow = { int64:code; string:name; };
 
-func:warn_rows = WarnRow[84]() never fails {
+func:warn_rows = WarnRow[85]() never fails {
     pass [
         // An error, unless something is said of it.
         WarnRow{ code: MAC_MIXED, name: "pp-macro-def-param-single" },
@@ -90,6 +90,7 @@ func:warn_rows = WarnRow[84]() never fails {
         WarnRow{ code: SYN_PTR, name: "ptr" },
         WarnRow{ code: EXP_FLOAT_BIG, name: "float-overflow" },
         WarnRow{ code: EXP_FLOAT_LONG, name: "float-toolong" },
+        WarnRow{ code: REL_ZEXT, name: "zext-reloc" },
         // Given only when asked for.
         WarnRow{ code: EXP_FLOAT_SMALL, name: "float-underflow" },
         WarnRow{ code: EXP_FLOAT_DENORMAL, name: "float-denorm" },
@@ -127,7 +128,7 @@ func:current_name = string(string:name) never fails {
 
 // What -w calls the warning of a code.
 pub func:warning_name = string(int64:code) never fails {
-    WarnRow[84]:rows = raw warn_rows();
+    WarnRow[85]:rows = raw warn_rows();
     for (int64:i in 0i64...WARNINGS) { if (rows[i].code == code) { pass rows[i].name + ""; } }
     pass "";
 };
@@ -135,7 +136,7 @@ pub func:warning_name = string(int64:code) never fails {
 // The state of a warning now: WARN_ON, WARN_ERROR, both or neither.
 pub func:warning_state = uint8(Session->:s, int64:code) never fails {
     if (s.warn_sets.count == 0i64) { pass WARN_ON; }
-    WarnRow[84]:rows = raw warn_rows();
+    WarnRow[85]:rows = raw warn_rows();
     for (int64:i in 0i64...WARNINGS) { if (rows[i].code == code) { pass s.warn_sets[s.warn_set * WARNINGS + i]; } }
     pass WARN_ON;
 };
@@ -159,7 +160,7 @@ pub func:reloc_asked = int64(Session->:s, int64:width, bool:distance) never fail
 };
 
 // NASM's classes that npkasm knows and has no cause to give.
-fixed string:NEVER_GIVEN = " directive-garbage-eol ea error float forward label label-redef-late number obsolete phase pp pp-else pp-macro pp-macro-def pp-macro-params pp-open pragma pragma-empty pragma-na prefix prefix-badmode-o64 prefix-bnd prefix-lock reloc reloc-abs reloc-rel section-alignment-rounded zext-reloc ";
+fixed string:NEVER_GIVEN = " directive-garbage-eol ea error float forward label label-redef-late number obsolete phase pp pp-else pp-macro pp-macro-def pp-macro-params pp-open pragma pragma-empty pragma-na prefix prefix-badmode-o64 prefix-bnd prefix-lock reloc reloc-abs reloc-rel section-alignment-rounded ";
 
 func:is_known = bool(string:name) never fails {
     if (raw name.eq("all")) { pass true; }
@@ -201,7 +202,7 @@ pub func:change_warnings = bool(Session->:s, string:asked) never fails {
     else { strict = raw take(@text, "error="); }
     if (reset && text.len == 0i64) { text = "all"; }
     string:wanted = raw current_name(text);
-    WarnRow[84]:rows = raw warn_rows();
+    WarnRow[85]:rows = raw warn_rows();
     bool:known = false;
     for (int64:i in 0i64...WARNINGS) {
         if (!(raw covers(wanted, rows[i].name + ""))) { continue; }

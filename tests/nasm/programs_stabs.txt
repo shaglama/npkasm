@@ -1,0 +1,114 @@
+=== stabs with files 1 elf32
+;options -F stabs
+%include "i.inc"
+%include "j.inc"
+nop
+;file i.inc: nop\ncli\n
+;file j.inc: nop\n%include "i.inc"\nsti\n
+=== stabs with files 1 elf64
+;options -F stabs
+%include "i.inc"
+%include "j.inc"
+nop
+;file i.inc: nop\ncli\n
+;file j.inc: nop\n%include "i.inc"\nsti\n
+=== stabs with files 1 elfx32
+;options -F stabs
+%include "i.inc"
+%include "j.inc"
+nop
+;file i.inc: nop\ncli\n
+;file j.inc: nop\n%include "i.inc"\nsti\n
+=== stabs with files 2 elf32
+;options -F stabs
+c: resw 4
+e: times 3 dq 0
+f: dt 1.0
+i: dw 1
+j: incbin "i.inc"
+k: db "abc"
+;file i.inc: nop
+=== stabs with files 2 elf64
+;options -F stabs
+c: resw 4
+e: times 3 dq 0
+f: dt 1.0
+i: dw 1
+j: incbin "i.inc"
+k: db "abc"
+;file i.inc: nop
+=== stabs with files 2 elfx32
+;options -F stabs
+c: resw 4
+e: times 3 dq 0
+f: dt 1.0
+i: dw 1
+j: incbin "i.inc"
+k: db "abc"
+;file i.inc: nop
+=== stabs with files 3 elf32
+;options -F stabs
+nop
+%include "i.inc"
+%include "i.inc"
+nop
+;file i.inc: nop\ncli\n
+=== stabs with files 3 elf64
+;options -F stabs
+nop
+%include "i.inc"
+%include "i.inc"
+nop
+;file i.inc: nop\ncli\n
+=== stabs with files 3 elfx32
+;options -F stabs
+nop
+%include "i.inc"
+%include "i.inc"
+nop
+;file i.inc: nop\ncli\n
+=== stabs with files 4 elf32
+;options -F stabs
+%include "i.inc"
+section b exec
+%include "i.inc"
+nop
+;file i.inc: nop\ncli\n
+=== stabs with files 4 elf64
+;options -F stabs
+%include "i.inc"
+section b exec
+%include "i.inc"
+nop
+;file i.inc: nop\ncli\n
+=== stabs with files 4 elfx32
+;options -F stabs
+%include "i.inc"
+section b exec
+%include "i.inc"
+nop
+;file i.inc: nop\ncli\n
+=== stabs with files 5 elf32
+;options -F stabs
+%macro m 0
+%include "i.inc"
+%endmacro
+m
+m
+;file i.inc: nop\ncli\n
+=== stabs with files 5 elf64
+;options -F stabs
+%macro m 0
+%include "i.inc"
+%endmacro
+m
+m
+;file i.inc: nop\ncli\n
+=== stabs with files 5 elfx32
+;options -F stabs
+%macro m 0
+%include "i.inc"
+%endmacro
+m
+m
+;file i.inc: nop\ncli\n

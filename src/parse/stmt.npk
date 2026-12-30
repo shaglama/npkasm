@@ -11,6 +11,7 @@ use "../contracts/session.npk".*;
 use "../contracts/tokens.npk".*;
 use "../contracts/ast.npk".*;
 use "../contracts/diag_catalog.npk".*;
+use "../contracts/formats.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
 use "./expr.npk".*;
@@ -60,7 +61,10 @@ pub func:ensure_section = SecId(Session->:s, StrId:name) never fails {
         s.sections[id.i].sec_type = types[which];
         s.sections[id.i].flags = flags[which];
         s.sections[id.i].align = aligns[which];
-        if (which >= 10i64) { s.sections[id.i].entsize = 8i64; }
+        if (which >= 10i64) {
+            s.sections[id.i].align = raw pointer_size(s.opt.format);
+            s.sections[id.i].entsize = s.sections[id.i].align;
+        }
     } else if (raw name_reads(s, name, ".note")) {
         s.sections[id.i].sec_type = 7i64;
         s.sections[id.i].flags = 0u64;
@@ -68,7 +72,7 @@ pub func:ensure_section = SecId(Session->:s, StrId:name) never fails {
     } else if (raw name_reads(s, name, ".note.GNU-stack")) { s.sections[id.i].flags = 0u64; }
     // In a flat binary every section starts on 4 bytes unless it's told
     // otherwise (doc 03 section 5).
-    if (s.opt.format == OutFormat.Bin) {
+    if (raw is_flat(s.opt.format)) {
         bool:bss = raw name_reads(s, name, ".bss");
         s.sections[id.i].align = 4i64;
         s.sections[id.i].sec_type = is (bss) : SHT_NOBITS : 1i64;
@@ -111,15 +115,14 @@ pub func:go_back = NIL(Session->:s) never fails {
     pass NIL;
 };
 
-// What assembling starts in: .text, 64-bit for ELF64 or 16-bit for -f bin,
-// default abs unless asked.
+// What assembling starts in: .text, the format's own mode, default abs unless asked.
 pub func:start_assembly = NIL(Session->:s) never fails {
     drop enter_keywords(s);
     s.cur_sec = raw ensure_section(s, raw intern(s, ".text"));
     s.sect_sec = s.cur_sec;
     s.sect_at = raw add_text(s, "section .text");
     s.sect_len = 13i64;
-    s.bits = is (s.opt.format == OutFormat.Bin) : 16i64 : 64i64;
+    s.bits = raw first_bits(s.opt.format);
     s.default_rel = s.opt.rel_default;
     // The command line's come first, and the first of each stands.
     if (s.opt.gprefix.len > 0i64) { s.global_prefix = raw intern(s, s.opt.gprefix + ""); }

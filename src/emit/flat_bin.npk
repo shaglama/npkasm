@@ -12,6 +12,7 @@ mod:flat_bin;
 use "../contracts/handles.npk".*;
 use "../contracts/loc.npk".*;
 use "../contracts/session.npk".*;
+use "../contracts/formats.npk".*;
 use "../contracts/encoder_spec.npk".*;
 use "../contracts/ast.npk".*;
 use "../contracts/diag_catalog.npk".*;
@@ -47,7 +48,7 @@ func:section_in = SecId(Session->:s, string:name, string:what) never fails {
 // before vstart= and its kin move it, for which there's a section of its own
 // that has nothing in it.
 pub func:define_section_names = NIL(Session->:s) never fails {
-    if (s.opt.format != OutFormat.Bin) { pass NIL; }
+    if (!(raw is_flat(s.opt.format))) { pass NIL; }
     for (int64:i in 1i64...s.syms.count) {
         if (s.syms[i].kind != SymKind.Undef || (s.syms[i].said & SAID_USED) == 0u8) { continue; }
         string:name = raw name_of(s, s.syms[i].name);

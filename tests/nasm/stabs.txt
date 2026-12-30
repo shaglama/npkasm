@@ -1,0 +1,62 @@
+;lines elf32,elf64,elfx32 -F stabs
+;; .stab and .stabstr: a line for each line with code, by its place in a macro's body, and the files' names;
+;; and what -g makes of the labels in front of data
+nop
+nop|section b exec|nop|section .text|nop
+%rep 3|nop|%endrep|nop
+times 0 nop|nop|align 1|nop|db ""|resb 0|nop
+section b exec|nop|section .text|nop|section b|nop
+%macro n 0|inc eax|%endmacro|%macro m 0|nop|n|nop|%endmacro|m
+%macro m 1+|%1|%endmacro|m nop|m db 5
+%macro m 1|%1|%endmacro|m nop|section b exec|m nop|section .data|m dd 1|section .text|m nop
+%macro m 1|%1|%endmacro|m nop|section .data|m dd 1|section .text|m nop
+%line 5+1 z.c|nop|%line 5 z.c|nop|%line 7+0 z.c|nop|nop
+nop|%line 5+0 z.c|nop|nop
+%macro m 0| nop| nop|%endmacro|%line 100+1 y.c|m|nop
+struc s|.a: resd 1|.b: resd 2|endstruc|istruc s|at .a, dd 5|iend|nop
+nop|section .data|dd 1|section .text|nop
+absolute 5|resb 1|section .text|nop
+%use smartalign|nop|align 16|nop
+%use smartalign|align 16|nop|align 32|nop
+section .data|dd 1
+db 5
+resb 5
+section .bss|resb 5
+%macro m 1|%rep 2|%1|%endrep|%endmacro|m nop|m nop
+%macro m 1-*|%rep %0|%1|%rotate 1|%endrep|%endmacro|m nop,cli,sti
+%use masm|proc foo near|nop|foo endp|nop
+%macro mk 1|%macro %1 0|nop|cli|%endmacro|%endmacro|mk a|mk b|a|b
+%define x nop|%macro m 0|x|x|%endmacro|m|x
+a: nop|b:|c: nop
+nop|times 70000 nop|cli
+%ifdef __?DEBUG_FORMAT?__|db __?DEBUG_FORMAT?__|%endif
+global a|a: nop|section .rodata|dd a|section x exec|call a|call a
+a:|align 4|dd 1
+a:|x equ 5|dd 1
+a:|nop|dd 1
+a:|resb 1|dd 1
+a:|section .data|dd 1
+a:|db ""|dd 1
+a: do 1.0|b: dy ""|d: dz ""|c: dw __utf16__("ab")
+section .bss|a: dd ?|b: resd 1|c: resw 2|d: resq 1|e: reso 1|f: resy 1|g: resz 1|h: rest 1
+a equ $|dd 1
+absolute 0|a: resd 1
+a:|global a|dd 1
+global b|b: dd 1|dd 2|a:|b2: dd 1
+struc s|.x: resd 1|.y: resw 1|endstruc|a: istruc s|at .x, dd 1|at .y, dw 2|iend
+struc s|.x: resd 1|.y: resw 1|endstruc|a: istruc s|at .y, dw 2|iend
+a: alignb 4|dd 1
+a: align 4, db 0|dd 1
+a: align 4, resb 1|dd 1
+a: align 4, dw 1|dd 1
+section .tdata|a: dd 1|global b|b: dd 1
+a: times 0 dw 5|dd 1
+%line 5+0 z.c|nop|%line 1 t.asm|nop
+static f:function|f: dd 1
+a: times 0 db 0|dd 1
+nop|a: align 4, db 0|dd 1
+nop|a: align 4, resb 1|dd 1
+a: resw 0|dd 1
+a: times 3 db ""|dd 1
+struc s|.x: resd 1|.y: resw 1|endstruc|istruc s|iend|dd 1
+struc s|.x: resd 1|.y: resw 1|endstruc|istruc s|at .x|at .y, dw 2|iend
