@@ -75,7 +75,16 @@ pub func:list_add_byte = NIL(Session->:s, int64:stmt, uint64:off, uint8:b) never
     pass NIL;
 };
 
-pub func:list_add_field = NIL(Session->:s, int64:stmt, uint64:off, int64:width, uint64:bits, bool:is_rel) never fails {
+// A field that the linker fills in: what's in it now, or [ssss] for where a
+// segment begins, which has 16 bits however wide the field is.
+pub func:list_add_field = NIL(Session->:s, int64:stmt, uint64:off, int64:width, Value:v, bool:is_rel) never fails {
+    if (v.sym.i != 0i64 && s.syms[v.sym.i].kind == SymKind.SegSym && width >= 2i64) {
+        int64:mark = raw add_text(s, "[ssss]");
+        drop push_chunk(s, stmt, off, mark, 6i64, 2i64);
+        for (int64:i in 2i64...width) { drop list_add_byte(s, stmt, off + (i =>! uint64), 0u8); }
+        pass NIL;
+    }
+    uint64:bits = v.bits;
     int64:at = s.text.count;
     drop list_push(@s.text, is (is_rel) : 40u8 : 91u8);       // '(' or '['
     for (int64:i in 0i64...width) {
@@ -279,13 +288,14 @@ func:emit_line = NIL(Session->:s, ListLine:ll, int64:after, List<int64>->:cfirst
         }
     }
     drop list_clear(hex);
+    if (total_chunks == 0i64 && ll.line_no == 0i64 && first_said < 0i64) { pass NIL; }      // there's nothing in front of the source
     if (total_chunks == 0i64) {
         drop emit_list_row(s, @s.list_bytes, ll, false, 0u64, hex, false, true, after);
         discard(raw emit_messages(s, ll, said, next, s.list_chunks.count, after));
         pass NIL;
     }
     uint64:line_off = first_off;
-    bool:first_out = true;
+    bool:first_out = ll.line_no > 0i64;
     for (int64:st in ll.first_stmt...ll.last_stmt) {
         if (st <= 0i64 || st >= s.stmts.count) { continue; }
         int64:cf = (<-cfirst)[st];
@@ -351,7 +361,7 @@ func:place_messages = NIL(Session->:s, List<int64>->:first, List<int64>->:next) 
 };
 
 func:emit_message_row = NIL(Session->:s, List<uint8>->:dst, ListLine:ll, DiagRecord:r, int64:after) never fails {
-    if (ll.line_no > 0i64) { drop append_line_no(dst, ll.line_no); } else { drop append_spaces(dst, 6i64); }
+    if (ll.line_no >= 0i64) { drop append_line_no(dst, ll.line_no); } else { drop append_spaces(dst, 6i64); }
     drop append_spaces(dst, 10i64);
     for (int64:i in 0i64...18i64) { drop list_push(dst, 42u8); }
     drop list_push(dst, 32u8);
@@ -390,7 +400,7 @@ pub func:emit_listing = NIL(Session->:s) never fails {
         drop emit_line(s, s.list_lines[li], is (li + 1i64 < s.list_lines.count) : s.list_lines[li + 1i64].depth : 0i64, @cfirst, @ccount, @hex_buf, first[li], @next);
     }
     // What's wrong with the whole file stands at the end.
-    ListLine:none = ListLine{ line_no: 0i64, depth: 0i64, text_off: 0i64, text_len: 0i64, trim_indent: false, first_stmt: 0i64, last_stmt: 0i64 };
+    ListLine:none = ListLine{ line_no: 0i64 - 1i64, depth: 0i64, text_off: 0i64, text_len: 0i64, trim_indent: false, first_stmt: 0i64, last_stmt: 0i64 };
     for (int64:i in 0i64...s.diag_records.count) {
         DiagRecord:r = s.diag_records[i];
         if (r.loc.v == 0i64 && r.severity != DiagSeverity.Note) { drop emit_message_row(s, @s.list_bytes, none, r, 0i64); }

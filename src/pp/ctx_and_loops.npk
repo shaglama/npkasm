@@ -80,16 +80,36 @@ func:any_defined = bool(Session->:s, List<Tok>->:toks) never fails {
     pass false;
 };
 
+// How many arguments the macro takes that a directive is in NASM.
+func:nasm_arity = Arity(int64:kw) pure never fails {
+    if (kw == KW_ENDSTRUC || kw == KW_IEND || kw == KW_BY_SYMBOLS || (kw >= KW_USE16 && kw <= KW_USE64)) { pass Arity{ least: 0i64, most: 0i64, greedy: false, nolist: false }; }
+    if (kw == KW_STRUC) { pass Arity{ least: 1i64, most: 2i64, greedy: false, nolist: false }; }
+    if (kw == KW_ISTRUC || kw == KW_SAFESEH) { pass Arity{ least: 1i64, most: 1i64, greedy: false, nolist: false }; }
+    if (kw == KW_AT || kw == KW_ALIGN || kw == KW_ALIGNB || kw == KW_INCBIN) { pass Arity{ least: 1i64, most: 2i64, greedy: true, nolist: false }; }
+    if (kw == KW_FLOAT || kw == KW_KEEP_ALIVE || (kw >= KW_GLOBAL && kw <= KW_COMMON)) { pass Arity{ least: 1i64, most: 0i64 - 1i64, greedy: false, nolist: false }; }
+    int64:n = is (kw == KW_UPPERCASE) : 0i64 : (is (kw == KW_BUILD_VERSION) : 3i64 : 1i64);
+    pass Arity{ least: n, most: n, greedy: true, nolist: false };
+};
+
 // Whether this directive is a multi-line macro in NASM, of an arity that `want`
 // has something in common with. Source asks for them as such, and defines
 // its own over them.
 pub func:nasm_macro = bool(Session->:s, StrId:name, Arity:want) never fails {
     if ((raw fold_of(s, name)).i != name.i) { pass false; }     // they're asked for in small letters
     int64:kw = raw keyword_of(s, name);
-    if (kw != KW_INCBIN && (!(kw >= KW_STRUC && kw <= KW_OSABI) || kw == KW_WEAK)) { pass false; }
-    if (kw == KW_ENDSTRUC || kw == KW_IEND || (kw >= KW_USE16 && kw <= KW_USE64)) { pass want.least == 0i64; }
-    if (kw == KW_STRUC && want.least > 2i64 || kw == KW_ISTRUC && want.least > 1i64) { pass false; }
-    pass want.most < 0i64 || want.most > 0i64 || want.greedy;
+    if ((raw macro_bit(kw) & ~s.gone_macros) == 0u64) { pass false; }
+    Arity:has = raw nasm_arity(kw);
+    pass (want.most < 0i64 || want.greedy || want.most >= has.least) && (has.most < 0i64 || has.greedy || has.most >= want.least);
+};
+
+// Takes away the macro that a directive is in NASM, as %unimacro does. Its
+// number of arguments has to be said just as NASM has it.
+pub func:forget_nasm_macro = NIL(Session->:s, StrId:low, Arity:said) never fails {
+    int64:kw = raw keyword_of(s, low);
+    if ((raw macro_bit(kw)) == 0u64) { pass NIL; }
+    Arity:has = raw nasm_arity(kw);
+    if (said.least == has.least && said.most == has.most && said.greedy == has.greedy) { drop lose_macro(s, kw); }
+    pass NIL;
 };
 
 // Whether a multi-line macro exists that could take these many arguments.

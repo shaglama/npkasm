@@ -189,6 +189,15 @@ pub func:enter_keywords = NIL(Session->:s) never fails {
     pass NIL;
 };
 
+// The bit in Session.gone_macros for a directive that NASM has as a macro, or
+// 0. In NASM the macro only puts brackets around the directive, so [cpu 386]
+// still works when %unimacro has taken away what cpu 386 means.
+pub func:macro_bit = uint64(int64:kw) pure never fails {
+    if (kw == KW_INCBIN) { pass 1u64 << 63u64; }
+    if (kw >= KW_SAFESEH) { pass 1u64 << ((kw - KW_SAFESEH + 32i64) =>! uint64); }
+    pass is (kw >= KW_STRUC && kw <= KW_OSABI && kw != KW_WEAK) : 1u64 << ((kw - KW_STRUC) =>! uint64) : 0u64;
+};
+
 pub func:keyword_of = int64(Session->:s, StrId:name) never fails {
     int32:known = s.names[name.i].stmt;
     if (known != NOT_LOOKED_UP) { pass known => int64; }
@@ -196,6 +205,24 @@ pub func:keyword_of = int64(Session->:s, StrId:name) never fails {
     if (code == NOT_LOOKED_UP) { code = KW_NONE =>! int32; }
     s.names[name.i].stmt = code;
     pass code => int64;
+};
+
+// Takes a directive's word away from what's outside of brackets.
+pub func:lose_macro = NIL(Session->:s, int64:kw) never fails {
+    s.gone_macros = s.gone_macros | raw macro_bit(kw);
+    if (kw == KW_INCBIN) { pass NIL; }          // NASM has it as an instruction too
+    for (int64:i in 1i64...s.names.count) { if (s.names[i].stmt == kw =>! int32) { s.names[i].stmt = KW_NONE =>! int32; } }
+    pass NIL;
+};
+
+// The directive that a token names in brackets.
+pub func:keyword_in_brackets = int64(Session->:s, Tok:t) never fails {
+    int64:kw = raw keyword(s, t);
+    if (kw != KW_NONE || s.gone_macros == 0u64 || t.kind != TokKind.Ident) { pass kw; }
+    for (int64:i in KW_STRUC...KEYWORDS + 1i64) {
+        if ((s.gone_macros & raw macro_bit(i)) != 0u64 && (raw fold_of(s, raw intern_at(s, t.text_off, t.text_len))).i == (raw intern(s, raw keyword_text(i))).i) { pass i; }
+    }
+    pass KW_NONE;
 };
 
 // The word a token is, or KW_NONE.

@@ -250,7 +250,7 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == REL_REL_BYTE) { pass "the linker has to fill in a distance of one byte here"; }
     if (code == REL_REL_WORD) { pass "the linker has to fill in a distance of 2 bytes here"; }
     if (code == REL_REL_DWORD) { pass "the linker has to fill in a distance of 4 bytes here"; }
-    if (code == REL_ZEXT) { pass "this format has addresses of 32 bits, so the upper half of this one is zero"; }
+    if (code == REL_ZEXT) { pass "an address has fewer bits than this in this format, so the upper ones are zero"; }
     if (code == REL_REL_QWORD) { pass "the linker has to fill in a distance of 8 bytes here"; }
     if (code == LIM_LOC) { pass "a file or expansion is too big to name a place in"; }
     if (code == LIM_INCLUDE_DEPTH) { pass "too many files are open at once"; }

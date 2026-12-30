@@ -466,3 +466,41 @@
 %macro m 1.nolist|dw __LINE__, %1|%endmacro|m __LINE__
 %macro m 0.nolist|%assign x __LINE__|%endmacro|m|dw x
 %macro m 0.nolist|%rep 2|dw __LINE__|%endrep|%endmacro|nop|m
+;; a ? begins a name, also when what's behind it comes out of a macro
+%macro m 1|%define ?%1 5|db ?a|%endmacro|m a
+%macro m 1|?%1: db 1|dw ?a|%endmacro|m a
+%macro m 1|%ifdef ?%1|db 1|%else|db 2|%endif|%endmacro|%define ?a|m a|m b
+%macro m 1|%assign ?%1 3|db ?a|%undef ?%1|%ifdef ?a|db 4|%endif|%endmacro|m a
+%define ?b 5|%define a b|db ?%[a]
+%idefine ?A 5|%macro m 1|db ?%1|%endmacro|m a
+%define ?a 4|%define f(x) ?|%defstr q f(1)a|db q
+%define ?a 7|%define f(x) ?x|db f(a)
+%define f(x) x|%defstr q ?f(a)|db q
+%push|%define %$a b|%define ?%$a 5|db ?b
+%macro m 1|%defstr q 1?%1:2|db q|%endmacro|m a
+%macro m 1|%defstr q 1 ? %1 : 2|db q|%endmacro|m a
+%macro m 1|db 1 ? %1 : 2|%endmacro|m 7
+%macro m 1|%defstr q ??%1|db q|%endmacro|m a
+%macro m 1|%defstr q ?%1%1?|db q|%endmacro|m a
+;; %unimacro takes away what is a macro in NASM, if it says the number of arguments right
+%unimacro cpu 1+|cpu 386
+%unimacro cpu 1+|[cpu 386]
+%unimacro CPU 1+.nolist|cpu 386
+%unimacro cpu 1|cpu 386
+%unmacro cpu 1+|cpu 386
+%unimacro bits 1+|bits 32
+%unimacro section 1+|section .data
+%unimacro global 1-*|global x
+%unimacro float 1-*|float daz
+%unimacro use32 0|%ifmacro use32|db 1|%endif
+%unimacro align 1-2+|align 16
+%unimacro struc 1-2|struc a
+%unimacro iend 0|iend
+%unimacro cpu 1+|%ifmacro cpu|db 1|%else|db 2|%endif
+%unimacro cpu 1+|%imacro cpu 1+|db 5|%endmacro|cpu 386
+%imacro cpu 1+|db 5|%endmacro|%unimacro cpu 1+|cpu 386
+%unimacro struc 1-2.nolist|%imacro struc 1-2.nolist|db 1|%endmacro|struc a
+%unimacro org 1+|%ifmacro org|db 1|%else|db 2|%endif
+%unimacro incbin 1-2+|incbin "t.asm"|%ifmacro incbin|db 1|%endif
+%unimacro section 1+|[section .data]|db 1
+%unimacro bits 1+|bits: db 1|dw bits

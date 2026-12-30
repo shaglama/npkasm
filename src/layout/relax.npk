@@ -540,7 +540,7 @@ func:write_insn = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
                 }
                 if (hit >= 0i64) {
                     EncField:f = enc.fields[hit];
-                    drop list_add_field(s, stmt_id, here + (k =>! uint64), f.width, f.value.bits,
+                    drop list_add_field(s, stmt_id, here + (k =>! uint64), f.width, f.value,
                                         f.pc_rel || f.value.class == ValueClass.Diff);
                     k += f.width;
                 } else {

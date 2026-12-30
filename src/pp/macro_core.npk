@@ -816,6 +816,7 @@ func:do_unmacro = NIL(Session->:s, PpState->:pp, bool:ci) never fails {
         StrId:low = raw fold_of(s, name);
         MacroId:folded = raw without(s, MacroId{ i: s.names[low.i].ci_multi => int64 }, shape, @found);
         s.names[low.i].ci_multi = folded.i =>! int32;
+        drop forget_nasm_macro(s, low, a);
     } else {
         MacroId:exact = raw without(s, s.names[name.i].multi_id, shape, @found);
         s.names[name.i].multi_id = exact;
@@ -1525,8 +1526,6 @@ func:define_builtins = NIL(Session->:s) never fails {
     pass NIL;
 };
 
-// Assembles the files in order: the driver puts the command line's
-// defines first, then preincludes, then the main file.
 // Whether nothing but its first two words' places can be asked for once a
 // line is done: a test, an %assign, a %rotate.
 func:leaves_no_places = bool(Session->:s, PpState->:pp) never fails {
@@ -1551,19 +1550,25 @@ func:forget_places = NIL(Session->:s, int64:exps, int64:origins) never fails {
     pass NIL;
 };
 
+// Assembles the files in order: the driver puts the command line's
+// defines first, then preincludes, then the main file.
 pub func:assemble = NIL(Session->:s, List<FileId>->:files) never fails {
     drop define_builtins(s);
+    s.listing_on = s.opt.listing.len > 0i64;
+    // A listing is of the source itself. What the command line's text and the
+    // files of -P come to stands on a line of its own in front, line 0.
+    if (s.listing_on) {
+        drop list_push(@s.list_lines, ListLine{ line_no: 0i64, depth: 0i64, text_off: 0i64, text_len: 0i64, trim_indent: false, first_stmt: 0i64, last_stmt: 0i64 });
+    }
     for (int64:f in 0i64...(<-files).count) {
         if (s.stopped) { break; }
-        bool:unlisted = raw name_reads_ci(s, s.files[(<-files)[f].i].path, COMMAND_LINE + "");
-        s.listing_on = s.opt.listing.len > 0i64 && !unlisted;
         PpState:pp = PpState{
             frames: raw list_init::<InputFrame>(8i64), line: raw list_init::<Tok>(64i64),
             work: raw list_init::<Tok>(64i64), calls: raw list_init::<CallState>(8i64),
             fors: raw list_init::<ForState>(4i64), arg_toks: raw list_init::<Tok>(64i64),
             arg_first: raw list_init::<int64>(16i64), arg_count: raw list_init::<int64>(16i64), spaced: false };
         s.include_depth = 0i64;
-        drop read_from(s, @pp, (<-files)[f], false);
+        drop read_from(s, @pp, (<-files)[f], f + 1i64 < (<-files).count);
         while (!s.stopped) unbounded {      // each turn reads a line
             int64:exps = s.exps.count;
             int64:origins = s.exp_origins.count;

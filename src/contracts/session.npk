@@ -511,6 +511,7 @@ pub struct:Session = {
     int64:sect_at;              // __SECT__: what stood after the last `section`,
     int64:sect_len;             // in the pool
     int64:packages;             // the %use packages read, a bit each
+    uint64:gone_macros;         // the directives that are macros in NASM, and that %unimacro took away: see macro_bit
     List<LineMap>:line_maps;    // every %line, in order
     int64:map_at;               // the one that was last looked up
     List<BinFile>:bin_files;    // what incbin has read
@@ -655,7 +656,7 @@ pub func:new_session = Session(move Options:opt) never fails {
         macro_params: raw list_init::<MacroParam>(64i64),
         macro_tokens: raw list_init::<Tok>(1024i64),
         ci_singles: false, ci_multis: false, lex_notes: raw list_init::<LexNote>(1i64), reg_macros: false, space_after: false, seams: false, single_depth: 0i64, line_work: 0i64,
-        pp_expr: false, sect_at: 0i64, sect_len: 0i64, packages: 0i64,
+        pp_expr: false, sect_at: 0i64, sect_len: 0i64, packages: 0i64, gone_macros: 0u64,
         line_maps: raw list_init::<LineMap>(4i64),
         stack_slot: 4i64, stack_args: 8i64, stack_locals: 0i64,
         exp_origins: raw list_init::<Loc>(1024i64),

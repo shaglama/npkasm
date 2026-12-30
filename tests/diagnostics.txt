@@ -899,7 +899,7 @@ extern other
 dq other - $
 
 === REL-010
-`elf32` addresses have 32 bits. A wider field gets one all the same, and zeros above it.
+`elf32` addresses have 32 bits, and where a segment begins has 16 in `obj`. A wider field gets one all the same, and zeros above it.
 --- -f elf32
 start: dq start
 

@@ -213,12 +213,26 @@ func:put_labels = NIL(Session->:s, List<int64>->:types, List<int64>->:number) ne
     List<uint8>:body = raw list_init::<uint8>(MOST);
     List<uint8>:one = raw list_init::<uint8>(64i64);
     bool:was_long = false;
-    for (int64:turn in 0i64...2i64) {
-        for (int64:i in 0i64...s.sym_order.count) {
+    // One segment after another.
+    List<int64>:first = raw list_init::<int64>((<-number).count);
+    List<int64>:next = raw list_init::<int64>(s.sym_order.count);
+    for (int64:i in 0i64...(<-number).count + 1i64) { drop list_push(@first, 0i64 - 1i64); discard(i); }
+    for (int64:i in 0i64...s.sym_order.count) { drop list_push(@next, 0i64 - 1i64); discard(i); }
+    int64:back = s.sym_order.count;
+    while (back > 0i64) decreases back {
+        back -= 1i64;
+        SymPlace:p = raw symbol_place(s, s.sym_order[back]);
+        if (p.at != Whereabouts.InSection || s.sections[p.sec.i].base.i != 0i64) { continue; }
+        int64:into = is (s.sym_order[back].i == start.i) : 0i64 : (<-number)[p.sec.i];
+        next[back] = first[into];
+        first[into] = back;
+    }
+    for (int64:turn in 0i64...first.count) {
+        int64:i = first[turn];
+        while (i >= 0i64) decreases s.sym_order.count - i {
             SymId:id = s.sym_order[i];
-            if ((id.i == start.i) != (turn == 0i64)) { continue; }
+            i = next[i];
             SymPlace:p = raw symbol_place(s, id);
-            if (p.at != Whereabouts.InSection || s.sections[p.sec.i].base.i != 0i64) { continue; }
             bool:long = p.value > 0FFFFhexu64;
             drop app_name(s, @one, is (turn == 0i64) : "start_of_program" + "" : raw full_name(s, s.syms[id.i]));
             drop app_u16(@one, (<-types)[id.i] =>! uint64);

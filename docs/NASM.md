@@ -167,6 +167,7 @@ These are in `obj` and `obj2`.
 | `quoted-section` | `section '.text'` (elf64) | Makes a section with the quotes in its name, which is no code | The section `.text` |
 | `ifdifi` | `%ifdifi a,B`, `%isdifi(a,b)` | Never true, and `%ifndifi` neither | An error: there is no such directive; `%ifnidni` is the one |
 | `elif` | `%elif DEBGU`, a name nobody defined; `%elifidn` with nothing behind it | Skips the rest of the `%if`, its `%else` too, without a word | An error |
+| `pre-lines` | `__LINE__`, or code, in a macro of a file that `-P` brings in | Has no line numbers for that file: `__LINE__` is 0, and so are the lines in the listing and in debug information | The lines they are on |
 | `require-missing` | `%require "nofile"` | Goes on without the file, and says nothing | An error, as for `%include` |
 | `said-once` | `x%isidn():`, `db x%strlen(` | Finds what's wrong with a function's call, and forgets it when it goes over the line again, as after a `%+` or a name with a function right behind it | An error |
 | `arg-offset` | `%arg a:word` without a `%stacksize` | Counts on from the pass before, so where an argument is depends on how many passes there were: here `[ebp+24]` | `[ebp+8]`, as with `%stacksize flat` |

@@ -82,7 +82,7 @@ func:bracket_line = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) ne
     int64:close = pos + 1i64;
     while (close < stop && (raw peek(toks, close, stop)).kind != TokKind.RBracket) decreases stop - close { close += 1i64; }
     if (close >= stop) { drop err(s, open.loc, SYN_TOKEN, "[ wants its ]"); pass NIL; }
-    int64:kw = raw keyword(s, word);
+    int64:kw = raw keyword_in_brackets(s, word);
     if (((kw < KW_SECTION || kw > KW_PRAGMA) && kw < KW_SAFESEH) || kw == KW_ALIGN || kw == KW_ALIGNB || (kw >= KW_USE16 && kw <= KW_USE64)) {
         drop err(s, word.loc, SYN_UNKNOWN, raw tok_text(s, word));
         pass NIL;
