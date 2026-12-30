@@ -243,6 +243,8 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
 pub func:field_fixup = NIL(Session->:s, SecId:sec, uint64:off, EncField:f, Loc:loc) never fails {
     uint64:past = is (f.pc_rel) : (f.width + f.bytes_after) =>! uint64 : 0u64;
     int64:before = s.fixups.count;
+    // To those who ask, NASM tells of a number with a wrt as it does of a place.
+    if (f.value.class == ValueClass.Abs && f.wrt != WrtKind.None && !(f.kind == FieldKind.DispField && f.width == 1i64)) { drop tell_reloc(s, f.width, false, loc); }
     drop make_fixup(s, sec, off, f.width, f.value, f.wrt, f.pc_rel, f.is_signed, past, loc);
     // Mach-O tells a branch from any other distance: the linker may put a stub in between.
     if (s.opt.format != OutFormat.MachO64 || f.kind != FieldKind.RelField || s.fixups.count == before || f.value.class == ValueClass.Abs) { pass NIL; }
@@ -251,6 +253,7 @@ pub func:field_fixup = NIL(Session->:s, SecId:sec, uint64:off, EncField:f, Loc:l
 };
 
 pub func:data_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, WrtKind:wrt, Loc:loc) never fails {
+    if (v.class == ValueClass.Abs) { drop tell_reloc(s, width, false, loc); }
     drop make_fixup(s, sec, off, width, v, wrt, false, false, 0u64, loc);
     pass NIL;
 };
