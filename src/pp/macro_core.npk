@@ -830,7 +830,7 @@ func:place_label = NIL(Session->:s, PpState->:pp, Tok:label, Loc:call_loc, bool:
     drop list_push(@line, colon);
     drop list_push(@line, raw end_tok(label.loc));
     drop name_contexts(s, @line);
-    if (s.opt.expand_only) { drop print_line(s, @line); pass NIL; }
+    if (s.opt.expand_only) { drop print_line(s, @line); drop follow_directive(s, @line); pass NIL; }
     if (shown) {
         int64:at = raw push_text_of(s, @line, 0i64, 2i64);
         if (!bare) { drop list_push(@s.text, 32u8); }
@@ -1424,7 +1424,7 @@ pub func:process_line = NIL(Session->:s, PpState->:pp) never fails {
     if (s.opt.no_expansion) {
         // -a: the source is a preprocessor's output, and its %line is all that's left of them.
         if (t0.kind != TokKind.PpName) {
-            if (s.opt.expand_only) { drop print_line(s, @pp.line); }
+            if (s.opt.expand_only) { drop print_line(s, @pp.line); drop follow_directive(s, @pp.line); }
             else { drop parse_line(s, @pp.line, 0i64, pp.line.count); }
         } else if ((raw tok_word(s, t0)) == PW_LINE) { drop do_line(s, pp); }
         pass NIL;
@@ -1458,7 +1458,7 @@ pub func:process_line = NIL(Session->:s, PpState->:pp) never fails {
     if (s.seams) { drop settle(s, @pp.line); }
     if (raw report_bads(s, @pp.line, false)) { pass NIL; }
     drop demote_pp_names(s, pp);
-    if (s.opt.expand_only) { drop print_line(s, @pp.line); pass NIL; }
+    if (s.opt.expand_only) { drop print_line(s, @pp.line); drop follow_directive(s, @pp.line); pass NIL; }
     if (s.list_here && s.opt.list_expanded) { drop list_expanded(s, @pp.line, false); }
     drop parse_line(s, @pp.line, 0i64, pp.line.count);
     pass NIL;

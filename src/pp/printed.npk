@@ -7,7 +7,9 @@ mod:printed;
 use "../contracts/handles.npk".*;
 use "../contracts/loc.npk".*;
 use "../contracts/tokens.npk".*;
+use "../contracts/ast.npk".*;
 use "../contracts/session.npk".*;
+use "../contracts/formats.npk".*;
 use "../source/intern.npk".*;
 use "../source/pool.npk".*;
 use "../source/deps.npk".*;
@@ -50,24 +52,63 @@ func:note_incbin = NIL(Session->:s, List<Tok>->:line) never fails {
     pass NIL;
 };
 
+// How many macros a directive is in NASM, one calling the other. Each call
+// takes a number that shows in the names of %%labels. The parser counts them
+// too, but it never sees a line that's only printed.
+func:calls_in_nasm = int64(Session->:s, int64:kw, List<Tok>->:line) never fails {
+    if ((raw macro_bit(kw)) == 0u64) { pass 0i64; }
+    if (kw == KW_STRUC || kw == KW_ISTRUC) { pass 2i64; }
+    if (kw != KW_ALIGN && kw != KW_ALIGNB) { pass 1i64; }
+    if (kw == KW_ALIGNB || s.align_mode == PAD_NOPS) { pass 2i64; }
+    for (int64:i in 1i64...(<-line).count) { if ((<-line)[i].kind == TokKind.Comma) { pass 2i64; } }
+    pass 3i64;
+};
+
+// Whether a line is a directive that NASM's -E prints in brackets. Its word
+// is a name like any other when it stands alone or in front of an equ. And in
+// NASM brackets hold one name only, no empty last word, and no `sectalign off`.
+func:wants_brackets = bool(Session->:s, int64:kw, List<Tok>->:line) never fails {
+    int64:n = (<-line).count;
+    while (n > 1i64 && (<-line)[n - 1i64].kind == TokKind.Newline) decreases n { n -= 1i64; }
+    bool:alone = kw == KW_BY_SYMBOLS || kw == KW_UPPERCASE;
+    if (n < 2i64) { pass alone; }
+    // An endstruc goes back to the last one that wasn't in brackets, and in OMF a wrong one would be another segment.
+    if (raw is_omf(s.opt.format) && (kw == KW_SECTION || kw == KW_SEGMENT || kw == KW_ABSOLUTE)) { pass false; }
+    if (kw == KW_WEAK || kw == KW_ALIGN || kw == KW_ALIGNB || kw == KW_SECTALIGN || (kw >= KW_USE16 && kw <= KW_USE64)) { pass false; }
+    if (!(kw >= KW_SECTION && kw < KW_ALIGNMODE || kw >= KW_SAFESEH)) { pass false; }
+    if ((<-line)[1i64].kind == TokKind.Colon || (raw keyword(s, (<-line)[1i64])) == KW_EQU || (<-line)[n - 1i64].kind == TokKind.Comma) { pass false; }
+    if (kw == KW_KEEP_ALIVE || (kw >= KW_GLOBAL && kw <= KW_COMMON)) { for (int64:i in 1i64...n) { if ((<-line)[i].kind == TokKind.Comma) { pass false; } } }
+    pass true;
+};
+
 pub func:print_line = NIL(Session->:s, List<Tok>->:line) never fails {
     if (s.opt.deps_only) { drop note_incbin(s, line); pass NIL; }
     int64:n = (<-line).count;
     if (n == 0i64 || (<-line)[0i64].kind == TokKind.Newline) { pass NIL; }
     drop put_place(s, (<-line)[0i64].loc);
+    // Directives have their brackets, as NASM's have once its macros of
+    // those names are done with them. This comes before the line is written at
+    // the end of the pool, for it can put a new name there.
+    int64:kw = raw keyword(s, (<-line)[0i64]);
+    bool:bare = raw wants_brackets(s, kw, line);
     int64:keep = s.text.count;
     int64:at = raw push_text_of(s, line, 0i64, n);
-    // Directives have their brackets, as NASM's have once its macros of
-    // those names are done with them.
-    int64:kw = raw keyword(s, (<-line)[0i64]);
-    bool:bare = (kw >= KW_SECTION && kw < KW_ALIGNMODE || kw >= KW_SAFESEH) && kw != KW_ALIGN && kw != KW_ALIGNB &&
-                (n < 2i64 || (<-line)[1i64].kind != TokKind.Colon);
     if (bare) { drop list_push(@s.expanded, 91u8); }
     else if ((<-line)[0i64].space_before) { drop list_push(@s.expanded, 32u8); }
     for (int64:i in at...s.text.count) { drop list_push(@s.expanded, s.text[i]); }
     if (bare) { drop list_push(@s.expanded, 93u8); }
     drop list_push(@s.expanded, 10u8);
     drop list_truncate(@s.text, keep);
+    s.macro_serial += raw calls_in_nasm(s, kw, line);
+    // What's in brackets isn't what an endstruc goes back to, so that's said again.
+    if (kw == KW_ENDSTRUC && !(raw is_omf(s.opt.format)) && ((<-line).count < 2i64 || (<-line)[1i64].kind == TokKind.Newline)) { drop put(s, "[" + raw text_of(s, s.sect_at, s.sect_len) + "]\n"); s.printed_line += 1i64; }
+    pass NIL;
+};
+
+pub func:print_use = NIL(Session->:s, string:package, Loc:loc) never fails {
+    if (s.opt.deps_only) { pass NIL; }
+    drop put_place(s, loc);
+    drop put(s, "%use " + package + "\n");
     pass NIL;
 };
 

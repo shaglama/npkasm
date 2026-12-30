@@ -17,6 +17,7 @@ use "../lex/reg_keywords.npk".*;
 use "../parse/expr.npk".*;
 use "./ctx_and_loops.npk".*;
 use "./macro_core.npk".*;
+use "./printed.npk".*;
 
 fixed int64:PACKAGES = 6i64;
 fixed int64:PK_SMARTALIGN = 4i64;
@@ -85,7 +86,14 @@ pub func:do_use = NIL(Session->:s, PpState->:pp) never fails {
     if (args.count > 1i64) { drop err(s, args[1i64].loc, MAC_TRAILING, ""); }
     if ((s.packages & (1i64 << i)) != 0i64) { pass NIL; }       // once is enough
     s.packages = s.packages | (1i64 << i);
-    if (i == PK_SMARTALIGN) { s.align_mode = PAD_SMART; s.align_jump = 8i64; s.macro_serial += 1i64; pass NIL; }
+    if (i == PK_SMARTALIGN) {
+        // This one isn't made of macros here, so what -E prints has to ask for it again.
+        if (s.opt.expand_only) { drop print_use(s, "smartalign", loc); }
+        s.align_mode = PAD_SMART;
+        s.align_jump = 8i64;
+        s.macro_serial += 1i64;
+        pass NIL;
+    }
     string:name = "<" + raw package_name(i) + ">";
     drop read_from(s, pp, raw add_file(s, name, raw package_text(i), loc), true);
     pass NIL;

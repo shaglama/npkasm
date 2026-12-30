@@ -603,7 +603,7 @@ func:comdat_of = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:stop, int6
     pass NIL;
 };
 
-func:do_section = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:loc, bool:bracketed) never fails {
+func:do_section = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:loc, bool:bracketed, string:word) never fails {
     int64:from = pos;
     if (pos >= stop) { drop wrong(s, raw peek(toks, pos, stop), "a section name was wanted here"); pass NIL; }
     StrId:name = raw joined_name(s, toks, @pos, stop, true);
@@ -667,8 +667,8 @@ func:do_section = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:
         s.sect_sec = sec;
         s.sect_base = NO_EXPR;
         // NASM's obj2 changes a Unix name with a macro, so __SECT__ has the new one.
-        if (s.opt.format == OutFormat.Omf2 && (raw without_dots(s, plain)).i != name.i) { drop keep_line(s, "section " + raw name_of(s, name), toks, pos, stop); }
-        else { drop keep_line(s, "section", toks, from, stop); }
+        if (s.opt.format == OutFormat.Omf2 && (raw without_dots(s, plain)).i != name.i) { drop keep_line(s, word + " " + raw name_of(s, name), toks, pos, stop); }
+        else { drop keep_line(s, word, toks, from, stop); }
     }
     pass NIL;
 };
@@ -1212,6 +1212,46 @@ func:do_alignmode = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) ne
     pass NIL;
 };
 
+// What a line that's only printed, for -E, or only looked at, for -M, does to
+// what macros can ask for: __BITS__, __?DEFAULT?__, __?FLOAT?__ and
+// __SECT__. What's wrong with it is for whoever assembles it to say.
+pub func:follow_directive = NIL(Session->:s, List<Tok>->:toks) never fails {
+    int64:stop = (<-toks).count;
+    if (stop > 0i64 && (<-toks)[stop - 1i64].kind == TokKind.Newline) { stop -= 1i64; }
+    if (stop == 0i64) { pass NIL; }
+    bool:bracketed = (<-toks)[0i64].kind == TokKind.LBracket;
+    int64:at = is (bracketed) : 1i64 : 0i64;
+    if (bracketed) {
+        int64:close = 1i64;
+        while (close < stop && (<-toks)[close].kind != TokKind.RBracket) decreases stop - close { close += 1i64; }
+        stop = close;
+    }
+    if (at >= stop) { pass NIL; }
+    Tok:word = (<-toks)[at];
+    int64:kw = is (bracketed) : raw keyword_in_brackets(s, word) : raw keyword(s, word);
+    at += 1i64;
+    bool:wide = kw >= KW_USE16 && kw <= KW_USE64;
+    bool:named = at < stop && ((<-toks)[at].kind == TokKind.Colon || (raw keyword(s, (<-toks)[at])) == KW_EQU);
+    if (!bracketed && (named || (at < stop) == wide)) { pass NIL; }         // the word is a name here
+    if (kw == KW_SECTION || kw == KW_SEGMENT || kw == KW_ABSOLUTE) {
+        if (bracketed) { pass NIL; }
+        string:said = is (kw == KW_ABSOLUTE) : "absolute" + "" : is (kw == KW_SEGMENT) : "segment" + "" : "section" + "";
+        if (s.opt.format == OutFormat.Omf2 && kw != KW_ABSOLUTE) {
+            StrId:plain = raw intern_at(s, (<-toks)[at].text_off, (<-toks)[at].text_len);
+            StrId:name = raw omf_name(s, plain);
+            if ((raw without_dots(s, plain)).i != name.i) { drop keep_line(s, said + " " + raw name_of(s, name), toks, at + 1i64, stop); pass NIL; }
+        }
+        drop keep_line(s, said, toks, at, stop);
+        pass NIL;
+    }
+    if (kw != KW_BITS && kw != KW_DEFAULT && kw != KW_FLOAT && kw != KW_CPU && !wide) { pass NIL; }
+    bool:was = s.silent;
+    s.silent = true;
+    drop run_directive(s, toks, kw, at, stop, word.loc, true);
+    s.silent = was;
+    pass NIL;
+};
+
 // Runs the directive `kw`, whose words are the tokens from `pos` to `stop`.
 pub func:run_directive = NIL(Session->:s, List<Tok>->:toks, int64:kw, int64:pos, int64:stop, Loc:loc, bool:bracketed) never fails {
     // NASM has the plain forms as macros, and each call takes a number that
@@ -1225,8 +1265,8 @@ pub func:run_directive = NIL(Session->:s, List<Tok>->:toks, int64:kw, int64:pos,
         }
     }
     pick (kw) {
-        (KW_SECTION) { drop do_section(s, toks, pos, stop, loc, bracketed); },
-        (KW_SEGMENT) { drop do_section(s, toks, pos, stop, loc, bracketed); },
+        (KW_SECTION) { drop do_section(s, toks, pos, stop, loc, bracketed, "section"); },
+        (KW_SEGMENT) { drop do_section(s, toks, pos, stop, loc, bracketed, "segment"); },
         (KW_ABSOLUTE) { drop do_absolute(s, toks, pos, stop, bracketed); },
         (KW_COMMON) { drop do_common(s, toks, pos, stop); },
         (KW_BITS) { drop do_bits(s, toks, pos, stop); },

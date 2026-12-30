@@ -52,6 +52,7 @@ GATES = {
     "nasm": ["python3", "tests/nasm/compare.py"],
     "diff_macros": ["python3", "tests/diff_macros.py", "--seed", "50", "--cases", "2400"],
     "nasm_warnings": ["python3", "tests/nasm/compare.py", "-w"],
+    "printed": ["python3", "tests/nasm/printed.py"],
     "other_formats": ["python3", "tests/nasm/compare.py", "--as", "elf32,elfx32,ith,srec,win64,win32,coff,macho64,macho32,obj,obj2,aout,aoutb,as86", "--every", "16"],
     "doc_examples": ["python3", "tests/doc_examples.py"],
     "formats": ["python3", "tests/formats.py"],
@@ -66,7 +67,7 @@ GATES = {
     "trophies": ["python3", "tests/trophies/run.py"],
 }
 # What the long ones take, in seconds on a small machine; any other counts for 5. Only --part goes by this.
-HEAVY = {"malformed": 270, "diff_macros": 150, "diff_nasm": 115, "nasm_warnings": 98, "nasm": 95, "real": 80, "llvm_decode": 25, "trophies": 20}
+HEAVY = {"malformed": 270, "diff_macros": 150, "diff_nasm": 115, "nasm_warnings": 98, "nasm": 95, "real": 200, "printed": 60, "nasm_included": 40, "llvm_decode": 25, "trophies": 20}
 ALONE = {"at02_nikos": ["tests/at02_nikos.sh"], "speed": ["python3", "tests/speed.py"]}
 
 

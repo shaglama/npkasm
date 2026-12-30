@@ -225,7 +225,9 @@ A source that uses one of these doesn't assemble with NASM.
   has the section already is left as it is.
 - **After errors** the output of an earlier run is deleted, as NASM does it, so that nothing goes on with it. `--keep-all` leaves it there.
 - **The source** is never written over. NASM refuses only an `-o` or `-l` spelled as the source is: `-o ./a.asm a.asm` destroys it.
-- **`-E`** says which lines come from `--before`, `-D` and `-P`; NASM counts them to line 0 of the source.
+- **`-E`** says which lines come from `--before`, `-D` and `-P`; NASM counts them to line 0 of the source. It keeps `align`, `struc` and `%use smartalign`, which NASM
+  replaces with what its macros make of them. And it follows `bits`, `default`, `float` and `section`, so that `%if __BITS__ == 64` goes the way it goes without `-E`; in
+  NASM `__BITS__` is 0 then. What it prints assembles to the same bytes as the source, with both tools.
 - **Include files** are looked for as NASM does it: from the current folder, then in each `-I` folder. If the file is in none of
   them, npkasm also looks next to the file that asks for it.
 - **Limits.** `--limit-*` and `%pragma limit` have NASM's names, and `--limit-macro-levels` (10000), `--limit-mmacros` (100000) and
