@@ -16,6 +16,7 @@ use "../contracts/ast.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
+use "../source/pool.npk".*;
 use "../source/warnings.npk".*;
 use "../pp/expr_eval.npk".*;
 
@@ -268,10 +269,26 @@ func:emit_line = NIL(Session->:s, ListLine:ll, List<int64>->:cfirst, List<int64>
     pass NIL;
 };
 
-// The warnings by the row they go under: each row's first one, and each
-// one's next, or -1. One said while a statement was written belongs to the
-// row that made the statement.
-func:place_warnings = NIL(Session->:s, List<int64>->:first, List<int64>->:next) never fails {
+// The row of a place in the source, or -1: the first that shows its line, and
+// for what came out of a macro the first below a call, if that's shown.
+func:row_at = int64(Session->:s, Loc:loc) never fails {
+    Loc:l = raw written_loc(s, loc);
+    if (l.v <= 0i64) { pass 0i64 - 1i64; }
+    int64:at = s.files[(raw loc_file(l)).i].at + raw loc_offset(l);
+    int64:found = 0i64 - 1i64;
+    for (int64:i in 0i64...s.list_lines.count) {
+        ListLine:ll = s.list_lines[i];
+        if (at < ll.text_off || at > ll.text_off + ll.text_len) { continue; }
+        if (!(raw is_expansion(loc)) || ll.trim_indent) { pass i; }
+        if (found < 0i64) { found = i; }
+    }
+    pass found;
+};
+
+// The warnings and errors by the row they go under: each row's first one, and
+// each one's next, or -1. One said while a statement was written belongs to
+// the row that made the statement; what layout has to say goes by the source.
+func:place_messages = NIL(Session->:s, List<int64>->:first, List<int64>->:next) never fails {
     List<int64>:row_of = raw list_init::<int64>(16i64);
     for (int64:i in 0i64...s.stmts.count) { drop list_push(@row_of, 0i64 - 1i64); }
     for (int64:li in 0i64...s.list_lines.count) {
@@ -283,33 +300,36 @@ func:place_warnings = NIL(Session->:s, List<int64>->:first, List<int64>->:next) 
     while (d > 0i64) decreases d {      // from the last on, so the first comes out first
         d -= 1i64;
         DiagRecord:r = s.diag_records[d];
-        int64:row = is (r.stmt > 0i64 && r.stmt < row_of.count) : row_of[r.stmt] : r.row;
-        if (r.severity != DiagSeverity.Warning || row < 0i64) { continue; }
+        if (r.severity == DiagSeverity.Note) { continue; }
+        if (r.loc.v == 0i64) { continue; }
+        int64:row = is (r.stmt == 0i64) : r.row : (is (r.stmt > 0i64 && r.stmt < row_of.count) : row_of[r.stmt] : raw row_at(s, r.loc));
+        if (row < 0i64) { continue; }
         (<-next)[d] = (<-first)[row];
         (<-first)[row] = d;
     }
     pass NIL;
 };
 
-func:emit_warning_row = NIL(Session->:s, List<uint8>->:dst, ListLine:ll, DiagRecord:r) never fails {
-    drop append_line_no(dst, ll.line_no);
+func:emit_message_row = NIL(Session->:s, List<uint8>->:dst, ListLine:ll, DiagRecord:r) never fails {
+    if (ll.line_no > 0i64) { drop append_line_no(dst, ll.line_no); } else { drop append_spaces(dst, 6i64); }
     drop append_spaces(dst, 10i64);
     for (int64:i in 0i64...18i64) { drop list_push(dst, 42u8); }
     drop append_spaces(dst, 2i64);
     drop append_depth_col(dst, ll.depth);
-    drop append_str(dst, " warning: ");
+    bool:warning = r.severity == DiagSeverity.Warning;
+    drop append_str(dst, is (warning) : " warning: " : " error: ");
     for (int64:i in 0i64...r.msg_len) { drop list_push(dst, s.text[r.msg_off + i]); }
     string:class = raw warning_name(r.code);
-    if (class.len > 0i64) { drop append_str(dst, ` [-w+&{class}]`); }
+    if (class.len > 0i64) { drop append_str(dst, is (warning) : ` [-w+&{class}]` : ` [-w+error=&{class}]`); }
     drop list_push(dst, 10u8);
     pass NIL;
 };
 
 pub func:emit_listing = NIL(Session->:s) never fails {
     drop list_clear(@s.list_bytes);
-    List<int64>:warned = raw list_init::<int64>(64i64);
-    List<int64>:next_warning = raw list_init::<int64>(16i64);
-    drop place_warnings(s, @warned, @next_warning);
+    List<int64>:first = raw list_init::<int64>(64i64);
+    List<int64>:next = raw list_init::<int64>(16i64);
+    drop place_messages(s, @first, @next);
     // Index list_chunks by statement id (chunks were appended in stmt order).
     int64:nstmts = s.stmts.count;
     List<int64>:cfirst = raw list_init::<int64>(nstmts);
@@ -328,11 +348,17 @@ pub func:emit_listing = NIL(Session->:s) never fails {
     List<uint8>:hex_buf = raw list_init::<uint8>(32i64);
     for (int64:li in 0i64...s.list_lines.count) {
         drop emit_line(s, s.list_lines[li], @cfirst, @ccount, @hex_buf);
-        int64:w = warned[li];
-        while (w >= 0i64) unbounded {       // one step along the row's warnings
-            drop emit_warning_row(s, @s.list_bytes, s.list_lines[li], s.diag_records[w]);
-            w = next_warning[w];
+        int64:m = first[li];
+        while (m >= 0i64) unbounded {       // one step along the row's messages
+            drop emit_message_row(s, @s.list_bytes, s.list_lines[li], s.diag_records[m]);
+            m = next[m];
         }
+    }
+    // What's wrong with the whole file stands at the end.
+    ListLine:none = ListLine{ line_no: 0i64, depth: 0i64, text_off: 0i64, text_len: 0i64, trim_indent: false, first_stmt: 0i64, last_stmt: 0i64 };
+    for (int64:i in 0i64...s.diag_records.count) {
+        DiagRecord:r = s.diag_records[i];
+        if (r.loc.v == 0i64 && r.severity != DiagSeverity.Note) { drop emit_message_row(s, @s.list_bytes, none, r); }
     }
     pass NIL;
 };

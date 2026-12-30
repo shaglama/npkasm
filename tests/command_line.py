@@ -390,7 +390,7 @@ def closed_folder():
 
 
 def old_output():
-    """After an error the output of an earlier run is gone, as with NASM."""
+    """After an error the output of an earlier run is gone, as with NASM, and the listing is a new one that has the error."""
     for args in (["e.asm"], ["nofile.asm"], ["missing.asm"], ["-Werror", "w.asm"], ["-E", "missing.asm"], ["-l", "lst", "e.asm"], ["-felf64", "e.asm"]):
         for tool in (NASM, NPKASM):
             with folder_with_files() as root:
@@ -398,7 +398,7 @@ def old_output():
                 pathlib.Path(root, "lst").write_text("old")
                 code, _, _, made = run(tool, ["-fbin", "-o", "out", *args], root)
                 assert code in (1, 2) and "out" not in made, f"{tool} {args}: {code}, {sorted(made)}"
-                assert tool == NASM or "lst" not in made or "-l" not in args, f"{args}: {code}, {sorted(made)}"
+                assert tool == NASM or "-l" not in args or b" error: " in made.get("lst", b""), f"{args}: {code}, {sorted(made)}"
     with folder_with_files() as root:
         pathlib.Path(root, "out").write_text("old")
         pathlib.Path(root, "link").symlink_to("/dev/null")

@@ -601,7 +601,7 @@ pub struct:Session = {
     List<BinPatch>:bin_patches;
     bool:listing_on;
     bool:list_here;             // the line being worked on is in the listing
-    int64:list_stmt;            // the statement being written
+    int64:list_stmt;            // the statement being written, 0 while the source is read, and -1 when it's neither
     List<ListLine>:list_lines;
     List<ListChunk>:list_chunks;
     List<uint8>:list_bytes;

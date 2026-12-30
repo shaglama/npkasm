@@ -69,6 +69,42 @@ def compare_listing(tmp, nasm, label, source, fmt="elf64", extra_files=None, ext
     return total
 
 
+BAD = """\
+start: nop
+%macro m 1
+    mov eax, %1
+    jmp nowhere
+%endmacro
+    m 5
+    mov ax, 1 2
+    m
+start: nop
+    dd nosuch
+    ret
+"""
+BAD_LISTING = """\
+     1                                  start: nop
+     2                                  %macro m 1
+     3                                      mov eax, %1
+     4                                      jmp nowhere
+     5                                  %endmacro
+     6                                      m 5
+     3                              <1>  mov eax, %1
+     4                              <1>  jmp nowhere
+     4          ******************  <1>  error
+     7                                      mov ax, 1 2
+     7          ******************       error
+     8                                      m
+     8          ******************       warning
+     8          ******************       warning
+     9                                  start: nop
+     9          ******************       error
+    10                                      dd nosuch
+    10          ******************       error
+    11                                      ret
+"""
+
+
 def check_extensions_and_errors(tmp):
     # Class T/X listing features: ..tpoff uses [ ], smartalign lists multi-byte NOPs,
     # native struc/istruc lists bytes, and unwritable -l returns EXIT_USAGE (2).
@@ -107,12 +143,13 @@ inst:
                         cwd=ext_dir, capture_output=True, text=True, timeout=30)
     assert r2.returncode == 2 and "NPKASM-OUT-001" in r2.stderr, (r2.returncode, r2.stderr)
 
-    # Source error produces neither output nor listing.
-    bad = ext_dir / "bad.asm"
-    bad.write_text("section .text\n    jmp missing_label\n")
+    # With errors there's no output, and the listing has each one below its line.
+    (ext_dir / "bad.asm").write_text(BAD)
     r3 = subprocess.run([str(NPKASM), "-felf64", "bad.asm", "-o", "bad.o", "-l", "bad.lst"],
                         cwd=ext_dir, capture_output=True, text=True, timeout=30)
-    assert r3.returncode == 1 and not (ext_dir / "bad.o").exists() and not (ext_dir / "bad.lst").exists()
+    assert r3.returncode == 1 and not (ext_dir / "bad.o").exists()
+    listing = [re.sub(r"(error|warning): .*", r"\1", line) for line in (ext_dir / "bad.lst").read_text().splitlines()]
+    assert listing == BAD_LISTING.splitlines(), "\n".join(listing)
 
 
 def main():
