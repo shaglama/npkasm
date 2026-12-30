@@ -135,7 +135,7 @@ These are in `macho64` and `macho32`.
 | Word | Source | NASM 3.01 | npkasm |
 |---|---|---|---|
 | `macho-pieces` | `subsections_via_symbols`, with code in front of the first global symbol, or a `section` line for the section it's already in | Takes what's behind the last global symbol of a section for what's in front of the first, so nothing tells the linker of a call from one to the other; and puts the symbols behind such a `section` line at the wrong place | A relocation, and the right place |
-| `macho-keep` | `no_dead_strip foo` | An error, however it's written | What the manual says: the section with `foo` in it stays |
+| `macho-keep` | `no_dead_strip foo` | An error, however it's written. Which one changes from run to run, and a few runs in a thousand take it: it goes by memory it never set | What the manual says: the section with `foo` in it stays |
 | `macho-call` | `db 0x0f`, then `call foo` (macho64) | Goes by the bytes in front to tell what's a call, and writes the relocation for data | The one for a call |
 
 ### a.out and as86 objects

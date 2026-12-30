@@ -48,7 +48,9 @@ OWN = {"orphan-local", "relax-limit", "pp-context-open", "struc-open"}
 EVERY = []                  # the options of -w
 OTHERS = []                 # the formats of --as
 INCLUDED = []               # whether --included was said
+REFUSED = []                # what the tools said when both refused the last program
 HANGS = "nasm-hangs"        # NASM isn't run for these: npkasm just has to end properly
+BY_CHANCE = {"macho-keep"}  # NASM reads memory it never set for these, so now and then it's right
 WARNING = re.compile(r"^([^:\n]+:\d+):(?:\d+:)? warning: .*-w\+([a-z0-9-]+)\]", re.M)
 Case = collections.namedtuple("Case", "label source fmt options code warnings")
 FORMATS = {"bin", "elf32", "elf64", "elfx32", "coff", "win32", "win64", "macho32", "macho64", "aout", "aoutb", "as86", "obj", "obj2"}
@@ -274,6 +276,7 @@ def difference(source, fmt, options=(), nasm_too=True):
     if (theirs.code == 0) != (ours.code == 0):
         return f"nasm ended with {theirs.code} and npkasm with {ours.code}" + messages, ""
     if theirs.code != 0:
+        REFUSED[:] = [messages]
         return "" if theirs.code == 1 else f"nasm ended with {theirs.code}", ""
     n, k = sorted(WARNING.findall(theirs.messages)), sorted(WARNING.findall(ours.messages))
     if fmt in MACHO | {"aout", "aoutb", "as86"}:         # NASM says of each item, and for Mach-O twice, that .bss can't hold it
@@ -327,11 +330,12 @@ def cases_of(path, others=()):
 
 def check(case):
     """(what's wrong, or '')"""
+    REFUSED.clear()
     found, warned = difference(case.source, case.fmt, case.options, case.code != HANGS)
     if case.code == HANGS or found.startswith("npkasm ended with"):
         return found if found.startswith("npkasm ended with") else ""
     if case.code:
-        return "" if found or OTHERS else f"they agree now, so ~{case.code} can go"
+        return "" if found or OTHERS or case.code in BY_CHANCE and not REFUSED else f"they agree now, so ~{case.code} can go" + "".join(REFUSED)
     if found:
         return found
     if case.warnings:
