@@ -6,7 +6,7 @@ An x86 assembler that reads NASM's language, takes NASM's command line, and writ
 from scratch in [Nitpick](https://github.com/alternative-intelligence-cp/nitpick), without a look at NASM's source.
 
 - **16, 32 and 64-bit code**, with every instruction in NASM's list up to AVX-512, AVX10, AMX and APX.
-- **Objects for Linux and Windows, and flat binaries**: `elf64`, `elf32`, `elfx32`, `win64`, `win32`, `coff`, `bin`, Intel Hex and S-records, with listings, linker maps, dependency files for `make`, and debug information: DWARF 5, STABS or CodeView.
+- **Objects for Linux, Windows and macOS, and flat binaries**: `elf64`, `elf32`, `elfx32`, `win64`, `win32`, `coff`, `macho64`, `macho32`, `bin`, Intel Hex and S-records, with listings, linker maps, dependency files for `make`, and debug information: DWARF 5, STABS or CodeView.
 - **NASM's whole macro language**, and more: parameters with types, `%scope`, `%let` and `%for`.
 - **`%proc`** checks a function's stack and saved registers while it assembles, and writes the unwind information that debuggers and C++
   exceptions need.

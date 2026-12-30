@@ -265,7 +265,7 @@ mov eax,%1
 %line 1 "a
 section h,$
 section .h $
-^[elf32,coff,win32] section .bss|cell resq 8|dq cell
+^[elf32,coff,win32,macho32] section .bss|cell resq 8|dq cell
 ;lines elf64
 and r8,9,
 push rax,

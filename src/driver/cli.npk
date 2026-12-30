@@ -77,12 +77,12 @@ fixed int64:OPTIONS = 72i64;
 func:opt_rows = OptRow[72]() never fails {
     pass [
         OptRow{ name: "", act: ACT_HEADING, takes: 0i64, word: "", help: "Output" },
-        OptRow{ name: "-f", act: ACT_FORMAT, takes: SHORT_ONE, word: "<format>", help: "the output format: bin (a flat binary, the default), elf64, elf32 (also elf), elfx32, win64, win32 (also win), coff (DJGPP), ith (Intel Hex) or srec (S-records)" },
+        OptRow{ name: "-f", act: ACT_FORMAT, takes: SHORT_ONE, word: "<format>", help: "the output format: bin (a flat binary, the default), elf64, elf32 (also elf), elfx32, win64, win32 (also win), coff (DJGPP), macho64, macho32 (also macho), ith (Intel Hex) or srec (S-records)" },
         OptRow{ name: "-o", act: ACT_OUTPUT, takes: SHORT_ONE, word: "<file>", help: "where to write it (default the input's name with .o, or with nothing for bin)" },
         OptRow{ name: "-l", act: ACT_LIST, takes: SHORT_ONE, word: "<file>", help: "write a listing too" },
         OptRow{ name: "-L", act: ACT_LISTFLAGS, takes: SHORT_ONE, word: "<flags>", help: "more in the listing: d sizes in decimal, e expanded lines, f .nolist macros too, F [list -] too, m macro calls, s single-line macros, + all of them" },
-        OptRow{ name: "-g", act: ACT_DEBUG, takes: ATTACHED, word: "[format]", help: "write debug information: DWARF 5 in ELF files, CodeView for Windows, and nothing for a flat binary" },
-        OptRow{ name: "-F", act: ACT_DEBUG, takes: SHORT_ONE, word: "<format>", help: "the same, in this format: dwarf or stabs in ELF files, cv8 for Windows" },
+        OptRow{ name: "-g", act: ACT_DEBUG, takes: ATTACHED, word: "[format]", help: "write debug information: DWARF 5 in ELF and Mach-O files, CodeView for Windows, and nothing for a flat binary" },
+        OptRow{ name: "-F", act: ACT_DEBUG, takes: SHORT_ONE, word: "<format>", help: "the same, in this format: dwarf in ELF and Mach-O files, stabs in ELF files, cv8 for Windows" },
         OptRow{ name: "-O", act: ACT_OPTIMIZE, takes: ATTACHED, word: "<0|1|x>[v]", help: "0: long forms unless `short` or `byte` is said; 1: short immediates too; x: the shortest form that holds everywhere (default); v: say how many passes that took" },
         OptRow{ name: "--keep-all", act: ACT_KEEP, takes: 0i64, word: "", help: "leave the files there when one of them can't be finished" },
         OptRow{ name: "--gprefix", act: ACT_AFFIX, takes: LONG_ONE, word: "<text>", help: "put <text> before the names of global and extern symbols (also --prefix)" },

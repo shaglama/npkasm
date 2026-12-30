@@ -17,6 +17,8 @@ use "../contracts/diag_catalog.npk".*;
 use "../contracts/formats.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
+use "../pp/expr_eval.npk".*;
+use "../parse/expr.npk".*;
 
 // The relocation for a field of `width` bytes, or RelNone when there is none.
 func:plain_kind = AsmRelocKind(int64:width, bool:pc, bool:is_signed) never fails {
@@ -42,7 +44,13 @@ func:wrt_kind = AsmRelocKind(OutFormat:format, WrtKind:wrt, int64:width, bool:pc
         bool:base = wrt == WrtKind.ImageBase && raw is_windows(format);
         pass is (base && !pc && width == 4i64) : AsmRelocKind.ImageRel32 : AsmRelocKind.RelNone;
     }
-    if (wrt == WrtKind.ImageBase || wrt == WrtKind.SymTab) { pass AsmRelocKind.RelNone; }
+    if (raw is_macho(format)) {
+        if (width != 4i64) { pass AsmRelocKind.RelNone; }
+        if (format == OutFormat.MachO32) { pass is (wrt == WrtKind.Tlvp && !pc) : AsmRelocKind.Tlv32 : AsmRelocKind.RelNone; }
+        if (wrt == WrtKind.Tlvp && pc) { pass AsmRelocKind.Tlv32; }
+        pass is (wrt == WrtKind.GotPcRel && pc) : AsmRelocKind.GotPcRel : AsmRelocKind.RelNone;
+    }
+    if (wrt == WrtKind.ImageBase || wrt == WrtKind.SymTab || wrt == WrtKind.GotPcRel || wrt == WrtKind.Tlvp) { pass AsmRelocKind.RelNone; }
     if (format == OutFormat.Elf32) {
         if (wrt == WrtKind.Sym && !pc) { pass raw plain_kind(width, false, is_signed); }
         if (width != 4i64) { pass AsmRelocKind.RelNone; }
@@ -76,14 +84,14 @@ func:wrt_kind = AsmRelocKind(OutFormat:format, WrtKind:wrt, int64:width, bool:pc
 // 'bits' already includes the place adjustment. A defined symbol's
 // section offset is in v.bits, so remove it when naming the symbol itself.
 func:relocate = NIL(Session->:s, SecId:sec, uint64:off, AsmRelocKind:kind,
-                    Value:v, uint64:bits, bool:named, Loc:loc) never fails {
+                    Value:v, uint64:bits, bool:named, uint64:past, Loc:loc) never fails {
     bool:tls = kind == AsmRelocKind.GotTpOff || kind == AsmRelocKind.TpOff32 || kind == AsmRelocKind.TlsIe;
     if (named && v.sym.i == 0i64) {
         drop err(s, loc, REL_REFUSED, "wrt needs a named symbol");
         pass NIL;
     }
     SymId:sym = NO_SYM;
-    SecId:section = v.sec;
+    SecId:section = raw whole(v.sec);
     uint64:addend = bits;
     if (v.sym.i != 0i64) {
         AsmSym:target = s.syms[v.sym.i];
@@ -109,8 +117,30 @@ func:relocate = NIL(Session->:s, SecId:sec, uint64:off, AsmRelocKind:kind,
     // up writes `dd table - 0xFFFF800000000000`, and only the linker knows
     // where the symbol is and so whether the sum fits.
     drop list_push(@s.fixups, Fixup{
-        sec: sec, off: off, kind: kind, sym: sym, sym_sec: section, addend: addend =>! int64 });
+        sec: sec, off: off, kind: kind, sym: sym, sym_sec: section, addend: addend =>! int64, past: past =>! int64 });
     pass NIL;
+};
+
+// What a symbol comes to when it's a plain number; any other has another class.
+func:number_of = Value(Session->:s, SymId:id) never fails {
+    AsmSym:sym = s.syms[id.i];
+    pass raw eval_expr(s, is (sym.kind == SymKind.EquSym) : sym.equ : raw sym_node(s, id, sym.defined_at), sym.sec, sym.value);
+};
+
+// A relocation of 64-bit Mach-O names a symbol even for a plain address: the
+// last one that's a number, and no greater one. NO_SYM when there's none.
+func:nearest_number = SymId(Session->:s, uint64:bits) never fails {
+    SymId:found = NO_SYM;
+    uint64:best = 0u64;
+    for (int64:i in 0i64...s.sym_order.count) {
+        SymId:id = s.sym_order[i];
+        if (s.syms[id.i].kind != SymKind.EquSym && s.syms[id.i].kind != SymKind.LabelSym) { continue; }
+        Value:v = raw number_of(s, id);
+        if (v.class != ValueClass.Abs || v.bits > bits || v.bits < best) { continue; }
+        found = id;
+        best = v.bits;
+    }
+    pass found;
 };
 
 // The relocation of one field, which stands `past` bytes before the point the
@@ -130,15 +160,24 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
         drop list_push(@s.index_fields, IndexField{ sec: sec, off: off, sym: v.sym });
         pass NIL;
     }
-    if (s.opt.format == OutFormat.Win32 && (pc_rel || diff) && v.sec.i == 0i64 && v.sym.i == 0i64) {
-        drop err(s, loc, REL_REFUSED, "the distance to a plain address");
+    if ((s.opt.format == OutFormat.Win32 || s.opt.format == OutFormat.MachO64) && (pc_rel || diff) && v.sec.i == 0i64 && v.sym.i == 0i64) {
+        SymId:near = is (s.opt.format == OutFormat.MachO64 && width == 4i64) : raw nearest_number(s, v.bits) : NO_SYM;
+        if (near.i == 0i64) { drop err(s, loc, REL_REFUSED, "the distance to a plain address"); pass NIL; }
+        drop tell_reloc(s, width, true, loc);
+        uint64:short = v.bits -% (raw number_of(s, near)).bits;
+        drop list_push(@s.fixups, Fixup{ sec: sec, off: off, kind: AsmRelocKind.Pc32, sym: near, sym_sec: NO_SEC, past: past =>! int64,
+                                         addend: (is (diff) : short +% off : short -% past) =>! int64 });
         pass NIL;
     }
     drop tell_reloc(s, width, pc_rel || diff, loc);
     // A file for 32-bit addresses relocates 32 bits of a wider field, and the
     // rest of it stays zero.
     if (raw is_coff(s.opt.format) && width < 4i64) { drop err(s, loc, REL_REFUSED, "an address or a distance in less than 32 bits"); pass NIL; }
-    if (width == 8i64 && s.opt.format != OutFormat.Elf64) {
+    if (s.opt.format == OutFormat.MachO64 && width < 8i64 && (width < 4i64 || !(pc_rel || diff || wrt != WrtKind.None))) {
+        drop err(s, loc, REL_REFUSED, "an address in less than 64 bits, or a distance in less than 32");
+        pass NIL;
+    }
+    if (width == 8i64 && s.opt.format != OutFormat.Elf64 && s.opt.format != OutFormat.MachO64) {
         if (pc_rel || diff) { drop err(s, loc, REL_REFUSED, "a distance of 64 bits"); pass NIL; }
         if ((raw pointer_size(s.opt.format)) == 4i64 && s.opt.format != OutFormat.ElfX32) { width = 4i64; drop err(s, loc, REL_ZEXT, ""); }
     }
@@ -152,7 +191,7 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
         // subtracted place, which needn't be the field's own (the second
         // item of dd x-$, y-$), so only the field's place is put back.
         uint64:bits = is (diff) : v.bits +% off : v.bits -% past;
-        drop relocate(s, sec, off, kind, v, bits, false, loc);
+        drop relocate(s, sec, off, kind, v, bits, false, is (diff) : 0u64 -% off : past, loc);
         pass NIL;
     }
     AsmRelocKind:kind = raw wrt_kind(s.opt.format, wrt, width, pc_rel || diff, is_signed);
@@ -163,8 +202,10 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
     bool:plain_plt = kind == AsmRelocKind.Plt32 && s.opt.format == OutFormat.Elf32;     // the i386's takes a number too
     bool:slot = kind == AsmRelocKind.Got32 || kind == AsmRelocKind.Got64 || kind == AsmRelocKind.GotPcRel ||
                 kind == AsmRelocKind.GotPcRel64 || kind == AsmRelocKind.GotTpOff || kind == AsmRelocKind.TlsIe ||
-                (kind == AsmRelocKind.Plt32 && !plain_plt);
-    if (slot && v.bits != own && !(diff && v.bits +% off == own)) {
+                (kind == AsmRelocKind.Plt32 && !plain_plt) || kind == AsmRelocKind.Tlv32;
+    // Mach-O's linker can add to where the slot of another file's symbol is.
+    bool:adds = raw is_macho(s.opt.format) && v.sym.i != 0i64 && s.syms[v.sym.i].kind != SymKind.LabelSym;
+    if (slot && !adds && v.bits != own && !(diff && v.bits +% off == own)) {
         drop err(s, loc, REL_REFUSED, "wrt names a slot of the symbol's own, which has no parts to add to");
         pass NIL;
     }
@@ -173,7 +214,7 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
     bool:from_sect = kind == AsmRelocKind.GotPc32;
     uint64:bits = is (from_sect || diff) : v.bits +% off : v.bits -% past;
     bool:any_place = from_sect || kind == AsmRelocKind.ImageRel32 || plain_plt || kind == AsmRelocKind.GotOff64 || kind == AsmRelocKind.GotOff32;
-    drop relocate(s, sec, off, kind, v, bits, !any_place, loc);
+    drop relocate(s, sec, off, kind, v, bits, !any_place, past, loc);
     pass NIL;
 };
 
@@ -182,7 +223,11 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
 // between, an immediate behind a displacement among them.
 pub func:field_fixup = NIL(Session->:s, SecId:sec, uint64:off, EncField:f, Loc:loc) never fails {
     uint64:past = is (f.pc_rel) : (f.width + f.bytes_after) =>! uint64 : 0u64;
+    int64:before = s.fixups.count;
     drop make_fixup(s, sec, off, f.width, f.value, f.wrt, f.pc_rel, f.is_signed, past, loc);
+    // Mach-O tells a branch from any other distance: the linker may put a stub in between.
+    if (s.opt.format != OutFormat.MachO64 || f.kind != FieldKind.RelField || s.fixups.count == before || f.value.class == ValueClass.Abs) { pass NIL; }
+    if (s.fixups[before].kind == AsmRelocKind.Pc32) { s.fixups[before].kind = AsmRelocKind.Branch32; }
     pass NIL;
 };
 

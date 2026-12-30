@@ -29,6 +29,7 @@ use "./layout/early.npk".*;
 use "./emit/elf.npk".*;
 use "./emit/coff.npk".*;
 use "./emit/codeview.npk".*;
+use "./emit/macho.npk".*;
 use "../.nitpick/lib/nfs.npk".*;
 use "./emit/eh_frame.npk".*;
 use "./emit/debug_sections.npk".*;
@@ -192,6 +193,9 @@ func:assemble_once = int32(Session->:s) never fails {
         } else if (raw is_coff(s.opt.format)) {
             if (s.opt.debug && s.opt.debug_format == DebugFormat.CodeView) { drop build_codeview(s, main_file, out_name); }
             drop emit_coff(s, main_file);
+        } else if (raw is_macho(s.opt.format)) {
+            if (s.opt.debug && s.opt.debug_format == DebugFormat.Dwarf) { drop build_debug_sections(s, main_file); }
+            drop emit_macho(s);
         } else {
             // A %proc is code for 64 bits, and what unwinds it belongs in a file for that.
             if (s.opt.format != OutFormat.Elf32) { drop build_eh_frame(s); }

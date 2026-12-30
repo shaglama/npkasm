@@ -345,6 +345,90 @@ func:coff_attrs = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:stop, Sec
     pass NIL;
 };
 
+func:macho_name_trouble = string(string:name) never fails {
+    int64:comma = 0i64;
+    while (comma < name.len && name.ptr[comma] != 44u8) decreases name.len - comma { comma += 1i64; }
+    if (comma == name.len || comma == 0i64 || comma + 1i64 == name.len) { pass "a Mach-O section is called by a segment, a comma and a name, such as __TEXT,__const"; }
+    if (comma > 16i64 || name.len - comma - 1i64 > 16i64) { pass "the names of a Mach-O segment and section have 16 characters at most"; }
+    pass "";
+};
+
+// A Mach-O section's attributes: what kind it is, what the linker has to
+// mind, and an alignment. The kind can't change once it's settled.
+func:macho_attrs = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:stop, SecId:sec) never fails {
+    uint64[11]:bits = [0u64, MACHO_CODE, MACHO_MIXED, MACHO_ZEROS, MACHO_ZEROS, MACHO_STAYS, MACHO_LIVE, MACHO_NO_STATICS, MACHO_DEBUG, 0u64, 0u64];
+    bool:settled = s.sections[sec.i].has_attrs || s.sections[sec.i].size != 0u64 || raw name_reads(s, s.sections[sec.i].name, "__TEXT,__text");
+    int64:at = from;
+    while (at < stop) unbounded {               // each turn takes a word
+        Tok:t = (<-toks)[at];
+        int64:fin = raw word_end(toks, at, stop);
+        int64:w = is (fin == at + 1i64) : raw word_in(s, t, "data code mixed bss zerofill no_dead_strip live_support strip_static_syms debug") : 0i64 - 1i64;
+        uint64:now = s.sections[sec.i].traits;
+        if (w >= 5i64) { s.sections[sec.i].traits = now | bits[w]; }
+        else if (w >= 0i64) {
+            uint64:others = now & ~(MACHO_CODE | MACHO_ZEROS);
+            if (settled && (others | bits[w]) != now) { drop wrong(s, t, "the section is of another kind already"); }
+            else { drop be_macho_kind(s, sec, others | bits[w]); }
+        } else if (raw is_attr(s, toks, at, fin, "align")) {
+            int64:pos = at + 2i64;
+            uint64:v = 0u64;
+            Tok:number = raw peek(toks, pos, fin);
+            if (raw parse_number(s, toks, @pos, fin, @v) && v != 0u64 && raw is_alignment(s, number, v) && (v =>! int64) > s.sections[sec.i].align) { s.sections[sec.i].align = v =>! int64; }
+        } else { drop wrong(s, t, "a Mach-O section has no such attribute"); }
+        at = fin;
+    }
+    pass NIL;
+};
+
+// The directives that only Mach-O has, which can also be a %pragma macho.
+func:do_macho = NIL(Session->:s, List<Tok>->:toks, int64:kw, int64:pos, int64:stop) never fails {
+    if (kw == KW_BY_SYMBOLS) { s.by_symbols = true; drop expect_end(s, toks, pos, stop); pass NIL; }
+    if (kw == KW_KEEP_ALIVE) {
+        if (pos >= stop) { drop wrong(s, raw peek(toks, pos, stop), "a name was wanted here"); }
+        while (pos < stop) unbounded {          // each turn takes a name
+            Tok:t = raw name_here(s, toks, pos, stop);
+            if (t.kind != TokKind.Ident) { drop wrong(s, t, "a name was wanted here"); pass NIL; }
+            drop list_push(@s.kept_alive, raw symbol_for(s, t));
+            pos += 1i64;
+            if (pos < stop && (<-toks)[pos].kind == TokKind.Comma) { pos += 1i64; }
+        }
+        pass NIL;
+    }
+    // build_version macos, 10, 14[, 0] [sdk_version 10, 15[, 0]]
+    Tok:t = raw peek(toks, pos, stop);
+    int64:w = raw word_in(s, t, "macos iossimulator tvossimulator watchossimulator");
+    if (w < 0i64) { drop wrong(s, t, "build_version wants macos, iossimulator, tvossimulator or watchossimulator"); pass NIL; }
+    s.build_version[0i64] = is (w == 0i64) : 1u64 : (w + 6i64) =>! uint64;
+    s.build_version[1i64] = 0u64;
+    s.build_version[2i64] = 0u64;
+    pos += 1i64;
+    for (int64:which in 1i64...3i64) {
+        if (which == 2i64) {
+            if (pos >= stop) { break; }
+            if ((raw word_in(s, (<-toks)[pos], "sdk_version")) != 0i64) { drop wrong(s, (<-toks)[pos], "sdk_version was wanted here"); pass NIL; }
+        }
+        uint64:version = 0u64;
+        for (int64:part in 0i64...3i64) {
+            // The first number stands behind a comma, or behind sdk_version.
+            bool:first = part == 0i64;
+            if (!first && (raw peek(toks, pos, stop)).kind != TokKind.Comma && part == 2i64) { break; }
+            if (!(first && which == 1i64) && first) { pos += 1i64; }
+            else {
+                if ((raw peek(toks, pos, stop)).kind != TokKind.Comma) { drop wrong(s, raw peek(toks, pos, stop), "a version is two or three numbers with commas between them"); pass NIL; }
+                pos += 1i64;
+            }
+            Tok:number = raw peek(toks, pos, stop);
+            uint64:most = is (first) : 65535u64 : 255u64;
+            if (number.kind != TokKind.Number || number.num > most) { drop wrong(s, number, "a version is two or three numbers with commas between them"); pass NIL; }
+            version = version | (number.num << (16u64 - 8u64 * (part =>! uint64)));
+            pos += 1i64;
+        }
+        s.build_version[which] = version;
+    }
+    drop expect_end(s, toks, pos, stop);
+    pass NIL;
+};
+
 // Whether a word is `name=` and a value.
 func:is_attr = bool(Session->:s, List<Tok>->:toks, int64:at, int64:fin, string:name) never fails {
     pass fin > at + 1i64 && (<-toks)[at + 1i64].kind == TokKind.Assign && (raw word_in(s, (<-toks)[at], name)) == 0i64;
@@ -382,6 +466,14 @@ func:do_section = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:
         drop err(s, loc, SYN_ATTRIBUTE, "what's behind the 8th character of the section's name");
         name = raw intern_at(s, s.names[name.i].at, 8i64);
     }
+    if (raw is_macho(s.opt.format)) {
+        // `.rodata` goes where the relocations in it let it, unless the source uses both of its names.
+        int64:asked = is (raw name_reads(s, name, ".rodata")) : RODATA_PLAIN : (is (raw name_reads(s, name, "__DATA,__const")) : RODATA_NAMED : 0i64);
+        if (asked != 0i64) { s.rodata = is (s.rodata == 0i64) : asked : (is (s.rodata == asked) : asked : RODATA_NAMED); }
+        name = raw macho_name(s, name);
+        string:why = raw macho_name_trouble(raw name_of(s, name));
+        if (why.len > 0i64) { drop wrong(s, (<-toks)[from], why); pass NIL; }
+    }
     int64:chosen = 0i64;
     SymId:pick_name = NO_SYM;
     if (raw is_coff(s.opt.format)) { drop comdat_of(s, toks, pos, stop, @chosen, @pick_name); }
@@ -406,6 +498,7 @@ func:do_section = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:
     drop go_to_section(s, sec);
     if (fresh) { s.sections[sec.i].loc = loc; }
     if (flat) { drop bin_attrs(s, toks, pos, stop, sec); }
+    else if (raw is_macho(s.opt.format)) { drop macho_attrs(s, toks, pos, stop, sec); }
     else if (raw is_coff(s.opt.format)) { drop coff_attrs(s, toks, pos, stop, sec, loc); }
     else { drop elf_attrs(s, toks, pos, stop, sec, loc); }
     s.sections[sec.i].has_attrs = true;
@@ -530,6 +623,11 @@ func:do_names = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, int64:
         if (typed && raw is_windows(s.opt.format) && raw tok_is(s, raw peek(toks, pos, stop), "function") &&
             (pos + 1i64 >= stop || (raw peek(toks, pos + 1i64, stop)).kind == TokKind.Comma)) {
             s.syms[sym.i].typ = 2u8;
+            typed = false;
+            pos += 1i64;
+        }
+        if (typed && kw == KW_GLOBAL && raw is_macho(s.opt.format) && raw tok_is(s, raw peek(toks, pos, stop), "private_extern")) {
+            s.syms[sym.i].vis = 2u8;
             typed = false;
             pos += 1i64;
         }
@@ -722,6 +820,7 @@ pub func:do_pragma = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:stop) 
     bool:ours = raw tok_is(s, space, "output");
     ours = ours || raw tok_is(s, space, s.opt.format_name + "") || raw tok_is(s, space, raw pragma_name(s.opt.format)) || (s.opt.format == OutFormat.Elf32 && raw tok_is(s, space, "elf32"));
     int64:kw = raw keyword(s, what);
+    if (ours && raw is_macho(s.opt.format) && kw >= KW_BY_SYMBOLS && kw <= KW_BUILD_VERSION) { drop do_macho(s, toks, kw, pos + 1i64, stop); pass NIL; }
     if (ours && kw >= KW_PREFIX && kw <= KW_LPOSTFIX) { drop do_affix(s, toks, pos + 1i64, stop, kw); pass NIL; }
     if (raw tok_is(s, space, "list") && raw tok_is(s, what, "options")) {
         for (int64:i in pos + 1i64...stop) { drop list_flags(s, raw tok_text(s, raw peek(toks, i, stop))); }
@@ -966,6 +1065,7 @@ pub func:run_directive = NIL(Session->:s, List<Tok>->:toks, int64:kw, int64:pos,
             else if (kw == KW_MAP) {
                 if (!(raw is_flat(s.opt.format))) { drop err(s, loc, SYN_UNKNOWN, "map"); } else { drop do_map(s, toks, pos, stop); }
             }
+            else if (kw >= KW_BY_SYMBOLS && kw <= KW_BUILD_VERSION) { drop do_macho(s, toks, kw, pos, stop); }
             else if (kw == KW_EXPORT) { drop do_export(s, toks, pos, stop, loc); }
             else if (kw == KW_SAFESEH) { drop do_safeseh(s, toks, pos, stop, loc); }
             else if (kw == KW_OSABI) { drop do_osabi(s, toks, pos, stop); }

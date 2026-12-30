@@ -403,6 +403,9 @@ pub struct:AuxSection = {
     List<uint8>:bytes;
 };
 
+pub fixed int64:RODATA_PLAIN = 1i64;
+pub fixed int64:RODATA_NAMED = 2i64;
+
 pub fixed int64:AUX_STAB = 1i64;
 pub fixed int64:AUX_STABSTR = 2i64;
 
@@ -522,6 +525,9 @@ pub struct:Session = {
     int64:cpu;                  // the `cpu` level, as ROW_CPU counts them, and the flags
     List<Deco>:decos;           // the {decorations} instructions carry; 0 is none
     bool:eval_moves;            // the last expression worked out read a label or $
+    int64:piece;                // of its section, that the statement being read is in: from 1, or 0 when it doesn't matter
+    List<int64>:sym_pieces;     // and that each symbol is in, and each statement, under subsections_via_symbols
+    List<int64>:stmt_pieces;
     bool:gave_up;               // the quick way through an expression led nowhere
     List<RegTerm>:reg_terms;    // the registers of the address being parsed
     int64:hint;                 // HINT_x of that address
@@ -574,6 +580,10 @@ pub struct:Session = {
     List<AuxSection>:aux_sections;
     List<AuxFixup>:aux_fixups;
     List<IndexField>:index_fields;
+    uint64[4]:build_version;    // of Mach-O: the platform, or 0, the system it's for, and the SDK
+    bool:by_symbols;            // subsections_via_symbols
+    int64:rodata;               // RODATA_PLAIN when the source has a .rodata, and doesn't call it __DATA,__const
+    List<SymId>:kept_alive;     // no_dead_strip
     List<StrId>:exports;        // the names that `export` has told the linker of
     List<uint8>:out_bytes;      // the file being put together
     List<BinPatch>:bin_patches;
@@ -634,6 +644,7 @@ pub func:new_session = Session(move Options:opt) never fails {
         source_bytes: 0i64, macro_serial: 0i64,
         sections: raw list_init::<Section>(8i64),
         cpu: CPU_ANY + CPU_FLAGS, decos: raw list_init::<Deco>(8i64), eval_moves: false, gave_up: false,
+        piece: 0i64, sym_pieces: raw list_init::<int64>(0i64), stmt_pieces: raw list_init::<int64>(0i64),
         reg_terms: raw list_init::<RegTerm>(8i64), hint: HINT_NONE, hint_reg: NO_REG, nesting: 0i64,
         agains: raw list_init::<Again>(4i64),
         stmts: raw list_init::<Stmt>(1024i64),
@@ -657,6 +668,7 @@ pub func:new_session = Session(move Options:opt) never fails {
         cfi_ops: raw list_init::<CfiOp>(64i64),
         aux_sections: raw list_init::<AuxSection>(8i64),
         aux_fixups: raw list_init::<AuxFixup>(64i64), index_fields: raw list_init::<IndexField>(1i64), exports: raw list_init::<StrId>(1i64),
+        build_version: [0u64, 0u64, 0u64, 0u64], by_symbols: false, rodata: 0i64, kept_alive: raw list_init::<SymId>(1i64),
         out_bytes: raw list_init::<uint8>(8192i64),
         bin_patches: raw list_init::<BinPatch>(64i64),
         listing_on: false, list_here: false, list_stmt: 0i64,

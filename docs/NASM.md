@@ -1,6 +1,6 @@
 # npkasm next to NASM
 
-npkasm aims to be a drop-in replacement for NASM 3.01 for x86 code in ELF and COFF objects and flat binaries: the same source, the
+npkasm aims to be a drop-in replacement for NASM 3.01 for x86 code in ELF, COFF and Mach-O objects and flat binaries: the same source, the
 same command line, and the same file, byte for byte. This page lists where the two part, and why.
 
 - [How close it is](#how-close-it-is)
@@ -42,7 +42,7 @@ program that is marked as a difference. So these tables can't go stale.
 
 ## What NASM has and npkasm hasn't
 
-- **Some output formats:** `macho32`, `macho64`, `obj`, `obj2`, `aout`, `aoutb`, `as86`, `ieee` and `dbg`.
+- **Some output formats:** `obj`, `obj2`, `aout`, `aoutb`, `as86`, `ieee` and `dbg`.
 
 `-F stabs` and, for Windows, `-F cv8` write what NASM writes, but for the assembler's name. `-F dwarf`, which `-g` stands for, doesn't try to: it's DWARF 5 with a line table that knows of macros, and
 NASM's is of an older version.
@@ -123,6 +123,16 @@ These are in `win64`, `win32` and `coff`, unless a format is named.
 | `coff-bss` | `section x bss comdat=2:foo` | Writes the reserved bytes into the file | Leaves them out, as of any `bss` |
 | `coff-comdat` | `extern foo` next to `comdat=2:foo` | Has the symbol in the table twice, once as another file's | Once |
 
+### Mach-O objects
+
+These are in `macho64` and `macho32`.
+
+| Word | Source | NASM 3.01 | npkasm |
+|---|---|---|---|
+| `macho-pieces` | `subsections_via_symbols`, with code in front of the first global symbol, or a `section` line for the section it's already in | Takes what's behind the last global symbol of a section for what's in front of the first, so nothing tells the linker of a call from one to the other; and puts the symbols behind such a `section` line at the wrong place | A relocation, and the right place |
+| `macho-keep` | `no_dead_strip foo` | An error, however it's written | What the manual says: the section with `foo` in it stays |
+| `macho-call` | `db 0x0f`, then `call foo` (macho64) | Goes by the bytes in front to tell what's a call, and writes the relocation for data | The one for a call |
+
 ### Preprocessor
 
 | Word | Source | NASM 3.01 | npkasm |
@@ -174,7 +184,7 @@ A source that uses one of these doesn't assemble with NASM.
 | `weak-directive` | `weak foo`, `[weak foo]` | Has no such directive; it writes `global foo:weak` | The same as `global foo:weak`, or `extern foo:weak` for a symbol that's `extern` |
 | `cv8-nofile` | `%line 5 nofile.c` in `win32` or `win64`, with `-g` | An error, because it can't work out the file's digest | A file without one |
 | `coff-manual` | `global f:function`, `dd f wrt ..symtab` (win32, win64); `dd f wrt ..imagebase` (win32) | An error, though the first two are in its manual | What the manual says: that `f` is a function, its number in the symbol table, how far it is from the image's start |
-| `takes-more` | `a: b: nop`; `%ifdef %1` with nothing for the `%1`; `[zword rbx]` with `-t`; a `notrack` among other prefixes; a prefix without an instruction; `dd __float32__(1)`, without a point; `db -"a"`; a list that ends with another list, `db 2 dup (0, 3 dup (1))`, which its manual allows; `%local` without a context, or without a `%$localsize` in it; `dd x-y` where the distance is settled later; a layout that NASM gives up looking for; `align=0x10` in a COFF file | An error | What it says |
+| `takes-more` | `a: b: nop`; `%ifdef %1` with nothing for the `%1`; `[zword rbx]` with `-t`; a `notrack` among other prefixes; a prefix without an instruction; `dd __float32__(1)`, without a point; `db -"a"`; a list that ends with another list, `db 2 dup (0, 3 dup (1))`, which its manual allows; `%local` without a context, or without a `%$localsize` in it; `dd x-y` where the distance is settled later; a layout that NASM gives up looking for; `align=0x10` in a COFF file; in `macho64`, the address of a place without a label in front of it, and `subsections_via_symbols` behind the code; `[subsections_via_symbols]` | An error | What it says |
 
 ## Command line and files
 

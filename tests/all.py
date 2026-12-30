@@ -52,7 +52,7 @@ GATES = {
     "nasm": ["python3", "tests/nasm/compare.py"],
     "diff_macros": ["python3", "tests/diff_macros.py", "--seed", "50", "--cases", "2400"],
     "nasm_warnings": ["python3", "tests/nasm/compare.py", "-w"],
-    "other_formats": ["python3", "tests/nasm/compare.py", "--as", "elf32,elfx32,ith,srec,win64,win32,coff", "--every", "16"],
+    "other_formats": ["python3", "tests/nasm/compare.py", "--as", "elf32,elfx32,ith,srec,win64,win32,coff,macho64,macho32", "--every", "16"],
     "doc_examples": ["python3", "tests/doc_examples.py"],
     "formats": ["python3", "tests/formats.py"],
     "nasm_included": ["python3", "tests/nasm/compare.py", "--included", "--every", "4"],

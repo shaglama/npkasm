@@ -376,6 +376,7 @@ pub fixed int64:FORM2_FLAGS  = 64i64;   // changes the flags, so {nf} asks for s
 pub enum:AsmRelocKind = {
     RelNone; Abs64; Pc32; Plt32; GotPcRel; Abs32; Abs32S; GotTpOff; TpOff32; Pc64;
     Got32; Abs16; Pc16; Abs8; Pc8; GotOff64; GotPc32; Got64; GotOff32; TlsIe; GotPcRel64;
+    Branch32; GotLoad32; Tlv32;          // of Mach-O: to another file's symbol, from the table, and a thread-local one's
     ImageRel32; SecRel32; SecIdx16;      // of COFF: from the image's start, from the section's, and its number
 };
 

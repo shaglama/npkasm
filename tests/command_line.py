@@ -125,6 +125,9 @@ d.asm -@ r.txt
 -fwin64 -F dwarf a.asm
 -fwin32 -F stabs a.asm
 -fcoff -gcv8 a.asm
+-fmacho64 -M a.asm
+-fmacho32 -F stabs a.asm
+-fmacho64 -F cv8 a.asm
 -fbin d.asm
 d.asm
 -fbin -o out d.asm

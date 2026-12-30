@@ -46,6 +46,53 @@ pub func:new_section = SecId(Session->:s, StrId:name, ExprId:base) never fails {
     pass SecId{ i: id };
 };
 
+// Of Mach-O sections: what kind of thing is in one, and what the linker has to
+// mind. Alignments are 1 unless they're asked for.
+pub fixed uint64:MACHO_CODE       = 080000400hexu64;    // instructions, and nothing else
+pub fixed uint64:MACHO_MIXED      = 0400hexu64;
+pub fixed uint64:MACHO_ZEROS      = 1u64;
+pub fixed uint64:MACHO_STAYS      = 010000000hexu64;    // S_ATTR_NO_DEAD_STRIP
+pub fixed uint64:MACHO_LIVE       = 08000000hexu64;     // S_ATTR_LIVE_SUPPORT
+pub fixed uint64:MACHO_NO_STATICS = 020000000hexu64;    // S_ATTR_STRIP_STATIC_SYMS
+pub fixed uint64:MACHO_DEBUG      = 02000000hexu64;     // S_ATTR_DEBUG
+
+pub func:be_macho_kind = NIL(Session->:s, SecId:sec, uint64:traits) never fails {
+    bool:code = (traits & MACHO_MIXED) != 0u64;
+    bool:zeros = (traits & 0FFhexu64) == MACHO_ZEROS;
+    s.sections[sec.i].traits = traits;
+    s.sections[sec.i].flags = is (code) : SHF_ALLOC | SHF_EXEC : (is ((traits & MACHO_DEBUG) != 0u64) : 0u64 : SHF_ALLOC | SHF_WRITE);
+    s.sections[sec.i].sec_type = is (zeros) : SHT_NOBITS : 1i64;
+    pass NIL;
+};
+
+func:macho_defaults = NIL(Session->:s, StrId:name, SecId:sec) never fails {
+    string:text = raw name_of(s, name);
+    bool:code = raw ends_in(text, ",__text");
+    bool:debug = raw text.eq("__DWARF,__debug_info") || raw text.eq("__DWARF,__debug_abbrev") || raw text.eq("__DWARF,__debug_line") || raw text.eq("__DWARF,__debug_str");
+    drop be_macho_kind(s, sec, is (code) : MACHO_CODE : (is (raw ends_in(text, ",__bss")) : MACHO_ZEROS : (is (debug) : MACHO_DEBUG : 0u64)));
+    s.sections[sec.i].align = 1i64;
+    pass NIL;
+};
+
+func:ends_in = bool(string:text, string:tail) never fails {
+    if (text.len < tail.len) { pass false; }
+    for (int64:i in 0i64...tail.len) { if (text.ptr[text.len - tail.len + i] != tail.ptr[i]) { pass false; } }
+    pass true;
+};
+
+// What Mach-O calls the sections that go by a Unix name; any other is as it's written.
+pub func:macho_name = StrId(Session->:s, StrId:name) never fails {
+    if (raw name_reads(s, name, ".text")) { pass raw intern(s, "__TEXT,__text"); }
+    if (raw name_reads(s, name, ".data")) { pass raw intern(s, "__DATA,__data"); }
+    if (raw name_reads(s, name, ".bss")) { pass raw intern(s, "__DATA,__bss"); }
+    if (raw name_reads(s, name, ".rodata")) { pass raw intern(s, "__DATA,__const"); }
+    if (raw name_reads(s, name, ".debug_info")) { pass raw intern(s, "__DWARF,__debug_info"); }
+    if (raw name_reads(s, name, ".debug_abbrev")) { pass raw intern(s, "__DWARF,__debug_abbrev"); }
+    if (raw name_reads(s, name, ".debug_line")) { pass raw intern(s, "__DWARF,__debug_line"); }
+    if (raw name_reads(s, name, ".debug_str")) { pass raw intern(s, "__DWARF,__debug_str"); }
+    pass name;
+};
+
 // The kinds of COFF sections: which ELF attributes the other parts are to see
 // in one, how it's aligned, and what the file says of it.
 pub fixed int64:COFF_CODE  = 0i64;
@@ -92,6 +139,7 @@ pub func:ensure_section = SecId(Session->:s, StrId:name) never fails {
     SecId:id = raw new_section(s, name, NO_EXPR);
     s.names[name.i].sec = id;
     if (raw is_coff(s.opt.format)) { drop coff_defaults(s, name, id); pass id; }
+    if (raw is_macho(s.opt.format)) { drop macho_defaults(s, name, id); pass id; }
     int64:which = raw known_section(s, name);
     if (which >= 0i64) {
         int64[13]:types  = [1i64, 1i64, 1i64, 1i64, 1i64, 8i64, 8i64, 1i64, 8i64, 1i64, 16i64, 14i64, 15i64];
@@ -157,7 +205,8 @@ pub func:go_back = NIL(Session->:s) never fails {
 // What assembling starts in: .text, the format's own mode, default abs unless asked.
 pub func:start_assembly = NIL(Session->:s) never fails {
     drop enter_keywords(s);
-    s.cur_sec = raw ensure_section(s, raw intern(s, ".text"));
+    StrId:text = raw intern(s, ".text");
+    s.cur_sec = raw ensure_section(s, is (raw is_macho(s.opt.format)) : raw macho_name(s, text) : text);
     s.sect_sec = s.cur_sec;
     s.sect_at = raw add_text(s, "section .text");
     s.sect_len = 13i64;
