@@ -122,6 +122,7 @@ These are in `win64`, `win32` and `coff`, unless a format is named.
 | `coff-narrow` | `dw foo`, `mov ax, foo` (win64) | Writes a relocation for four bytes over two or one | An error: COFF has none that small |
 | `coff-distance` | `dq foo-$` (win64), `db foo-$`, `jmp short foo`, with `foo` elsewhere | Writes no bytes for it, and says nothing | An error |
 | `coff-equ` | `b equ foo+5`, then `dd b` or `dd foo`, with `foo` another file's | Asks the linker for a symbol `b`, which nobody has | `foo+5`, and `foo` |
+| `cv8-first-line` | `nop` in front of any `section` line (win64), with `-g` | Forgets the line of the first code in `.text`, when nothing has named that section | Has it |
 | `cv8-sections` | Code in another section than `.text`, with `-g` | Counts its lines as if they were in `.text` | A table for each section with code |
 | `coff-seg` | `mov ax, seg foo` (win64) | Writes the symbol's address, in too many bytes | An error: there are no segments |
 | `coff-bss` | `section x bss comdat=2:foo` | Writes the reserved bytes into the file | Leaves them out, as of any `bss` |
@@ -134,7 +135,7 @@ These are in `macho64` and `macho32`.
 | Word | Source | NASM 3.01 | npkasm |
 |---|---|---|---|
 | `macho-pieces` | `subsections_via_symbols`, with code in front of the first global symbol, or a `section` line for the section it's already in | Takes what's behind the last global symbol of a section for what's in front of the first, so nothing tells the linker of a call from one to the other; and puts the symbols behind such a `section` line at the wrong place | A relocation, and the right place |
-| `macho-keep` | `no_dead_strip foo` | An error, however it's written | What the manual says: the section with `foo` in it stays |
+| `macho-keep` | `no_dead_strip foo` | An error, however it's written. Which one changes from run to run, and a few runs in a thousand take it: it goes by memory it never set | What the manual says: the section with `foo` in it stays |
 | `macho-call` | `db 0x0f`, then `call foo` (macho64) | Goes by the bytes in front to tell what's a call, and writes the relocation for data | The one for a call |
 
 ### a.out and as86 objects
@@ -263,6 +264,7 @@ A source that uses one of these doesn't assemble with NASM.
 - A `%{` without its `}` is of the class `pp-open-braces`, as NASM's manual says; NASM says `pp-open-brackets`, the class of `%[`.
 - npkasm warns where NASM is silent: when a `section` line of a COFF file has a word that means nothing there, when a 64-bit displacement is cut, when an address doesn't fit where a flat binary holds it,
   when a comparison of two numbers 2^63 or more apart gives the wrong sign, and when something at a line's end is ignored.
+  It warns in an `%elif`'s condition as in an `%if`'s, where NASM says nothing.
 - NASM's classes `directive-garbage-eol`, `forward`, `label-redef-late`, `phase`, `pragma-empty`, `pragma-na`,
   `prefix-badmode-o64` and `prefix-bnd` can be named, but npkasm gives no such warning: what they are about is an error, or
   can't happen.

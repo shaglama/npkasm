@@ -105,7 +105,7 @@ pub func:prepare_insn = int64(Session->:s, int64:i) never fails {
     Stmt:st = s.stmts[i];
     Encoded:enc = raw empty_encoded();
     if (!(raw encode_insn(s, st.insn, st.sec, 0u64, 0u64, st.bits, 0u8, false, @enc))) { pass 0i64; }
-    uint8:asked = enc.asked;
+    uint8:asked = enc.asked | enc.later;
     if (asked == 0u8) { pass enc.count; }
     if ((asked & CH_SHORT) != 0u8) { drop add_choice(s, i, CH_SHORT, enc.asked_imm, enc.count =>! int8); }
     if ((asked & CH_ZERO) != 0u8) { drop add_choice(s, i, CH_ZERO, enc.asked_disp, 0i8); }
@@ -475,6 +475,32 @@ func:is_the_same_anywhere = bool(Session->:s, Stmt:st) never fails {
     pass true;
 };
 
+// Whether every short form in an instruction's final bytes reaches. The
+// layout has seen to that for the choices it knows of. One that the encoder
+// never told it of would be a wrong address or number that nobody hears of.
+func:is_sound = bool(Session->:s, Stmt:st, uint64:here, Encoded->:enc) never fails {
+    uint8:open = enc.asked;
+    if (st.latch >= 0i64) {
+        int64:id = s.latches[st.latch].stmt.i;
+        for (int64:k in st.latch...s.latches.count) {
+            if (s.latches[k].stmt.i != id) { break; }
+            open = open & ~s.latches[k].choice;
+        }
+    }
+    if (open == 0u8) { pass true; }
+    uint8:c = 1u8;
+    while (c <= CH_SEXT) decreases 128i64 - (c => int64) {
+        if ((open & c) != 0u8) {
+            int8:param = is (c == CH_SHORT) : enc.count =>! int8 : (is (c == CH_DISP8) : enc.disp_shift : enc.imm_size);
+            Latch:l = Latch{ stmt: StmtId{ i: 0i64 }, expr: is ((c & (CH_ZERO | CH_DISP8)) != 0u8) : enc.asked_disp : enc.asked_imm,
+                             choice: c, param: param, long_form: false, repeat: 0i32 - 1i32 };
+            if (!(raw still_fits(s, l, st.sec, st.offset, here))) { pass false; }
+        }
+        c = c * 2u8;
+    }
+    pass true;
+};
+
 // Writes one instruction at its laid-out offset, `times` over.
 func:write_insn = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
     uint64:cur = st.offset;
@@ -498,6 +524,7 @@ func:write_insn = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
         Encoded:enc = raw empty_encoded();
         bool:ok = raw encode_insn(s, st.insn, st.sec, cur, here, st.bits, raw grown_of(s, st, longs), true, @enc);
         if (!ok) { break; }
+        if (enc.asked != 0u8 && !(raw is_sound(s, st, here, @enc))) { drop fatal(s, st.loc, GEN_DEFECT, "this instruction's form is too short for its number"); break; }
         if (do_list && rep == 0i64) {
             int64:k = 0i64;
             while (k < enc.count) decreases enc.count - k {

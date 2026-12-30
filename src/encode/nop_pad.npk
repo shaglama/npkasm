@@ -49,13 +49,17 @@ func:write_entry = int64(List<uint8>->:out, string:table, int64:n) never fails {
     pass (at - from) / 2i64;
 };
 
+// Whether n bytes of padding are jumped over: when there are more than `jump`,
+// which is -1 for never.
+pub func:jumps_over = bool(int64:n, int64:jump) never fails { pass n > jump && jump >= 0i64 && n >= 2i64; };
+
 // The lengths of the instructions that padding is made of go to `parts`.
 //
 // Appends n bytes of padding. When there are more than `jump` it jumps over
 // them; -1 for never. The jump is a short one only when `optimize` lets it.
 pub func:write_nops = NIL(List<uint8>->:out, int64:mode, int64:bits, int64:n, int64:jump, bool:optimize, List<int64>->:parts) never fails {
     int64:fin = (<-out).count + n;
-    if (n > jump && jump >= 0i64 && n >= 2i64) {
+    if (raw jumps_over(n, jump)) {
         int64:near = is (bits == 16i64) : 3i64 : 5i64;
         if (n <= 129i64 && (optimize || n < near)) {
             drop list_push(out, 0EBhexu8);

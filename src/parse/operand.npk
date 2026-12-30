@@ -146,6 +146,15 @@ func:either_way = bool(RegTerm:a, RegTerm:b) never fails {
          (raw addr_size_of(a.reg)) != 2i64 && !(raw is_stack(a.reg)) && !(raw is_stack(b.reg));
 };
 
+// Leaves it to the layout which register is the base, for that goes by sums
+// that nobody knows yet.
+func:wait_for_sums = NIL(Session->:s, EffAddr->:ea) never fails {
+    ea.sums_first = s.order_sums.count;
+    ea.sums_count = s.hint_sums.count;
+    for (int64:i in 0i64...s.hint_sums.count) { ExprId:sum = s.hint_sums[i]; drop list_push(@s.order_sums, sum); }
+    pass NIL;
+};
+
 // Makes base and index of the registers from `from` on, and takes them off
 // the list.
 func:take_registers = NIL(Session->:s, int64:from, bool:nosplit, Loc:loc, EffAddr->:ea) never fails {
@@ -169,6 +178,13 @@ func:take_registers = NIL(Session->:s, int64:from, bool:nosplit, Loc:loc, EffAdd
     }
     bool:waits = s.hint_sums.count > 0i64 && s.hint != HINT_LOST;
     if (n == 1i64) {
+        if (waits && nosplit && (s.hint == HINT_INDEX || a.times == 2i64) && !(raw is_vector(a.reg)) && !(raw is_stack(a.reg)) && (raw addr_size_of(a.reg)) != 2i64) {
+            // It's the index as long as the sums are 0, and split otherwise.
+            ea.index = a.reg;
+            ea.scale = a.times;
+            drop wait_for_sums(s, ea);
+            pass NIL;
+        }
         if (waits) { s.hint = HINT_LOST; }
         if (s.hint != HINT_LOST && (s.hint == HINT_INDEX || a.times != 1i64)) { ea.alone = a.times; }
         if (raw is_vector(a.reg) || (nosplit && s.hint != HINT_LOST && (s.hint == HINT_INDEX || a.times == 2i64))) { ea.index = a.reg; ea.scale = a.times; }
@@ -184,9 +200,7 @@ func:take_registers = NIL(Session->:s, int64:from, bool:nosplit, Loc:loc, EffAdd
         bool:hinted = (s.hint == HINT_BASE || s.hint == HINT_INDEX) && (s.hint_reg.v == a.reg.v || s.hint_reg.v == b.reg.v);
         bool:by_name = (raw name_rank(b.reg)) < (raw name_rank(a.reg));
         if (waits && hinted && (raw either_way(a, b)) && by_name != ((s.hint == HINT_INDEX) == (s.hint_reg.v == a.reg.v))) {
-            ea.sums_first = s.order_sums.count;
-            ea.sums_count = s.hint_sums.count;
-            for (int64:i in 0i64...s.hint_sums.count) { ExprId:sum = s.hint_sums[i]; drop list_push(@s.order_sums, sum); }
+            drop wait_for_sums(s, ea);
         } else if (waits) { hinted = false; }
         bool:a_index = is (raw is_vector(a.reg) != raw is_vector(b.reg)) : raw is_vector(a.reg) :
                        (is (a.times != 1i64 || b.times != 1i64) : a.times != 1i64 :

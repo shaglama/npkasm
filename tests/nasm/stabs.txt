@@ -60,3 +60,20 @@ a: resw 0|dd 1
 a: times 3 db ""|dd 1
 struc s|.x: resd 1|.y: resw 1|endstruc|istruc s|iend|dd 1
 struc s|.x: resd 1|.y: resw 1|endstruc|istruc s|at .x|at .y, dw 2|iend
+;; what a macro with .nolist does counts for its call, and the nops of an alignmode are data unless they're jumped over
+%macro m 0.nolist|nop|nop|%endmacro|a: nop|m|nop
+%macro m 0.nolist|nop|n|nop|%endmacro|%macro n 0|nop|nop|%endmacro|a: nop|m|nop
+%macro m 0|nop|n|nop|%endmacro|%macro n 0.nolist|nop|nop|%endmacro|a: nop|m|nop
+%macro m 0.nolist|nop|%rep 2|nop|%endrep|%endmacro|a: nop|m|nop|m
+%use smartalign|a: nop|align 16|nop
+%use smartalign|a: nop|b: times 9 nop|align 16|nop
+%use smartalign|alignmode p6,64|a: nop|align 16|nop
+;; prefixes alone are bytes, and a db without a value is nothing
+nop|a: rep|ret
+nop|a equ $|times 1 rep|ret
+nop|a equ $|times 0 rep|ret
+nop|a: es|nop
+nop|a:|times 2 rep|ret
+nop|a: times 3|nop
+nop|a: db|nop
+a: dd|dw 5

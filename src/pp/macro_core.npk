@@ -1032,15 +1032,17 @@ pub func:read_from = NIL(Session->:s, PpState->:pp, FileId:f, bool:quiet) never 
     pass NIL;
 };
 
+// The one string that the `n` tokens from `from` on should be.
+pub func:is_one_string = bool(Session->:s, List<Tok>->:toks, int64:from, int64:n, Loc:loc, string:what) never fails {
+    if (n <= 0i64 || (<-toks)[from].kind != TokKind.Str) { drop err(s, loc, MAC_SYNTAX, what); pass false; }
+    if (n > 1i64) { drop err(s, (<-toks)[from + 1i64].loc, MAC_TRAILING, ""); }
+    pass raw is_clean(s, (<-toks)[from]);
+};
+
 // The one string a directive's rest is, once expanded.
 func:wanted_string = bool(Session->:s, PpState->:pp, int64:from, string:what, string->:text) never fails {
     List<Tok>:args = raw expanded_rest(s, pp, from);
-    if (args.count == 0i64 || args[0i64].kind != TokKind.Str) {
-        drop err(s, pp.line[0i64].loc, MAC_SYNTAX, what);
-        pass false;
-    }
-    if (args.count > 1i64) { drop err(s, args[1i64].loc, MAC_TRAILING, ""); }
-    if (!(raw is_clean(s, args[0i64]))) { pass false; }
+    if (!(raw is_one_string(s, @args, 0i64, args.count, pp.line[0i64].loc, what))) { pass false; }
     <-text = raw tok_text(s, args[0i64]);
     pass true;
 };
@@ -1270,26 +1272,29 @@ func:do_pathsearch = NIL(Session->:s, PpState->:pp, bool:ci) never fails {
         drop err(s, loc, MAC_SYNTAX, "%pathsearch wants a name and a file name");
         pass NIL;
     }
-    string:wanted = "";
-    if (!(raw wanted_string(s, pp, 2i64, "%pathsearch wants a file name in quotes", @wanted))) { pass NIL; }
-    int64:off = 0i64;
-    int64:len = 0i64;
-    drop path_found(s, loc, wanted, @off, @len);
+    List<Tok>:args = raw expanded_rest(s, pp, 2i64);
+    if (!(raw is_one_string(s, @args, 0i64, args.count, loc, "%pathsearch wants a file name in quotes"))) { pass NIL; }
     List<Tok>:one = raw list_init::<Tok>(1i64);
-    drop list_push(@one, raw made_string(off, len, loc));
+    drop list_push(@one, raw path_found(s, args[0i64], loc));
     drop set_single(s, raw define_name(s, pp.line[1i64]), ci, @one, loc);
     pass NIL;
 };
 
-// Where %include would find a file, in the pool; the name itself when it
-// wouldn't.
-pub func:path_found = NIL(Session->:s, Loc:loc, string:wanted, int64->:off, int64->:len) never fails {
+// Where %include would find the file that a string names; the string as it
+// stands, with its own quotes, when it wouldn't.
+pub func:path_found = Tok(Session->:s, Tok:wanted, Loc:loc) never fails {
     string:content = "";
     string:opened = "";
-    string:path = is (raw find_and_read(s, NO_STR, wanted, @content, @opened)) : opened + "" : wanted + "";
-    <-off = raw add_text(s, path);
-    <-len = path.len;
-    pass NIL;
+    if (!(raw find_and_read(s, NO_STR, raw tok_text(s, wanted), @content, @opened))) { pass raw kept_string(wanted, loc); }
+    pass raw made_string(raw add_text(s, opened), opened.len, loc);
+};
+
+// A string that a function or directive was given, for what comes of it.
+pub func:kept_string = Tok(Tok:given, Loc:loc) never fails {
+    Tok:t = given;
+    t.loc = loc;
+    t.space_before = true;
+    pass t;
 };
 
 // %pragma preproc sane_empty_expansion, and `off` or an expression behind it:

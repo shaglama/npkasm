@@ -173,6 +173,12 @@ pub func:omf_name = StrId(Session->:s, StrId:name) never fails {
             if (!((next >= 48u8 && next <= 57u8) || (next >= 65u8 && next <= 90u8) || (next >= 97u8 && next <= 122u8) || next == 95u8 || next == 46u8 || next == 36u8 || next == 35u8 || next == 64u8 || next == 126u8 || next == 63u8)) { pass raw intern(s, os2[i] + raw text_of(s, n.at + len, n.len - len)); }
         }
     }
+    pass raw without_dots(s, name);
+};
+
+// A name without the dots in front.
+pub func:without_dots = StrId(Session->:s, StrId:name) never fails {
+    NameEntry:n = s.names[name.i];
     int64:dots = 0i64;
     while (dots < n.len && s.text[n.at + dots] == 46u8) decreases n.len - dots { dots += 1i64; }
     pass is (dots == 0i64) : name : raw intern_at(s, n.at + dots, n.len - dots);

@@ -78,14 +78,12 @@ pub func:do_string_op = NIL(Session->:s, PpState->:pp, int64:word) never fails {
         drop set_single(s, name, ci, @made, loc);
         pass NIL;
     }
-    // %substr name string start[,length]
-    List<Tok>:from_toks = raw list_init::<Tok>(8i64);
-    List<Tok>:want_toks = raw list_init::<Tok>(8i64);
+    // %substr name string start[,length]: as in NASM, any token does for the comma.
     int64:p = is (n > 1i64 && args[1i64].kind == TokKind.Comma) : 2i64 : 1i64;
-    while (p < n && args[p].kind != TokKind.Comma) decreases n - p { drop list_push(@from_toks, args[p]); p += 1i64; }
-    for (int64:i in p + 1i64...n) { drop list_push(@want_toks, args[i]); }
-    int64:from = (raw eval_rest(s, @from_toks, loc, false)) =>! int64;
-    int64:want = is (want_toks.count > 0i64) : (raw eval_rest(s, @want_toks, loc, false)) =>! int64 : 1i64;
+    int64:from = (raw eval_from(s, @args, @p, loc, false, false)) =>! int64;
+    if (p < args.count && args[p].kind != TokKind.Comma) { drop err(s, args[p].loc, MAC_TRAILING, ""); }
+    p += 1i64;
+    int64:want = is (p < args.count) : (raw eval_from(s, @args, @p, loc, false, true)) =>! int64 : 1i64;
     int64:start = 0i64;
     int64:take = 0i64;
     drop substr_range(len, from, want, @start, @take);

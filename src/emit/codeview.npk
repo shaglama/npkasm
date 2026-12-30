@@ -18,6 +18,7 @@ use "../contracts/diag_catalog.npk".*;
 use "../contracts/formats.npk".*;
 use "../source/intern.npk".*;
 use "../source/pool.npk".*;
+use "../source/include_search.npk".*;
 use "./debug_sections.npk".*;
 use "./bytes.npk".*;
 use "./objects.npk".*;
@@ -39,12 +40,19 @@ fixed uint64:DISCARDABLE = 042100040hexu64;     // initialized data that's read,
 #[derive(Copy)]
 struct:CodeLine = { int64:sec; int64:file; uint64:off; int64:line; };
 
-// A path from the root on, without . and .. in it, as npkasm was asked to show it.
+// A path from the root on, without links or . and .. in it, as npkasm was
+// asked to show it. The object isn't there yet, but its folder is.
 func:whole_path = string(Session->:s, string:path) never fails {
-    string:all = path + "";
-    if (path.len == 0i64 || path.ptr[0i64] != 47u8) {
+    string:all = raw file_path(path);
+    if (all.len == 0i64) {
+        int64:name = path.len;
+        while (name > 0i64 && path.ptr[name - 1i64] != 47u8) decreases name { name -= 1i64; }
+        string:folder = raw file_path((string_slice(path, 0i64, name) ?| "") + "");
+        all = is (folder.len > 0i64) : folder + "/" + (string_slice(path, name, path.len) ?| "") : path + "";
+    }
+    if (all.len == 0i64 || all.ptr[0i64] != 47u8) {
         Result<string>:here = sys_cwd();
-        if (!here.is_error) { all = here.value + "/" + path; }
+        if (!here.is_error) { all = here.value + "/" + all; }
     }
     List<string>:names = raw list_init::<string>(16i64);
     int64:from = 0i64;
@@ -82,12 +90,14 @@ func:app_place = NIL(Session->:s, List<uint8>->:body, int64:at, SecId:sec, SymId
     pass NIL;
 };
 
-// The code of a type that's `size` bytes in one element: unsigned numbers, and floats above 8 bytes.
+// The code of a type that's `size` bytes in one element: unsigned numbers, and floats above 8 bytes
+// and where a dd has one.
 func:type_code = uint64(int64:size) pure never fails {
     pick (size) {
         (1i64)  { pass 020hexu64; },
         (2i64)  { pass 021hexu64; },
         (4i64)  { pass 022hexu64; },
+        (260i64) { pass 040hexu64; },      // SIZE_FLOAT
         (8i64)  { pass 023hexu64; },
         (10i64) { pass 042hexu64; },
         (16i64) { pass 043hexu64; },
@@ -109,7 +119,7 @@ func:code_lines = List<CodeLine>(Session->:s, FileId:main_file, List<StrId>->:fi
     int64:last_sec = 0i64;
     for (int64:i in 1i64...s.stmts.count) {
         Stmt:st = s.stmts[i];
-        if (ends[i] <= st.offset || s.sections[st.sec.i].base.i != 0i64) { continue; }
+        if (ends[i] <= st.offset) { continue; }        // a struc's fields count, for the file
         Place:p = raw place_of(s, is (s.opt.debug_macros == DEBUG_CALL) : st.loc : raw body_loc(s, st.loc));
         if (p.line == last_line && p.name.i == last_name.i && st.sec.i == last_sec) { continue; }
         last_line = p.line;
@@ -118,7 +128,7 @@ func:code_lines = List<CodeLine>(Session->:s, FileId:main_file, List<StrId>->:fi
         int64:file = 0i64;
         while (file < (<-files).count && (<-files)[file].i != p.name.i) decreases (<-files).count - file { file += 1i64; }
         if (file == (<-files).count) { drop list_push(files, p.name); }
-        if (raw is_code(s, st.sec.i)) { drop list_push(@lines, CodeLine{ sec: st.sec.i, file: file, off: st.offset, line: p.line }); }
+        if (s.sections[st.sec.i].base.i == 0i64 && raw is_code(s, st.sec.i)) { drop list_push(@lines, CodeLine{ sec: st.sec.i, file: file, off: st.offset, line: p.line }); }
     }
     if ((<-files).count == 0i64) { drop list_push(files, s.files[main_file.i].path); }
     pass lines;

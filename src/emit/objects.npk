@@ -15,6 +15,7 @@ use "../source/intern.npk".*;
 use "../source/diag.npk".*;
 use "../pp/expr_eval.npk".*;
 use "../parse/expr.npk".*;
+use "../encode/nop_pad.npk".*;
 use "../layout/data_bytes.npk".*;
 use "./bytes.npk".*;
 
@@ -65,6 +66,27 @@ pub func:full_name = string(Session->:s, AsmSym:sym) never fails {
     pass raw name_of(s, head) + raw name_of(s, sym.name) + raw name_of(s, tail);
 };
 
+// What label_sizes says, when it isn't asked for `numbers`, of a dd with a
+// floating-point number in it: CodeView has another type for those.
+pub fixed int64:SIZE_FLOAT = 260i64;
+
+func:has_floats = bool(Session->:s, Stmt:st) never fails {
+    if (st.kind != StmtKind.DataStmt) { pass false; }
+    for (int64:i in st.data_first...st.data_first + st.data_count) {
+        if (s.data_items[i].kind == DataKind.FloatItem || s.data_items[i].kind == DataKind.MinusFloat) { pass true; }
+    }
+    pass false;
+};
+
+// Whether what an align writes is data: zeros, and the nops of an `alignmode`
+// unless it jumps over them.
+func:pads_with_data = bool(Session->:s, Stmt:st) never fails {
+    int64:how = st.elem_size % PAD_ONLY;
+    if (how < PAD_SMART) { pass how == PAD_ZEROS; }
+    int64:pad = ((raw align_up(st.offset, raw critical(s, st.times, st.sec, st.offset, st.loc))) - st.offset) =>! int64;
+    pass pad > 0i64 && !(raw jumps_over(pad, s.data_items[st.data_first].str_off));
+};
+
 // For debug information, by symbol: how many bytes an element of the data has
 // that a label stands in front of, or 0. It's the last label before a line that
 // writes or reserves some, whatever is between them. The sizes of do and dy are
@@ -79,13 +101,18 @@ pub func:label_sizes = List<int64>(Session->:s, bool:numbers) never fails {
         if (st.label.i != 0i64 && (numbers || s.syms[st.label.i].kind == SymKind.LabelSym || (raw symbol_place(s, st.label)).at == Whereabouts.InSection)) {
             label = st.label;
         }
-        int64:size = is (st.kind == StmtKind.AlignStmt) : (is (st.elem_size % PAD_ONLY == PAD_ZEROS) : 1i64 : 0i64) : st.elem_size;
-        bool:data = st.kind == StmtKind.DataStmt || st.kind == StmtKind.ResStmt || st.kind == StmtKind.FillStmt;
+        int64:size = is (st.kind == StmtKind.AlignStmt) : (is (raw pads_with_data(s, st)) : 1i64 : 0i64) : st.elem_size;
+        // To ELF's symbols, a line of nothing but prefixes is bytes.
+        bool:prefixes = numbers && st.kind == StmtKind.InsnStmt && s.insns[st.insn.i].mnem.i == 0i64 && s.insns[st.insn.i].prefixes != 0i32;
+        if (prefixes) { size = 1i64; }
+        bool:data = prefixes || st.kind == StmtKind.DataStmt || st.kind == StmtKind.ResStmt || st.kind == StmtKind.FillStmt;
         if (label.i == 0i64 || size == 0i64 || (!data && st.kind != StmtKind.AlignStmt)) { continue; }
+        if (st.kind == StmtKind.DataStmt && st.data_count == 0i64) { continue; }        // a db with nothing behind it, a `times 3` alone
         // What `times 0` leaves out doesn't count, though `resb 0` does.
         if (data && st.times.i != 0i64 && (raw turns(s, st, st.offset)) == 0i64) { continue; }
         bool:big = st.kind == StmtKind.DataStmt && size >= 16i64;
         sizes[label.i] = is (big) : (is (size == 64i64) : 0i64 : size * 2i64) : size;
+        if (!numbers && size == 4i64 && raw has_floats(s, st)) { sizes[label.i] = SIZE_FLOAT; }
         label = NO_SYM;
     }
     pass sizes;

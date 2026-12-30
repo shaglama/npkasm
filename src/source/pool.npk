@@ -174,10 +174,23 @@ pub func:written_loc = Loc(Session->:s, Loc:loc) never fails {
     pass l;
 };
 
+// Where the outermost %macro with .nolist was called that something comes from,
+// or else just `loc`: what such a macro does counts as done by its call.
+pub func:shown_loc = Loc(Session->:s, Loc:loc) never fails {
+    Loc:l = loc;
+    Loc:shown = loc;
+    while (raw is_expansion(l)) unbounded {     // each one was made before the one it leads to
+        Expansion:e = s.exps[(raw loc_exp(l)).i];
+        l = e.loc;
+        if (e.body.v != 0i64 && s.macros[e.which.i].nolist) { shown = l; }
+    }
+    pass shown;
+};
+
 // The line a token came from: of a macro's body when it's out of one, even if
 // it was an argument there, or else of the source.
 pub func:body_loc = Loc(Session->:s, Loc:loc) never fails {
-    Loc:l = loc;
+    Loc:l = raw shown_loc(s, loc);
     while (raw is_expansion(l)) unbounded {     // each one was made before the one it leads to
         Expansion:e = s.exps[(raw loc_exp(l)).i];
         l = is (e.body.v != 0i64) : e.body : e.loc;
