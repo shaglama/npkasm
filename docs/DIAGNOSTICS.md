@@ -140,7 +140,7 @@ nop
 
 ### NPKASM-CLI-003
 
-**npkasm writes bin, elf64, elf32 and elfx32, and no other format** (error)
+**npkasm has no such output format** (error)
 
 `-f elf64` writes an object file for a Linux linker, and `-f bin` a flat binary; `npkasm -h` lists the others.
 
