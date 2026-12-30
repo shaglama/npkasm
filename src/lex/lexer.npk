@@ -295,7 +295,7 @@ func:lex_percent = int64(Session->:s, int64:base_at, int64:pos, int64:stop, Tok-
                 }
             }
         } else {
-            // A name: %{foo}, %{%foo}, %{$foo}, %{$$foo}, %{?}.
+            // A name: %{foo}, %{%foo}, %{$foo}, %{$$foo}, %{?}, %{*?}.
             int64:k = pos + 2i64;
             TokKind:kind = TokKind.PpName;
             int64:below = 0i64;
@@ -305,7 +305,9 @@ func:lex_percent = int64(Session->:s, int64:base_at, int64:pos, int64:stop, Tok-
                 if (below == 1i64) { kind = TokKind.CtxRef; }
                 if (below > 1i64) { kind = TokKind.CtxParentRef; t.num = (below - 1i64) =>! uint64; }
             }
-            if ((is (kind == TokKind.PpName) : raw scan_name(s, base_at, k, close) : raw scan_local(s, base_at, k, close)) == close) {
+            bool:stars = below == 0i64 && close - k >= 2i64 && close - k <= 3i64 && s.text[base_at + k] == 42u8 &&
+                         s.text[base_at + k + 1i64] == 63u8 && s.text[base_at + close - 1i64] == 63u8;
+            if (stars || (is (kind == TokKind.PpName) : raw scan_name(s, base_at, k, close) : raw scan_local(s, base_at, k, close)) == close) {
                 t.kind = kind;
                 t.text_off = base_at + k;
                 t.text_len = close - k;
@@ -408,7 +410,8 @@ func:lex_percent = int64(Session->:s, int64:base_at, int64:pos, int64:stop, Tok-
         pass last;
     }
     if (raw is_ident_start(c1)) {
-        int64:last = raw scan_name(s, base_at, pos + 1i64, stop);
+        // %? and %?? end there: the _x of %?_x is a word of its own.
+        int64:last = is (c1 != 63u8) : raw scan_name(s, base_at, pos + 1i64, stop) : is (c2 == 63u8) : pos + 3i64 : pos + 2i64;
         t.kind = TokKind.PpName;
         t.text_off = base_at + pos + 1i64;
         t.text_len = last - pos - 1i64;
@@ -543,6 +546,7 @@ func:lex_punct = int64(uint8:c, uint8:c1, uint8:c2, TokKind->:kind) never fails 
 pub func:lex_span = NIL(Session->:s, FileId:f, int64:base_at, int64:start, int64:stop, Loc:loc, List<Tok>->:out) never fails {
     int64:pos = start;
     int64:before = (<-out).count;
+    bool:splices = false;
     while (pos < stop) decreases stop - pos {
         bool:space = false;
         while (pos < stop && raw is_space(s.text[base_at + pos])) decreases stop - pos {
@@ -572,6 +576,7 @@ pub func:lex_span = NIL(Session->:s, FileId:f, int64:base_at, int64:start, int64
             next = raw lex_string(s, base_at, pos, stop, c, @t);
         } else if (c == 37u8) {
             next = raw lex_percent(s, base_at, pos, stop, @t);
+            if (t.kind == TokKind.SpliceOpen) { splices = true; }
         } else if (c == 36u8) {
             uint8:c1 = is (pos + 1i64 < stop) : s.text[base_at + pos + 1i64] : 0u8;
             int64:past = pos + 1i64;
@@ -616,6 +621,7 @@ pub func:lex_span = NIL(Session->:s, FileId:f, int64:base_at, int64:start, int64
         pos = next;
     }
     s.tokens_made += (<-out).count - before;
+    if (splices) { drop mark_splices(s, out, before); }
     pass NIL;
 };
 
@@ -661,19 +667,31 @@ pub func:joined_word = Tok(Session->:s, Tok:a, Tok:b) never fails {
     pass t;
 };
 
-// Notes the first %[ from token `first` on that no ] ends.
-func:note_open = NIL(Session->:s, List<Tok>->:toks, int64:first) never fails {
-    int64:depth = 0i64;
-    Loc:open = NO_LOC;
+// Marks each ] from token `first` on that ends a %[ with ENDS_SPLICE. That's
+// settled here, where the text is read: a bracket that a parameter brings
+// along later is just a token. The space in front of such a ] counts for
+// nothing. Notes the first %[ that no ] ends.
+func:mark_splices = NIL(Session->:s, List<Tok>->:toks, int64:first) never fails {
+    List<bool>:open = raw list_init::<bool>(4i64);      // for each open bracket, whether it's a %[
+    Loc:outer = NO_LOC;
     for (int64:i in first...(<-toks).count) {
-        TokKind:k = (<-toks)[i].kind;
-        if (k == TokKind.SpliceOpen && depth == 0i64) { open = (<-toks)[i].loc; }
-        if (k == TokKind.SpliceOpen || (k == TokKind.LBracket && depth > 0i64)) { depth += 1i64; }
-        else if (k == TokKind.RBracket && depth > 0i64) { depth -= 1i64; }
+        Tok:t = (<-toks)[i];
+        if (t.kind == TokKind.SpliceOpen) {
+            if (open.count == 0i64) { outer = t.loc; }
+            drop list_push(@open, true);
+        } else if (open.count == 0i64) { continue; }
+        else if (t.kind == TokKind.LBracket) { drop list_push(@open, false); }
+        else if (t.kind == TokKind.RBracket && raw list_pop(@open)) {
+            t.num = ENDS_SPLICE;
+            t.space_before = false;
+            (<-toks)[i] = t;
+        }
     }
-    if (depth > 0i64) { drop list_push(@s.lex_notes, LexNote{ code: MAC_OPEN_BRACKET, loc: open }); }
+    if (open.count > 0i64) { drop list_push(@s.lex_notes, LexNote{ code: MAC_OPEN_BRACKET, loc: outer }); }
     pass NIL;
 };
+
+pub fixed uint64:ENDS_SPLICE = 1u64;    // the `num` of the ] of a %[ ]
 
 // Says what the lexer noted of a line, now that it's known to count.
 // Strings that don't end are left for whoever uses them, but in a line that
@@ -694,7 +712,6 @@ pub func:say_notes = NIL(Session->:s, bool:strings) never fails {
 pub func:lex_line = NIL(Session->:s, FileId:f, int64:start, int64:stop, List<Tok>->:out) never fails {
     int64:first = (<-out).count;
     drop lex_span(s, f, s.files[f.i].at, start, stop, NO_LOC, out);
-    drop note_open(s, out, first);
     Tok:end_tok = NO_TOK;
     end_tok.kind = TokKind.Newline;
     end_tok.loc = raw loc_in_file(f, is (stop > start) : stop : start);

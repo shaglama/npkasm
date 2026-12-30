@@ -1,0 +1,413 @@
+;lines bin
+;; What a multi-line macro's parameters, %? and %[ ] make with the words they touch,
+;; arguments with loose braces, defaults, and a %+ or a %, at the end of something.
+;; a number and a word behind a name, with no space in between, are one word at once
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X %1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X %1u,%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X 1u,%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X 1 u,%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X +%1u,+%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x,%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x+%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x %1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X 1,%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x, %1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x,(%1u)|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x[%1u]|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x{%1u}|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X 'x',%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x,'a b',%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x,%str(a b),%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x,%$c,%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x,%%c,%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x,%?,%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x,%0,%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x,%%,%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X %$c,%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X %2,%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X eax,%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X .x,%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X $,%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X #,%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X k()u,k()u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x,k()u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X f(%1u)|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X %1u,f(1)u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x,%[1]u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X 1,%[1]u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x,%[1]%[u]|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x %[1]u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x,%{1:2}u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X %{1:2},%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X x,%1%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+%push|%define k() 1|%define f(x) x|%macro m 3|%xdefine X %00,%1u|%define u Z|%define v Y|%defstr s_ X|db s_,0|%endmacro|m 1,a,b
+;; and in an argument that has two such words
+%define k() 1|%macro m 1|%xdefine X x,%1|%define u Z|%defstr s_ X|db s_,0|%endmacro|m k()u
+%define k() 1|%macro m 1|%xdefine X x,%1|%define u Z|%defstr s_ X|db s_,0|%endmacro|m k()2u
+%define k() 1|%macro m 1|%xdefine X 1,%1|%define u Z|%defstr s_ X|db s_,0|%endmacro|m k()u
+%define k() 1|%macro m 1|%xdefine X 1,%1|%define u Z|%defstr s_ X|db s_,0|%endmacro|m k()2u
+%define k() 1|%macro m 1|%xdefine X %1,%1|%define u Z|%defstr s_ X|db s_,0|%endmacro|m k()u
+%define k() 1|%macro m 1|%xdefine X %1,%1|%define u Z|%defstr s_ X|db s_,0|%endmacro|m k()2u
+%define k() 1|%macro m 1|%xdefine X x,(%1)|%define u Z|%defstr s_ X|db s_,0|%endmacro|m k()u
+%define k() 1|%macro m 1|%xdefine X x,(%1)|%define u Z|%defstr s_ X|db s_,0|%endmacro|m k()2u
+;; a name of a context joins what is behind it once that's expanded
+%push|%define a z|%macro m 1|%defstr s_ %{$u}%1a|db s_,0|%defstr s_ %$u%1 a|db s_,0|%endmacro|m 30
+%push|%define a z|%macro m 1|%defstr s_ %{$u}%1a|db s_,0|%defstr s_ %$u%1 a|db s_,0|%endmacro|m x
+%push|%define a z|%define %$u30 w|%macro m 1|%defstr s_ %{$u}%1a|db s_,0|%defstr s_ %$u%1 a|db s_,0|%endmacro|m 30
+%push|%define a z|%define %$u30 w|%macro m 1|%defstr s_ %{$u}%1a|db s_,0|%defstr s_ %$u%1 a|db s_,0|%endmacro|m x
+%push|%define a z|%define %$u30z w|%macro m 1|%defstr s_ %{$u}%1a|db s_,0|%defstr s_ %$u%1 a|db s_,0|%endmacro|m 30
+%push|%define a z|%define %$u30z w|%macro m 1|%defstr s_ %{$u}%1a|db s_,0|%defstr s_ %$u%1 a|db s_,0|%endmacro|m x
+%push|%define a z|%define %$u30a w|%macro m 1|%defstr s_ %{$u}%1a|db s_,0|%defstr s_ %$u%1 a|db s_,0|%endmacro|m 30
+%push|%define a z|%define %$u30a w|%macro m 1|%defstr s_ %{$u}%1a|db s_,0|%defstr s_ %$u%1 a|db s_,0|%endmacro|m x
+%push|%define a z|%define %$u q|%macro m 1|%defstr s_ %{$u}%1a|db s_,0|%defstr s_ %$u%1 a|db s_,0|%endmacro|m 30
+%push|%define a z|%define %$u q|%macro m 1|%defstr s_ %{$u}%1a|db s_,0|%defstr s_ %$u%1 a|db s_,0|%endmacro|m x
+%push|%macro m 2|%define %$a%1%2 5|%defstr s_ %$a30x %$a30 %$ax30|db s_,0|%endmacro|m x,30
+%push|%macro m 1|%$a%1b: db 1|dw %$a%1b|%endmacro|m x|m 30
+;; ranges of parameters have a comma between them and no space
+%macro m 1-*|%defstr s_ (%{1:-1})|db s_,0|%endmacro|m 1,a|m 1, a|m 1 , a|m {1 }, { a}|m x y,z|m ,,|m a,{b,c},d
+%macro m 1-*|%defstr s_ ( %{1:-1} )|db s_,0|%endmacro|m 1,a|m 1, a|m 1 , a|m {1 }, { a}|m x y,z|m ,,|m a,{b,c},d
+%macro m 1-*|%defstr s_ (%{-1:1})|db s_,0|%endmacro|m 1,a|m 1, a|m 1 , a|m {1 }, { a}|m x y,z|m ,,|m a,{b,c},d
+%macro m 1-*|%defstr s_ (x%{1:2}y)|db s_,0|%endmacro|m 1,a|m 1, a|m 1 , a|m {1 }, { a}|m x y,z|m ,,|m a,{b,c},d
+;; %00 without a label leaves its space
+%macro m 0|%defstr s_ x %00y|db s_,0|%defstr s_ x%00 y|db s_,0|%defstr s_ %00,x|db s_,0|%endmacro|m|a: m
+;; %? and %?? end there, whatever is behind
+%macro m 1|%defstr s_ %?a|db s_,0|%endmacro|m z
+%define f() %?a|%defstr s_ f()|db s_,0
+%idefine g %?a|%defstr s_ G|db s_,0
+%defstr s_ %?a|db s_,0
+%macro m 1|%defstr s_ %?_impl|db s_,0|%endmacro|m z
+%define f() %?_impl|%defstr s_ f()|db s_,0
+%idefine g %?_impl|%defstr s_ G|db s_,0
+%defstr s_ %?_impl|db s_,0
+%macro m 1|%defstr s_ %??a|db s_,0|%endmacro|m z
+%define f() %??a|%defstr s_ f()|db s_,0
+%idefine g %??a|%defstr s_ G|db s_,0
+%defstr s_ %??a|db s_,0
+%macro m 1|%defstr s_ %?2|db s_,0|%endmacro|m z
+%define f() %?2|%defstr s_ f()|db s_,0
+%idefine g %?2|%defstr s_ G|db s_,0
+%defstr s_ %?2|db s_,0
+%macro m 1|%defstr s_ %?.x|db s_,0|%endmacro|m z
+%define f() %?.x|%defstr s_ f()|db s_,0
+%idefine g %?.x|%defstr s_ G|db s_,0
+%defstr s_ %?.x|db s_,0
+%macro m 1|%defstr s_ %?$|db s_,0|%endmacro|m z
+%define f() %?$|%defstr s_ f()|db s_,0
+%idefine g %?$|%defstr s_ G|db s_,0
+%defstr s_ %?$|db s_,0
+%macro m 1|%defstr s_ %?%1|db s_,0|%endmacro|m z
+%define f() %?%1|%defstr s_ f()|db s_,0
+%idefine g %?%1|%defstr s_ G|db s_,0
+%defstr s_ %?%1|db s_,0
+%macro m 1|%defstr s_ %??a%?b|db s_,0|%endmacro|m z
+%define f() %??a%?b|%defstr s_ f()|db s_,0
+%idefine g %??a%?b|%defstr s_ G|db s_,0
+%defstr s_ %??a%?b|db s_,0
+%macro m 1|%defstr s_ %???|db s_,0|%endmacro|m z
+%define f() %???|%defstr s_ f()|db s_,0
+%idefine g %???|%defstr s_ G|db s_,0
+%defstr s_ %???|db s_,0
+%macro m 1|%defstr s_ %????|db s_,0|%endmacro|m z
+%define f() %????|%defstr s_ f()|db s_,0
+%idefine g %????|%defstr s_ G|db s_,0
+%defstr s_ %????|db s_,0
+%macro m 1|%defstr s_ %*?a|db s_,0|%endmacro|m z
+%define f() %*?a|%defstr s_ f()|db s_,0
+%idefine g %*?a|%defstr s_ G|db s_,0
+%defstr s_ %*?a|db s_,0
+%macro m 1|%defstr s_ %*??2|db s_,0|%endmacro|m z
+%define f() %*??2|%defstr s_ f()|db s_,0
+%idefine g %*??2|%defstr s_ G|db s_,0
+%defstr s_ %*??2|db s_,0
+%macro m 1|%defstr s_ %? a|db s_,0|%endmacro|m z
+%define f() %? a|%defstr s_ f()|db s_,0
+%idefine g %? a|%defstr s_ G|db s_,0
+%defstr s_ %? a|db s_,0
+%macro m 1|%defstr s_ a%?b|db s_,0|%endmacro|m z
+%define f() a%?b|%defstr s_ f()|db s_,0
+%idefine g a%?b|%defstr s_ G|db s_,0
+%defstr s_ a%?b|db s_,0
+%macro m 1|%defstr s_ %?%?|db s_,0|%endmacro|m z
+%define f() %?%?|%defstr s_ f()|db s_,0
+%idefine g %?%?|%defstr s_ G|db s_,0
+%defstr s_ %?%?|db s_,0
+%macro m 1|%defstr s_ %{?a}|db s_,0|%endmacro|m z
+%define f() %{?a}|%defstr s_ f()|db s_,0
+%idefine g %{?a}|%defstr s_ G|db s_,0
+%defstr s_ %{?a}|db s_,0
+%macro m 1|%defstr s_ %{??a}|db s_,0|%endmacro|m z
+%define f() %{??a}|%defstr s_ f()|db s_,0
+%idefine g %{??a}|%defstr s_ G|db s_,0
+%defstr s_ %{??a}|db s_,0
+%macro m 1|%defstr s_ %{*?}a|db s_,0|%endmacro|m z
+%define f() %{*?}a|%defstr s_ f()|db s_,0
+%idefine g %{*?}a|%defstr s_ G|db s_,0
+%defstr s_ %{*?}a|db s_,0
+%macro m 1|%defstr s_ %{?}a|db s_,0|%endmacro|m z
+%define f() %{?}a|%defstr s_ f()|db s_,0
+%idefine g %{?}a|%defstr s_ G|db s_,0
+%defstr s_ %{?}a|db s_,0
+%macro m 1|%defstr s_ %?%%l|db s_,0|%endmacro|m z
+%define f() %?%%l|%defstr s_ f()|db s_,0
+%idefine g %?%%l|%defstr s_ G|db s_,0
+%defstr s_ %?%%l|db s_,0
+%macro m 1|%defstr s_ %?%[a]|db s_,0|%endmacro|m z
+%define f() %?%[a]|%defstr s_ f()|db s_,0
+%idefine g %?%[a]|%defstr s_ G|db s_,0
+%defstr s_ %?%[a]|db s_,0
+%macro m 1|%defstr s_ %[%?a]|db s_,0|%endmacro|m z
+%define f() %[%?a]|%defstr s_ f()|db s_,0
+%idefine g %[%?a]|%defstr s_ G|db s_,0
+%defstr s_ %[%?a]|db s_,0
+%define a z|%define ga w|%define ma w|%macro m 1|%defstr s_ %?a|db s_,0|%endmacro|m z|%define g %?a|%defstr s_ g|db s_,0
+%macro m 0|%define %?_x 5|db m_x|%endmacro|m
+;; the ] of a %[ ] is the one that was written for it
+%define e|%define v 5|%macro m 2|%defstr s_ %[%1]|db s_,0|%endmacro|m [,]
+%define e|%define v 5|%macro m 2|%defstr s_ %[%1]|db s_,0|%endmacro|m ],[
+%define e|%define v 5|%macro m 2|%defstr s_ %[%1]|db s_,0|%endmacro|m a,b
+%define e|%define v 5|%macro m 2|%defstr s_ %[%1]|db s_,0|%endmacro|m ,
+%define e|%define v 5|%macro m 2|%defstr s_ %[x%1y]z|db s_,0|%endmacro|m [,]
+%define e|%define v 5|%macro m 2|%defstr s_ %[x%1y]z|db s_,0|%endmacro|m ],[
+%define e|%define v 5|%macro m 2|%defstr s_ %[x%1y]z|db s_,0|%endmacro|m a,b
+%define e|%define v 5|%macro m 2|%defstr s_ %[x%1y]z|db s_,0|%endmacro|m ,
+%define e|%define v 5|%macro m 2|%defstr s_ %[[%1]]|db s_,0|%endmacro|m [,]
+%define e|%define v 5|%macro m 2|%defstr s_ %[[%1]]|db s_,0|%endmacro|m ],[
+%define e|%define v 5|%macro m 2|%defstr s_ %[[%1]]|db s_,0|%endmacro|m a,b
+%define e|%define v 5|%macro m 2|%defstr s_ %[[%1]]|db s_,0|%endmacro|m ,
+%define e|%define v 5|%macro m 2|%defstr s_ %[x[%1]y]z|db s_,0|%endmacro|m [,]
+%define e|%define v 5|%macro m 2|%defstr s_ %[x[%1]y]z|db s_,0|%endmacro|m ],[
+%define e|%define v 5|%macro m 2|%defstr s_ %[x[%1]y]z|db s_,0|%endmacro|m a,b
+%define e|%define v 5|%macro m 2|%defstr s_ %[x[%1]y]z|db s_,0|%endmacro|m ,
+%define e|%define v 5|%macro m 2|%defstr s_ %[%[%1]]|db s_,0|%endmacro|m [,]
+%define e|%define v 5|%macro m 2|%defstr s_ %[%[%1]]|db s_,0|%endmacro|m ],[
+%define e|%define v 5|%macro m 2|%defstr s_ %[%[%1]]|db s_,0|%endmacro|m a,b
+%define e|%define v 5|%macro m 2|%defstr s_ %[%[%1]]|db s_,0|%endmacro|m ,
+%define e|%define v 5|%macro m 2|%defstr s_ %[%1]v]|db s_,0|%endmacro|m [,]
+%define e|%define v 5|%macro m 2|%defstr s_ %[%1]v]|db s_,0|%endmacro|m ],[
+%define e|%define v 5|%macro m 2|%defstr s_ %[%1]v]|db s_,0|%endmacro|m a,b
+%define e|%define v 5|%macro m 2|%defstr s_ %[%1]v]|db s_,0|%endmacro|m ,
+%define e|%define v 5|%macro m 2|%defstr s_ %[v %1]v|db s_,0|%endmacro|m [,]
+%define e|%define v 5|%macro m 2|%defstr s_ %[v %1]v|db s_,0|%endmacro|m ],[
+%define e|%define v 5|%macro m 2|%defstr s_ %[v %1]v|db s_,0|%endmacro|m a,b
+%define e|%define v 5|%macro m 2|%defstr s_ %[v %1]v|db s_,0|%endmacro|m ,
+%define e|%define v 5|%macro m 2|%defstr s_ %[v %1 ]v|db s_,0|%endmacro|m [,]
+%define e|%define v 5|%macro m 2|%defstr s_ %[v %1 ]v|db s_,0|%endmacro|m ],[
+%define e|%define v 5|%macro m 2|%defstr s_ %[v %1 ]v|db s_,0|%endmacro|m a,b
+%define e|%define v 5|%macro m 2|%defstr s_ %[v %1 ]v|db s_,0|%endmacro|m ,
+%define e|%define v 5|%macro m 2|%defstr s_ x%[ %1]y|db s_,0|%endmacro|m [,]
+%define e|%define v 5|%macro m 2|%defstr s_ x%[ %1]y|db s_,0|%endmacro|m ],[
+%define e|%define v 5|%macro m 2|%defstr s_ x%[ %1]y|db s_,0|%endmacro|m a,b
+%define e|%define v 5|%macro m 2|%defstr s_ x%[ %1]y|db s_,0|%endmacro|m ,
+%define e|%define v 5|%macro m 2|%defstr s_ %[%2 %1]|db s_,0|%endmacro|m [,]
+%define e|%define v 5|%macro m 2|%defstr s_ %[%2 %1]|db s_,0|%endmacro|m ],[
+%define e|%define v 5|%macro m 2|%defstr s_ %[%2 %1]|db s_,0|%endmacro|m a,b
+%define e|%define v 5|%macro m 2|%defstr s_ %[%2 %1]|db s_,0|%endmacro|m ,
+;; an argument with a loose brace reads on until its braces are even
+%macro m 1-*|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a},b,c
+%macro m 1-*|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a{b,c}d,e
+%macro m 1-*|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a},{b,c},d
+%macro m 1-*|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m x,y{b,c}e,f
+%macro m 1-*|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m {a},b},c
+%macro m 1-*|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a},
+%macro m 1-*|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a},,
+%macro m 1-*|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },a,
+%macro m 1-*|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },a,,
+%macro m 1-*|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },{a},
+%macro m 1-*|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },a , 
+%macro m 1-*|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m x},{b
+%macro m 1-2+|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a},b,c
+%macro m 1-2+|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a{b,c}d,e
+%macro m 1-2+|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a},{b,c},d
+%macro m 1-2+|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m x,y{b,c}e,f
+%macro m 1-2+|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m {a},b},c
+%macro m 1-2+|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a},
+%macro m 1-2+|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a},,
+%macro m 1-2+|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },a,
+%macro m 1-2+|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },a,,
+%macro m 1-2+|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },{a},
+%macro m 1-2+|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },a , 
+%macro m 1-2+|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m x},{b
+%macro m 3|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a},b,c
+%macro m 3|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a{b,c}d,e
+%macro m 3|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a},{b,c},d
+%macro m 3|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m x,y{b,c}e,f
+%macro m 3|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m {a},b},c
+%macro m 3|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a},
+%macro m 3|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a},,
+%macro m 3|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },a,
+%macro m 3|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },a,,
+%macro m 3|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },{a},
+%macro m 3|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },a , 
+%macro m 3|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m x},{b
+%macro m 1-3 a,b,c|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a},b,c
+%macro m 1-3 a,b,c|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a{b,c}d,e
+%macro m 1-3 a,b,c|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a},{b,c},d
+%macro m 1-3 a,b,c|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m x,y{b,c}e,f
+%macro m 1-3 a,b,c|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m {a},b},c
+%macro m 1-3 a,b,c|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a},
+%macro m 1-3 a,b,c|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m a},,
+%macro m 1-3 a,b,c|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },a,
+%macro m 1-3 a,b,c|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },a,,
+%macro m 1-3 a,b,c|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },{a},
+%macro m 1-3 a,b,c|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m },a , 
+%macro m 1-3 a,b,c|%defstr s_ <%1>|db s_,0|%defstr s_ <%2>|db s_,0|%defstr s_ <%3>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m x},{b
+;; defaults follow the rules of a call
+%macro m 1-3+ ,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3+ ,,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3+ a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3+ a,b|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3+ a,b,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3+ ,a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3+ { },{ }|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3+ {a},{b}|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3+ a, b , c|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3+ { x},{y }|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3+ a{,b}c|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3+ },a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-2+ ,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-2+ ,,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-2+ a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-2+ a,b|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-2+ a,b,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-2+ ,a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-2+ { },{ }|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-2+ {a},{b}|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-2+ a, b , c|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-2+ { x},{y }|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-2+ a{,b}c|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-2+ },a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3 ,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3 ,,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3 a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3 a,b|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3 a,b,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3 ,a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3 { },{ }|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3 {a},{b}|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3 a, b , c|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3 { x},{y }|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3 a{,b}c|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-3 },a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-* ,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-* ,,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-* a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-* a,b|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-* a,b,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-* ,a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-* { },{ }|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-* {a},{b}|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-* a, b , c|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-* { x},{y }|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-* a{,b}c|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-* },a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-4+ ,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-4+ ,,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-4+ a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-4+ a,b|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-4+ a,b,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-4+ ,a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-4+ { },{ }|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-4+ {a},{b}|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-4+ a, b , c|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-4+ { x},{y }|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-4+ a{,b}c|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1-4+ },a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1 ,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1 ,,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1 a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1 a,b|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1 a,b,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1 ,a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1 { },{ }|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1 {a},{b}|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1 a, b , c|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1 { x},{y }|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1 a{,b}c|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+%macro m 1 },a,|%defstr s_ <%1><%2><%3><%4><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%defstr s_ x%2|db s_,0|%endmacro|m 1|m 1,2|m 1,
+;; and all of it when empty arguments count
+%pragma preproc sane_empty_expansion yes|%macro m 1-3+ },a,|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m },a,
+%pragma preproc sane_empty_expansion yes|%macro m 1-3+ a,|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m a,
+%pragma preproc sane_empty_expansion yes|%macro m 1-3+ ,|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m ,
+%pragma preproc sane_empty_expansion yes|%macro m 1-3+ ,,|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m ,,
+%pragma preproc sane_empty_expansion yes|%macro m 1-3+ {a},|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m {a},
+%pragma preproc sane_empty_expansion yes|%macro m 1-3+ a,b,|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m a,b,
+%pragma preproc sane_empty_expansion yes|%macro m 1-3 },a,|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m },a,
+%pragma preproc sane_empty_expansion yes|%macro m 1-3 a,|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m a,
+%pragma preproc sane_empty_expansion yes|%macro m 1-3 ,|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m ,
+%pragma preproc sane_empty_expansion yes|%macro m 1-3 ,,|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m ,,
+%pragma preproc sane_empty_expansion yes|%macro m 1-3 {a},|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m {a},
+%pragma preproc sane_empty_expansion yes|%macro m 1-3 a,b,|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m a,b,
+%pragma preproc sane_empty_expansion yes|%macro m 1-* },a,|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m },a,
+%pragma preproc sane_empty_expansion yes|%macro m 1-* a,|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m a,
+%pragma preproc sane_empty_expansion yes|%macro m 1-* ,|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m ,
+%pragma preproc sane_empty_expansion yes|%macro m 1-* ,,|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m ,,
+%pragma preproc sane_empty_expansion yes|%macro m 1-* {a},|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m {a},
+%pragma preproc sane_empty_expansion yes|%macro m 1-* a,b,|%defstr s_ <%1><%2><%3><%0>|db s_,0|%defstr s_ %{1:-1}|db s_,0|%endmacro|m 1|m a,b,
+;; a %+ at the end goes with the space behind it, and what stands there is expanded again
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ f(x%+ a() )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ f(x %+ )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ f(x%+e )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ f(%+a() )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ f(x%+ e%+ )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ f(x%+a() y )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ g(x%+ a() )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ g(x %+ )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ g(x%+e )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ g(%+a() )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ g(x%+ e%+ )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ g(x%+a() y )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ h(x%+ a() )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ h(x %+ )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ h(x%+e )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ h(%+a() )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ h(x%+ e%+ )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ h(x%+a() y )|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ d(d(1))%+ e|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ d(d(1))%+e|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ d(d(1)) %+ e x|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ d(1 d(1))%+ e|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ d(d(d(1)))%+e%+e|db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ d(d(1))%+ |db s_,0
+%define a()|%define e|%define f(!&r) r|%define g(!r) <r>|%define h(&r) r|%define d(q) q|%defstr s_ x %+ e<|db s_,0
+%define b|%define c%+ b) b|%defstr s_ (c|db s_,0|%defstr s_ c x|db s_,0
+%define b|%define c x %+ b y b|%defstr s_ (c|db s_,0|%defstr s_ c x|db s_,0|%defstr s_ c|db s_,0
+%define d(!p) %+p|%define s(r) %str(r)|%defstr s_ d( )|db s_,0|%defstr s_ s(d( ))|db s_,0|%defstr s_ %str(d( ))|db s_,0|%defstr s_ s(y d( ))|db s_,0
+;; %, in front of what comes to nothing
+%define d()|%define e|%define dd() d|%define b(p) x%,p()|%define c(p,q) x%,p q|%define h(p) <p>|%defstr s_ b(d)|db s_,0
+%define d()|%define e|%define dd() d|%define b(p) x%,p()|%define c(p,q) x%,p q|%define h(p) <p>|%defstr s_ b(d e)|db s_,0
+%define d()|%define e|%define dd() d|%define b(p) x%,p()|%define c(p,q) x%,p q|%define h(p) <p>|%defstr s_ b(e d)|db s_,0
+%define d()|%define e|%define dd() d|%define b(p) x%,p()|%define c(p,q) x%,p q|%define h(p) <p>|%defstr s_ b(d d)|db s_,0
+%define d()|%define e|%define dd() d|%define b(p) x%,p()|%define c(p,q) x%,p q|%define h(p) <p>|%defstr s_ b(dd)|db s_,0
+%define d()|%define e|%define dd() d|%define b(p) x%,p()|%define c(p,q) x%,p q|%define h(p) <p>|%defstr s_ c(d,())|db s_,0
+%define d()|%define e|%define dd() d|%define b(p) x%,p()|%define c(p,q) x%,p q|%define h(p) <p>|%defstr s_ c(e,d())|db s_,0
+%define d()|%define e|%define dd() d|%define b(p) x%,p()|%define c(p,q) x%,p q|%define h(p) <p>|%defstr s_ c(d,()())|db s_,0
+%define d()|%define e|%define dd() d|%define b(p) x%,p()|%define c(p,q) x%,p q|%define h(p) <p>|%defstr s_ c(d,()y)|db s_,0
+%define d()|%define e|%define dd() d|%define b(p) x%,p()|%define c(p,q) x%,p q|%define h(p) <p>|%defstr s_ c(,())|db s_,0
+%define d()|%define e|%define dd() d|%define b(p) x%,p()|%define c(p,q) x%,p q|%define h(p) <p>|%defstr s_ b({ d })|db s_,0
+%define d()|%define e|%define dd() d|%define b(p) x%,p()|%define c(p,q) x%,p q|%define h(p) <p>|%defstr s_ h(%,e)|db s_,0
+%define d()|%define e|%define dd() d|%define b(p) x%,p()|%define c(p,q) x%,p q|%define h(p) <p>|%defstr s_ h(x%,e)e|db s_,0
+%define d()|%define e|%define dd() d|%define b(p) x%,p()|%define c(p,q) x%,p q|%define h(p) <p>|%defstr s_ h(e%,h(e)%,e)|db s_,0
+%define a(,q) <q>|%define b(!p,q) a(,q p)%,|%defstr s_ b({},)|db s_,0|%defstr s_ b({x},)|db s_,0|%defstr s_ b( {x} ,)|db s_,0
+;; %isidn of nothing and a space
+%define e|%define s(!r) r|%defstr s_ %isidn(, e)|db s_,0
+%define e|%define s(!r) r|%defstr s_ %isidn(,e)|db s_,0
+%define e|%define s(!r) r|%defstr s_ %isidn(e , )|db s_,0
+%define e|%define s(!r) r|%defstr s_ %isidn( e ,e)|db s_,0
+%define e|%define s(!r) r|%defstr s_ %isidn(,e )|db s_,0
+%define e|%define s(!r) r|%defstr s_ %isidn(, e%+ e)|db s_,0
+%define e|%define s(!r) r|%defstr s_ %isidn(,s( ))|db s_,0
+%define e|%define s(!r) r|%defstr s_ %isidn(, e) %isempty( e)|db s_,0
+%define e|%define s(!r) r|%defstr s_ %isidn(x,x%+ )|db s_,0
+%define e|%define s(!r) r|%defstr s_ %isidn(x%+ e ,x)|db s_,0
+;; %isidn and %ifidn with a number and a word side by side
+%macro m 1|%defstr s_ %isidn(%1u,%1u)|db s_,0|%ifidn %1u,%1u|db 1|%else|db 2|%endif|%endmacro|m 1
+%macro m 1|%defstr s_ %isidn(%1u,%1 u)|db s_,0|%ifidn %1u,%1 u|db 1|%else|db 2|%endif|%endmacro|m 1
+%macro m 1|%defstr s_ %isidn(%1 u,%1u)|db s_,0|%ifidn %1 u,%1u|db 1|%else|db 2|%endif|%endmacro|m 1
+%macro m 1|%defstr s_ %isidn(1u,%1u)|db s_,0|%ifidn 1u,%1u|db 1|%else|db 2|%endif|%endmacro|m 1
+%macro m 1|%defstr s_ %isidn(%1u,1u)|db s_,0|%ifidn %1u,1u|db 1|%else|db 2|%endif|%endmacro|m 1
+%macro m 1|%defstr s_ %isidn(+%1u,+%1 u)|db s_,0|%ifidn +%1u,+%1 u|db 1|%else|db 2|%endif|%endmacro|m 1
+%macro m 1|%defstr s_ %isidn((%1u),(%1u))|db s_,0|%ifidn (%1u),(%1u)|db 1|%else|db 2|%endif|%endmacro|m 1
+%macro m 1|%defstr s_ %isidn(%1a1,%1a1)|db s_,0|%ifidn %1a1,%1a1|db 1|%else|db 2|%endif|%endmacro|m 1
+;; a %[ ] in a string stays as it is, and can't be used
+~tok-splice %define x 5|%defstr s_ %tok('%[x]')|db s_
+~tok-splice %define x 5|%deftok q 'a %[x] b'|%defstr s_ q|db s_

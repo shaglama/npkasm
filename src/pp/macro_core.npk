@@ -312,12 +312,14 @@ func:turned = int64(int64:n, int64:rot, int64:nargs) never fails {
 };
 
 // Puts one token at the line's end; `touch` when a parameter was put in on
-// either side of the seam, where words that touch become one.
+// either side of the seam, where words that touch become one. An argument
+// can hold two of its own that do: f(1)u.
 func:put = NIL(Session->:s, PpState->:pp, Tok:given, bool:touch) never fails {
     int64:n = pp.line.count;
     Tok:t = given;
     if (pp.spaced) { t.space_before = true; pp.spaced = false; }
-    if (touch) { drop push_glued(s, @pp.line, 0i64, t); } else { drop list_push(@pp.line, t); }
+    bool:words = !t.space_before && n > 0i64 && (raw is_wordy(t.kind)) && raw is_wordy(pp.line[n - 1i64].kind);
+    if (touch || words) { drop push_glued(s, @pp.line, 0i64, t); } else { drop list_push(@pp.line, t); }
     if (pp.line.count > n) { drop list_push(@s.exp_origins, t.loc); }
     pass NIL;
 };
@@ -327,7 +329,7 @@ func:put = NIL(Session->:s, PpState->:pp, Tok:given, bool:touch) never fails {
 func:put_arg = NIL(Session->:s, PpState->:pp, CallState:c, int64:a, bool:space_before) never fails {
     int64:from = pp.arg_first[c.range_base + a];
     int64:after = from + pp.arg_count[c.range_base + a];
-    bool:braced = from > 0i64 && from <= pp.arg_toks.count && pp.arg_toks[from - 1i64].kind == TokKind.LBrace;
+    bool:braced = from > c.tok_base && from <= pp.arg_toks.count && pp.arg_toks[from - 1i64].kind == TokKind.LBrace;
     for (int64:k in from...after) {
         Tok:t = pp.arg_toks[k];
         if (k == from) { t.space_before = space_before || (braced && t.space_before); }
@@ -364,7 +366,7 @@ func:read_with_params = NIL(Session->:s, PpState->:pp, int64:call, int64:from, i
                 Tok:label = c.label;
                 label.space_before = t.space_before;
                 drop put(s, pp, label, true);
-            }
+            } else if (t.space_before) { pp.spaced = true; }
         } else if (kind == TokKind.ParamRange) {
             drop put_range(s, pp, c, t);
         } else if (kind == TokKind.MacroLocal) {
@@ -372,7 +374,7 @@ func:read_with_params = NIL(Session->:s, PpState->:pp, int64:call, int64:from, i
             drop put(s, pp, name, true);
         } else if (kind == TokKind.CondPos || kind == TokKind.CondNeg) {
             drop put_condition(s, pp, c, t);
-        } else if (kind == TokKind.PpName && s.text[t.text_off] == 63u8) {
+        } else if (kind == TokKind.PpName && s.text[t.text_off] == 63u8 && raw is_own(s, t)) {
             drop put(s, pp, raw own_name(s, t, c.name, s.macros[c.which.i].name), true);
         } else {
             drop put(s, pp, t, was);
@@ -405,7 +407,7 @@ func:put_range = NIL(Session->:s, PpState->:pp, CallState:c, Tok:t) never fails 
             Tok:comma = raw comma_tok(t.loc);
             drop put(s, pp, comma, false);
         }
-        drop put_arg(s, pp, c, raw turned(cur, c.rot, c.nargs), cur != from || t.space_before);
+        drop put_arg(s, pp, c, raw turned(cur, c.rot, c.nargs), cur == from && t.space_before);
         cur = is (from <= to) : cur + 1i64 : cur - 1i64;
     }
     pass NIL;
@@ -542,6 +544,95 @@ func:cut_one = int64(Session->:s, List<Tok>->:toks, int64:at, int64:stop, int64-
     pass p;
 };
 
+// All the arguments in toks[at .. stop), of a call or a macro's defaults:
+// where each begins goes to `starts`, and what it holds to `firsts` and
+// `counts`.
+func:cut_all = NIL(Session->:s, List<Tok>->:toks, int64:at, int64:stop, List<int64>->:starts, List<int64>->:firsts, List<int64>->:counts) never fails {
+    int64:base = (<-firsts).count;
+    int64:p = at;
+    bool:more = p < stop;
+    bool:loose = false;             // there's one with a brace, that none begins
+    while (more) unbounded {        // each turn takes one argument and its comma
+        int64:first = 0i64;
+        int64:count = 0i64;
+        drop list_push(starts, p);
+        p = raw cut_one(s, toks, p, stop, @first, @count);
+        for (int64:k in first...first + count) {
+            TokKind:kind = (<-toks)[k].kind;
+            if (kind == TokKind.RBrace || (kind == TokKind.LBrace && first == (<-starts)[(<-starts).count - 1i64])) { loose = true; break; }
+        }
+        drop list_push(firsts, first);
+        drop list_push(counts, count);
+        more = p < stop;
+        p += 1i64;
+    }
+    if (!loose) { pass NIL; }
+    // A comma parts arguments even inside of braces, when none begins them;
+    // but such an argument reads on, over the next ones, until its braces are
+    // even, as in NASM: a{b,c}d,e is a{b,c}d and c}d,e.
+    int64:n = (<-starts).count;
+    int64:last = is (!s.sane_empty && raw comma_goes(toks, starts, n, stop)) : stop - 1i64 : stop;
+    for (int64:a in 0i64...n) {
+        if ((<-firsts)[base + a] != (<-starts)[a]) { continue; }        // it begins with one
+        int64:to = (<-starts)[a];
+        int64:open = 0i64;
+        while (to < last && (open != 0i64 || (<-toks)[to].kind != TokKind.Comma)) decreases last - to {
+            if ((<-toks)[to].kind == TokKind.LBrace) { open += 1i64; }
+            if ((<-toks)[to].kind == TokKind.RBrace) { open -= 1i64; }
+            to += 1i64;
+        }
+        (<-counts)[base + a] = to - (<-starts)[a];
+    }
+    pass NIL;
+};
+
+// Whether the comma at the very end of n arguments goes, with the nothing
+// behind it. It stays when there's nothing in front of it either, or an
+// argument in braces.
+func:comma_goes = bool(List<Tok>->:toks, List<int64>->:starts, int64:n, int64:stop) never fails {
+    if (n < 2i64 || (<-starts)[n - 1i64] < stop) { pass false; }
+    int64:last = (<-starts)[n - 2i64];
+    pass last != stop - 1i64 && (<-toks)[last].kind != TokKind.LBrace;
+};
+
+// How many arguments there are for a macro that takes at most `most` and,
+// when `greedy`, all the rest as the last. An empty one behind the last comma
+// doesn't count if `trailing`.
+func:settle_args = int64(List<Tok>->:toks, List<int64>->:starts, List<int64>->:firsts, List<int64>->:counts, int64:base,
+                         int64:stop, bool:trailing, bool:greedy, int64:most) never fails {
+    int64:n = (<-starts).count;
+    int64:to = stop;
+    if (trailing) {
+        if (greedy && raw comma_goes(toks, starts, n, stop)) { to -= 1i64; }
+        n -= 1i64;
+        // To a macro that takes the rest of the line, this comma is one when
+        // there's nothing in front of it either.
+        if (greedy && (<-starts)[n - 1i64] == stop - 1i64) { (<-firsts)[base + n - 1i64] = stop - 1i64; (<-counts)[base + n - 1i64] = 1i64; }
+    }
+    if (greedy && most >= 0i64 && n > most) {
+        // All the rest, commas, braces and all, is the last one, unless a
+        // brace begins it: then it's what those hold, and the rest is lost.
+        n = most;
+        if (n > 0i64 && (<-toks)[(<-starts)[n - 1i64]].kind != TokKind.LBrace) {
+            (<-firsts)[base + n - 1i64] = (<-starts)[n - 1i64];
+            (<-counts)[base + n - 1i64] = to - (<-starts)[n - 1i64];
+        }
+    }
+    pass n;
+};
+
+// Keeps a parameter's default, toks[first .. first + count), and gives its
+// place in `macro_tokens`. A token stands on either side of it there: the
+// brace around it, or else a comma.
+pub func:keep_default = int64(Session->:s, List<Tok>->:toks, int64:first, int64:count) never fails {
+    bool:braced = first > 0i64 && (<-toks)[first - 1i64].kind == TokKind.LBrace && first + count < (<-toks).count && (<-toks)[first + count].kind == TokKind.RBrace;
+    drop list_push(@s.macro_tokens, is (braced) : (<-toks)[first - 1i64] : raw comma_tok(NO_LOC));
+    int64:at = s.macro_tokens.count;
+    for (int64:k in 0i64...count) { drop list_push(@s.macro_tokens, (<-toks)[first + k]); }
+    drop list_push(@s.macro_tokens, is (braced) : (<-toks)[first + count] : raw comma_tok(NO_LOC));
+    pass at;
+};
+
 func:nothing_given = MacroParam(Loc:loc) never fails {
     pass MacroParam{ name: NO_STR, kinds: 0i64, def_first: 0i64 - 1i64, def_count: 0i64, loc: loc };
 };
@@ -586,18 +677,18 @@ func:do_macro = NIL(Session->:s, PpState->:pp, int64:word) never fails {
             // Defaults: for the first optional parameter, the second, ...
             // A greedy macro without an optional one drops them.
             for (int64:i in 0i64...a.least) { discard(i); drop list_push(@s.macro_params, raw nothing_given(loc)); }
-            while (p < rest.count) unbounded {      // each turn takes one default and its comma
-                MacroParam:prm = raw nothing_given(rest[p].loc);
-                int64:first = p;
-                if (a.greedy && s.macro_params.count - d.params_first == a.most - 1i64) {
-                    // A greedy parameter's default is all the rest.
-                    prm.def_count = rest.count - p;
-                    p = rest.count;
-                } else { p = raw cut_one(s, @rest, p, rest.count, @first, @prm.def_count); }
-                prm.def_first = s.macro_tokens.count;
-                for (int64:k in 0i64...prm.def_count) { drop list_push(@s.macro_tokens, rest[first + k]); }
+            List<int64>:starts = raw list_init::<int64>(4i64);
+            List<int64>:firsts = raw list_init::<int64>(4i64);
+            List<int64>:counts = raw list_init::<int64>(4i64);
+            drop cut_all(s, @rest, p, rest.count, @starts, @firsts, @counts);
+            bool:trailing = starts.count >= 2i64 && !s.sane_empty && starts[starts.count - 1i64] >= rest.count;
+            if (trailing) { drop err(s, loc, MAC_EMPTY_ARG, raw name_of(s, d.name)); }
+            int64:given = raw settle_args(@rest, @starts, @firsts, @counts, 0i64, rest.count, trailing, a.greedy, a.most - a.least);
+            for (int64:g in 0i64...given) {
+                MacroParam:prm = raw nothing_given(is (starts[g] < rest.count) : rest[starts[g]].loc : loc);
+                prm.def_first = raw keep_default(s, @rest, firsts[g], counts[g]);
+                prm.def_count = counts[g];
                 drop list_push(@s.macro_params, prm);
-                p += 1i64;
             }
             d.params_count = s.macro_params.count - d.params_first;
             if (a.most >= 0i64 && d.params_count > a.most) { drop err(s, loc, MAC_DEFAULTS, raw name_of(s, d.name)); }
@@ -779,18 +870,7 @@ func:callee = MacroId(Session->:s, PpState->:pp, int64:at, int64:n, List<int64>-
     for (int64:k in at + 1i64...n) { drop list_push(@pp.arg_toks, pp.line[k]); }
     int64:stop = pp.arg_toks.count;
     drop list_clear(starts);
-    int64:p = tok_base;
-    bool:more = p < stop;
-    while (more) unbounded {        // each turn takes one argument and its comma
-        int64:first = 0i64;
-        int64:count = 0i64;
-        drop list_push(starts, p);
-        p = raw cut_one(s, @pp.arg_toks, p, stop, @first, @count);
-        drop list_push(@pp.arg_first, first);
-        drop list_push(@pp.arg_count, count);
-        more = p < stop;
-        p += 1i64;
-    }
+    drop cut_all(s, @pp.arg_toks, tok_base, stop, starts, @pp.arg_first, @pp.arg_count);
     // The newest definition that takes this many, or else one that takes them
     // without an empty last one.
     int64:nargs = starts.count;
@@ -871,26 +951,8 @@ func:try_invoke = bool(Session->:s, PpState->:pp) never fails {
         pass true;
     }
     if (pp.arg_toks.count > ARGUMENTS_OPEN) { drop fatal(s, called.loc, LIM_TOKENS, ""); pass true; }
-    if (trailing) {
-        drop err(s, called.loc, MAC_EMPTY_ARG, raw name_of(s, d.name));
-        nargs -= 1i64;
-        // To a macro that takes the rest of the line, this comma is one when
-        // there's nothing in front of it either.
-        if (d.greedy) {
-            int64:last = range_base + nargs - 1i64;
-            if (starts[nargs - 1i64] == stop - 1i64) { pp.arg_first[last] = stop - 1i64; pp.arg_count[last] = 1i64; }
-            else if (pp.arg_toks[starts[nargs - 1i64]].kind != TokKind.LBrace) { stop -= 1i64; }
-        }
-    }
-    if (d.greedy && d.max_args >= 0i64 && nargs > d.max_args) {
-        // All the rest, commas, braces and all, is the last one, unless a
-        // brace begins it: then it's what those hold, and the rest is lost.
-        nargs = d.max_args;
-        if (nargs > 0i64 && pp.arg_toks[starts[nargs - 1i64]].kind != TokKind.LBrace) {
-            pp.arg_first[range_base + nargs - 1i64] = starts[nargs - 1i64];
-            pp.arg_count[range_base + nargs - 1i64] = stop - starts[nargs - 1i64];
-        }
-    }
+    if (trailing) { drop err(s, called.loc, MAC_EMPTY_ARG, raw name_of(s, d.name)); }
+    nargs = raw settle_args(@pp.arg_toks, @starts, @pp.arg_first, @pp.arg_count, range_base, stop, trailing, d.greedy, d.max_args);
     drop list_truncate(@pp.arg_first, range_base + nargs);
     drop list_truncate(@pp.arg_count, range_base + nargs);
     // Defaults for what wasn't given, as far as there are any.
@@ -898,9 +960,9 @@ func:try_invoke = bool(Session->:s, PpState->:pp) never fails {
     while (full > nargs && s.macro_params[d.params_first + full - 1i64].def_first < 0i64) decreases full { full -= 1i64; }
     while (nargs < full) decreases full - nargs {
         MacroParam:prm = s.macro_params[d.params_first + nargs];
-        drop list_push(@pp.arg_first, pp.arg_toks.count);
+        drop list_push(@pp.arg_first, pp.arg_toks.count + 1i64);
         drop list_push(@pp.arg_count, prm.def_count);
-        for (int64:k in 0i64...prm.def_count) { drop list_push(@pp.arg_toks, s.macro_tokens[prm.def_first + k]); }
+        for (int64:k in prm.def_first - 1i64...prm.def_first + prm.def_count + 1i64) { drop list_push(@pp.arg_toks, s.macro_tokens[k]); }
         nargs += 1i64;
     }
     drop check_args(s, mid, pp, range_base, nargs);

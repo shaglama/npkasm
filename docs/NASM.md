@@ -166,6 +166,7 @@ These are in `obj` and `obj2`.
 | `require-missing` | `%require "nofile"` | Goes on without the file, and says nothing | An error, as for `%include` |
 | `said-once` | `x%isidn():`, `db x%strlen(` | Finds what's wrong with a function's call, and forgets it when it goes over the line again, as after a `%+` or a name with a function right behind it | An error |
 | `arg-offset` | `%arg a:word` without a `%stacksize` | Counts on from the pass before, so where an argument is depends on how many passes there were: here `[ebp+24]` | `[ebp+8]`, as with `%stacksize flat` |
+| `tok-splice` | `%tok('%[x]')`, with `x` a macro | Leaves the `%[x]` as it is, and no instruction can use that | What `x` stands for goes in there |
 | `float-state` | `[float down]`, then `__?FLOAT?__` | Still says `near` | Says `down` |
 
 ## npkasm refuses, NASM doesn't

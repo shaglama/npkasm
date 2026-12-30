@@ -5,7 +5,8 @@
 
 A case is a few single-line macros (parameters of every kind, overloads,
 bodies that call each other, %+, `%,`, the preprocessor's functions, commas
-and parentheses that come out of other macros) and some multi-line ones, in
+and parentheses that come out of other macros) and some multi-line ones
+(defaults, ranges of parameters, %rotate, %rep, tests, calls of each other), in
 some cases with %push contexts and names that belong to them, and then uses
 of them. What a use comes to is made a string and put into the
 output, so the two assemblers have to agree on every token and every space.
@@ -34,9 +35,12 @@ NASMS_OWN = re.compile(r"assertion |more than one comma")
 
 class Case:
     def __init__(self, r, number):
-        self.r, self.tag = r, "k%d_" % number
-        self.names, self.lines, self.uses = [], [], 0
+        self.r, self.tag, self.sane = r, "k%d_" % number, False
+        self.names, self.lines, self.names_of_multi = [], [], []
         self.pastes = r.random() < 0.3
+        if r.random() < 0.04:
+            self.lines.append("%pragma preproc sane_empty_expansion yes")
+            self.sane = True
         self.contexts = r.choice((0, 0, 0, 1, 2))
         for _ in range(self.contexts):
             self.lines.append("%push")
@@ -48,6 +52,8 @@ class Case:
         for _ in range(r.randint(1, 4)):
             self.use()
         self.lines += ["%pop"] * self.contexts
+        if self.sane:
+            self.lines.append("%pragma preproc sane_empty_expansion no")
 
     def own_name(self):
         """A macro of the context that's open."""
@@ -185,16 +191,61 @@ class Case:
         name = self.tag + "m" + "xy"[i]
         n = r.randint(1, 3)
         params = ["%%%d" % (k + 1) for k in range(n)]
-        self.lines.append("%%macro %s %d%s" % (name, n, r.choice(("", "", "+", "-*"))))
+        count, most, defaults = str(n), n, ""
+        x = r.random()
+        if x < 0.2:
+            count, most = "%d-*" % n, n + 2
+        elif x < 0.4:
+            count = "%d+" % n
+        elif x < 0.6:
+            more = r.randint(1, 2)
+            count, most = "%d-%d%s" % (n, n + more, r.choice(("", "", "+"))), n + more
+            params += ["%%%d" % (n + k + 1) for k in range(more)]
+            if r.random() < 0.8:
+                defaults = " " + self.arguments(r.randint(1, more), None, 2)
+        self.lines.append("%%macro %s %s%s" % (name, count, defaults))
+        # Now and then what isn't a parameter, but depends on the call.
+        params += r.choice(([], [], ["%0"], ["%{1:-1}"], ["%{-1:1}"], ["%{1}"], ["%00"], ["%?"], ["%%l"], ["%{1:2}", "%0"] if n > 1 else ["%0"]))
         inner = self.contexts and r.random() < 0.6
         if inner:
             self.lines.append("%push")
             self.own_name()
-        self.string(self.text(params, 0))
+        for _ in range(r.choice((1, 1, 2, 3))):
+            self.body(params, n)
         if inner:
             self.lines.append("%pop")
         self.lines.append("%endmacro")
-        self.lines.append("%s %s" % (name, self.arguments(n, None, 1)))
+        self.names_of_multi.append((name, n, most))
+        for _ in range(r.choice((1, 1, 2))):
+            label = r.choice(("", "", "", self.tag + "l%d: " % len(self.lines)))
+            self.lines.append("%s%s %s" % (label, name, self.arguments(r.randint(n, most), None, 1)))
+            if r.random() < 0.15:       # a brace that has no other
+                self.lines[-1] = self.lines[-1].replace(r.choice(("x", "1", " ", ",")), r.choice("{}"), 1)
+
+    def body(self, params, n):
+        """Something that a multi-line macro does with what it's given."""
+        r, short = self.r, lambda: self.text(params, 1, short=True)
+        kind = r.randrange(12)
+        if kind == 0:
+            self.lines.append("%%rotate %s" % r.choice(("1", "-1", "2")))
+            self.string(self.text(params, 0))
+        elif kind == 1:
+            test = r.choice(("%%ifidn %s,%s", "%%if %%isidn(%s,%s)", "%%ifidni %s,%s", "%%ifempty %s%s", "%%iftoken %s%s", "%%ifnum %s%s", "%%ifid %s%s"))
+            self.lines += [test % (short(), short()), "db 'yes'", "%else", "db 'no'", "%endif"]
+        elif kind == 2:
+            self.lines += ["%rep %0", "%%defstr %ss %s" % (self.tag, r.choice(("%1", short()))), "db %ss, 0" % self.tag, "%rotate 1", "%endrep"]
+        elif kind == 3:
+            # What was one word stays one, whatever is defined later.
+            self.lines += ["%%xdefine %so %s" % (self.tag, self.text(params, 0)), "%define x 5", "%define y"]
+            self.string(self.tag + "o")
+            self.lines += ["%undef x", "%undef y"]
+        elif kind == 4:
+            self.string("%[" + short() + "]" + self.space() + short())
+        elif kind == 5 and self.names_of_multi:
+            name, least, most = r.choice(self.names_of_multi)
+            self.lines.append("%s %s" % (name, ",".join(short() for _ in range(r.randint(least, most)))))
+        else:
+            self.string(self.text(params, 0))
 
     def string(self, text):
         self.lines += ["%%defstr %ss %s" % (self.tag, text), "db %ss, 0" % self.tag]

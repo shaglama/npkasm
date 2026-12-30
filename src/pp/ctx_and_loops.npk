@@ -150,9 +150,9 @@ pub func:test_holds = bool(Session->:s, int64:code, List<Tok>->:toks, Loc:loc, b
         // It's %!HOME's name that's asked about, and not what it holds.
         for (int64:i in 0i64...(<-toks).count) {
             Tok:t = (<-toks)[i];
-            if (t.kind == TokKind.PpName) { drop list_push(@args, t); } else { drop expand_tokens(s, toks, i, 1i64, @args); }
+            if (t.kind == TokKind.PpName) { drop list_push(@args, t); } else { drop expand_tokens(s, toks, i, 1i64, @args, false); }
         }
-    } else { drop expand_tokens(s, toks, 0i64, (<-toks).count, @args); }
+    } else { drop expand_tokens(s, toks, 0i64, (<-toks).count, @args, spaced); }
     int64:n = args.count;
     if (test == TEST_ENV) {
         if (!(raw all_names(s, @args, true))) { pass false; }
@@ -195,8 +195,8 @@ pub func:test_holds = bool(Session->:s, int64:code, List<Tok>->:toks, Loc:loc, b
             drop err(s, loc, MAC_SYNTAX, "%ifidn wants one comma, and here's another");
             pass false;
         }
+        if (args[comma].space_before || s.space_after) { pass false; }
         if (comma == 0i64) { pass called && n == 1i64; }
-        if (args[comma].space_before || spaced || s.space_after) { pass false; }
         pass raw same_tokens(s, @args, 0i64, comma, comma + 1i64, n - comma - 1i64, test == TEST_IDNI);
     }
     // These three look at what comes first.
@@ -244,7 +244,7 @@ pub func:rest_of = List<Tok>(PpState->:pp, int64:from) never fails {
 pub func:expanded_rest = List<Tok>(Session->:s, PpState->:pp, int64:from) never fails {
     List<Tok>:out = raw list_init::<Tok>(16i64);
     int64:count = pp.line.count - 1i64 - from;
-    if (count > 0i64) { drop expand_tokens(s, @pp.line, from, count, @out); }
+    if (count > 0i64) { drop expand_tokens(s, @pp.line, from, count, @out, false); }
     pass move(out);
 };
 
