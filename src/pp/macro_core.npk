@@ -1523,27 +1523,49 @@ func:define_builtins = NIL(Session->:s) never fails {
     pass NIL;
 };
 
-// Whether nothing but its first two words' places can be asked for once a
-// line is done: a test, an %assign, a %rotate.
-func:leaves_no_places = bool(Session->:s, PpState->:pp) never fails {
-    if (pp.line[0i64].kind != TokKind.PpName) { pass false; }
+fixed CondFrame:NO_COND = CondFrame{ active: false, taken: false, had_else: false, include_depth: 0i64, loc: NO_LOC, places: 0i64, origins: 0i64, after: 0i64, said: 0i64 };
+
+// The word of a line none of whose places can be asked for once it's done,
+// but for those of its first two words: a test, an %assign, a %rotate.
+// PW_EMPTY stands for a line with nothing on it, and PW_NONE for any other.
+func:idle_word = int64(Session->:s, PpState->:pp) never fails {
+    if (pp.line.count <= 1i64) { pass PW_EMPTY; }
+    if (pp.line[0i64].kind != TokKind.PpName) { pass PW_NONE; }
     int64:word = raw tok_word(s, pp.line[0i64]);
-    pass word >= PW_IF || word == PW_ELSE || word == PW_ENDIF || word == PW_ASSIGN || word == PW_IASSIGN || word == PW_ROTATE;
+    pass is (word >= PW_IF || word == PW_ELSE || word == PW_ENDIF || word == PW_ASSIGN || word == PW_IASSIGN || word == PW_ROTATE) : word : PW_NONE;
 };
 
 // Takes such a line's places back: there were `exps` expansions and `origins`
-// tokens' places before it. The line itself is the first one, when it came
-// out of a macro. There can be millions of these.
-func:forget_places = NIL(Session->:s, int64:exps, int64:origins) never fails {
+// tokens' places before it. With `own` the line itself stays, which is the
+// first one when it came out of a macro. There can be millions of these.
+func:forget_places = NIL(Session->:s, int64:exps, int64:origins, bool:own) never fails {
     int64:keep = exps;
     int64:places = origins;
-    if (s.exps.count > exps && s.exps[exps].body.v != NO_LOC.v) {
+    if (own && s.exps.count > exps && s.exps[exps].body.v != NO_LOC.v) {
         keep += 1i64;
         if (s.exps[exps].count > 2i64) { s.exps[exps].count = 2i64; }
         places += s.exps[exps].count;
     }
     if (s.exps.count > keep) { drop list_truncate(@s.exps, keep); }
     if (s.exp_origins.count > places) { drop list_truncate(@s.exp_origins, places); }
+    pass NIL;
+};
+
+// What's behind such a line. An %if's own place is only wanted until its
+// %endif, and then only if nothing in between has kept one that leads to it.
+func:after_idle_line = NIL(Session->:s, int64:word, int64:exps, int64:origins, CondFrame:closing) never fails {
+    bool:opens = word >= PW_IF && word < PW_ELIF;
+    drop forget_places(s, exps, origins, opens || word == PW_ASSIGN || word == PW_IASSIGN);
+    int64:top = s.conds.count - 1i64;
+    if (opens && top >= 0i64) {
+        s.conds[top].places = exps;
+        s.conds[top].origins = origins;
+        s.conds[top].after = s.exps.count;
+        s.conds[top].said = s.diag_records.count;
+    }
+    if (word == PW_ENDIF && closing.after > 0i64 && closing.after == s.exps.count && closing.said == s.diag_records.count) {
+        drop forget_places(s, closing.places, closing.origins, false);
+    }
     pass NIL;
 };
 
@@ -1571,9 +1593,11 @@ pub func:assemble = NIL(Session->:s, List<FileId>->:files) never fails {
             int64:origins = s.exp_origins.count;
             int64:said = s.diag_records.count;
             if (!(raw next_line(s, @pp))) { break; }
-            bool:passes = raw leaves_no_places(s, @pp);
+            int64:word = raw idle_word(s, @pp);
+            int64:asks = s.asks.count;
+            CondFrame:closing = is (word == PW_ENDIF && s.conds.count > 0i64) : s.conds[s.conds.count - 1i64] : NO_COND;
             drop process_line(s, @pp);
-            if (passes && said == s.diag_records.count) { drop forget_places(s, exps, origins); }
+            if (word != PW_NONE && said == s.diag_records.count && asks == s.asks.count) { drop after_idle_line(s, word, exps, origins, closing); }
         }
     }
     s.listing_on = false;
