@@ -449,7 +449,7 @@ pub func:build_debug_sections = NIL(Session->:s, FileId:main_file) never fails {
                 cur_file = fidx;
             }
             uint64:daddr = st.offset - cur_addr;
-            int64:dline = lno - cur_line;
+            int64:dline = lno - cur_line + 1i64;
             bool:emitted = false;
             if (dline >= (0i64 - 5i64) && dline <= 8i64 && daddr <= 17u64) {
                 uint64:sp = ((dline + 5i64) =>! uint64) + 14u64 * daddr + 13u64;

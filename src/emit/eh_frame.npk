@@ -157,7 +157,7 @@ pub func:build_eh_frame = NIL(Session->:s) never fails {
                 if (nxt.proc.i == p && nxt.after_off == op.after_off && nxt.op == CfiOpKind.DefCfaOffset) {
                     drop app_u8(@bytes, 00Chexu8);
                     drop app_uleb(@bytes, raw dwarf_reg(op.reg));
-                    drop app_uleb(@bytes, nxt.value =>! uint64);
+                    drop app_uleb(@bytes, (nxt.value + 8i64) =>! uint64);
                     ci += 2i64;
                     continue;
                 }

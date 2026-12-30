@@ -124,7 +124,7 @@ func:short_form = bool(Encoded->:out, uint8:grown, uint8:choice, bool:moves, boo
 
 // Whether sign-extending the low byte gives back all of an operand's bytes.
 pub func:fits_signed_byte = bool(uint64:v, int64:size) pure never fails {
-    if (size == 2i64) { pass (v & 0FFFFhexu64) <= 127u64 || (v & 0FFFFhexu64) >= 0FF80hexu64; }
+    if (size == 2i64) { pass (v & 0FFFFhexu64) <= 126u64 || (v & 0FFFFhexu64) >= 0FF80hexu64; }
     pass (v & 0FFFFFFFFhexu64) <= 127u64 || (v & 0FFFFFFFFhexu64) >= 0FFFFFF80hexu64;
 };
 
