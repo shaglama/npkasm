@@ -78,7 +78,7 @@ func:opt_rows = OptRow[72]() never fails {
     pass [
         OptRow{ name: "", act: ACT_HEADING, takes: 0i64, word: "", help: "Output" },
         OptRow{ name: "-f", act: ACT_FORMAT, takes: SHORT_ONE, word: "<format>", help: "the output format: bin (a flat binary, the default), elf64, elf32 (also elf), elfx32, win64, win32 (also win), coff (DJGPP), macho64, macho32 (also macho), obj (DOS), obj2 (OS/2), aout (early Linux), aoutb (the BSDs), as86 (Minix), ith (Intel Hex) or srec (S-records)" },
-        OptRow{ name: "-o", act: ACT_OUTPUT, takes: SHORT_ONE, word: "<file>", help: "where to write it (default the input's name with .o, or with nothing for bin)" },
+        OptRow{ name: "-o", act: ACT_OUTPUT, takes: SHORT_ONE, word: "<file>", help: "write here instead of replacing the input extension with the format's default" },
         OptRow{ name: "-l", act: ACT_LIST, takes: SHORT_ONE, word: "<file>", help: "write a listing too" },
         OptRow{ name: "-L", act: ACT_LISTFLAGS, takes: SHORT_ONE, word: "<flags>", help: "more in the listing: d sizes in decimal, e expanded lines, f .nolist macros too, F [list -] too, m macro calls, s single-line macros, + all of them" },
         OptRow{ name: "-g", act: ACT_DEBUG, takes: ATTACHED, word: "[format]", help: "write debug information: DWARF 5 in ELF and Mach-O files, CodeView for Windows, and nothing for a flat binary" },
@@ -95,8 +95,8 @@ func:opt_rows = OptRow[72]() never fails {
         OptRow{ name: "--lpostfix", act: ACT_AFFIX, takes: LONG_ONE, word: "<text>", help: "(also --lsuffix)" },
         OptRow{ name: "--lsuffix", act: ACT_AFFIX, takes: LONG_ONE, word: "", help: "" },
         OptRow{ name: "--no-eh-frame", act: ACT_NOEH, takes: 0i64, word: "", help: "write no .eh_frame for %proc" },
-        OptRow{ name: "--no-gnu-stack", act: ACT_NOSTACK, takes: 0i64, word: "", help: "add no .note.GNU-stack: then the linker makes the stack executable" },
-        OptRow{ name: "--debug-macros", act: ACT_DBGMAC, takes: LONG_ONE, word: "<call|body>", help: "whose line a macro's instructions have in -g (default call)" },
+        OptRow{ name: "--no-gnu-stack", act: ACT_NOSTACK, takes: 0i64, word: "", help: "omit the automatic .note.GNU-stack section from ELF objects" },
+        OptRow{ name: "--debug-macros", act: ACT_DBGMAC, takes: LONG_ONE, word: "<call|body>", help: "attribute macro instructions to the call (DWARF default) or body (other formats)" },
         OptRow{ name: "--debug-prefix-map", act: ACT_PREFIXMAP, takes: LONG_ONE, word: "<old>=<new>", help: "change how paths begin in -g and in the object's file name" },
         OptRow{ name: "--reproducible", act: ACT_REPRO, takes: 0i64, word: "", help: "leave the source's name out of a COFF file; there's never a time in one, so all else depends on the input alone" },
 
@@ -138,7 +138,7 @@ func:opt_rows = OptRow[72]() never fails {
         OptRow{ name: "-M", act: ACT_DEPS, takes: 0i64, word: "", help: "write which files the source needs, and nothing else" },
         OptRow{ name: "-MD", act: ACT_DEPS, takes: PERHAPS, word: "[file]", help: "also write dependencies (append .d to -o, or replace the source extension with .d)" },
         OptRow{ name: "-MF", act: ACT_DEPS, takes: SHORT_ONE, word: "<file>", help: "where to write them" },
-        OptRow{ name: "-MG", act: ACT_DEPS, takes: 0i64, word: "", help: "as -M; files that aren't there will be made" },
+        OptRow{ name: "-MG", act: ACT_DEPS, takes: 0i64, word: "", help: "as with -M, list missing files as dependencies" },
         OptRow{ name: "-MT", act: ACT_DEPS, takes: SHORT_ONE, word: "<name>", help: "the target's name (default the output's)" },
         OptRow{ name: "-MQ", act: ACT_DEPS, takes: SHORT_ONE, word: "<name>", help: "the same, quoted for make" },
         OptRow{ name: "-MP", act: ACT_DEPS, takes: 0i64, word: "", help: "a target of its own for each file" },
@@ -495,11 +495,17 @@ pub func:parse_cli = int64(Session->:s, cstring[]:argv) never fails {
         bool:wants = takes == SHORT_ONE || takes == LONG_ONE || takes == NAMED;
         if (!has && takes == PERHAPS && words.count > 0i64) {
             int64:next = words.count - 1i64;
-            wants = words[next].len > 0i64 && words[next].ptr[0i64] != 45u8;
+            wants = words[next].len == 0i64 || words[next].ptr[0i64] != 45u8;
         }
         if (!has && wants) {
             if (words.count == 0i64) { discard(raw wrong(s, a + " wants something after it")); pass CLI_WRONG; }
             value = list_pop(@words) ?| "";
+        }
+        // An explicit empty -o or -MD must never select an implicit file.
+        // Long options such as --gprefix can legitimately clear a value.
+        if (wants && value.len == 0i64 && (takes == SHORT_ONE || takes == PERHAPS)) {
+            discard(raw wrong(s, a + " needs a nonempty argument"));
+            pass CLI_WRONG;
         }
         if (act == ACT_RESPONSE) {
             responses += 1i64;

@@ -78,6 +78,16 @@ SAME = r"""
 -felf64 -MD -MP a.asm
 -felf64 -M -MD z.d a.asm
 -M a.asm
+-o '' d.asm
+-l '' d.asm
+-I '' d.asm
+-F '' d.asm
+-Z '' d.asm
+-MD '' d.asm
+-M -MF '' d.asm
+-M -MT '' d.asm
+-M -MQ '' d.asm
+--gprefix '' -felf64 a.asm
 -felf64 -MD -p p1.inc a.asm
 -felf64 -M many.asm
 -felf64 -M -MG many.asm
@@ -444,6 +454,13 @@ def old_output():
         pathlib.Path(root, "link").symlink_to("/dev/null")
         assert "out" in run(NPKASM, ["-fbin", "--keep-all", "-o", "out", "e.asm"], root)[3], "--keep-all doesn't"
         assert run(NPKASM, ["-fbin", "-o", "link", "e.asm"], root)[0] == 1 and pathlib.Path(root, "link").is_symlink(), "a device went"
+    # An empty build variable mustn't select (or clean up) a default path.
+    with folder_with_files() as root:
+        for name in ("d", "d.d"):
+            pathlib.Path(root, name).write_bytes(b"old")
+        for option in ("-o", "-MD"):
+            _, _, made = says(root, option, "", "d.asm", code=2)
+            assert made == {"d": b"old", "d.d": b"old"}, (option, made)
 
 
 def protect_inputs():
