@@ -476,12 +476,21 @@ func:is_the_same_anywhere = bool(Session->:s, Stmt:st) never fails {
 };
 
 // Whether every short form in an instruction's final bytes reaches. The
-// layout has seen to that, unless the encoder never told it of a choice. That
-// would be a wrong address or number that nobody hears of.
+// layout has seen to that for the choices it knows of. One that the encoder
+// never told it of would be a wrong address or number that nobody hears of.
 func:is_sound = bool(Session->:s, Stmt:st, uint64:here, Encoded->:enc) never fails {
+    uint8:open = enc.asked;
+    if (st.latch >= 0i64) {
+        int64:id = s.latches[st.latch].stmt.i;
+        for (int64:k in st.latch...s.latches.count) {
+            if (s.latches[k].stmt.i != id) { break; }
+            open = open & ~s.latches[k].choice;
+        }
+    }
+    if (open == 0u8) { pass true; }
     uint8:c = 1u8;
     while (c <= CH_SEXT) decreases 128i64 - (c => int64) {
-        if ((enc.asked & c) != 0u8) {
+        if ((open & c) != 0u8) {
             int8:param = is (c == CH_SHORT) : enc.count =>! int8 : (is (c == CH_DISP8) : enc.disp_shift : enc.imm_size);
             Latch:l = Latch{ stmt: StmtId{ i: 0i64 }, expr: is ((c & (CH_ZERO | CH_DISP8)) != 0u8) : enc.asked_disp : enc.asked_imm,
                              choice: c, param: param, long_form: false, repeat: 0i32 - 1i32 };
