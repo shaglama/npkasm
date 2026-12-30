@@ -173,7 +173,7 @@ datum: db 1""")
     for addr in ("byte rax+128", "rbx+0x80000000"):
         as_nasm(f"mov eax, [{addr}]")
         assemble(tmp, f"mov eax, [{addr}]", "-Werror=number-overflow", error="EA-005")
-    for source in ("times 1<<40 dq 0", "section .bss\nresq 1<<62", "times 1<<40 jmp $",
+    for source in ("times 1<<30 dq 0", "section .bss\nresq 1<<62", "times 1<<30 jmp $",
                    "times 2147483647 db 0",
                    "times 1<<30 db 0\nsection .data\ntimes 1<<30 db 1"):
         assemble(tmp, source, error="LAY-003")

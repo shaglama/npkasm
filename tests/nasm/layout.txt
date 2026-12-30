@@ -762,8 +762,8 @@ section .data|dq 0|dq $ wrt ..gotpc
 section .data|dq 0|dd $ wrt ..gotpc
 section .data|dq 0|dq $+8 wrt ..gotoff,$+8 wrt ..gotoff
 section .data|dq 0|x equ $|dq x wrt ..gotoff
-~wrt-number section .data|dq 0|dq 5 wrt ..gotoff
-~wrt-number section .data|x:dq 0|dq $-x wrt ..gotoff
+^[elf32,aoutb] section .data|dq 0|dq 5 wrt ..gotoff
+^[elf32,aoutb] section .data|x:dq 0|dq $-x wrt ..gotoff
 common x 8:8|dq x wrt ..gotoff
 common x 8:8|nop|dd x wrt ..gotpc
 extern x|dq x-$ wrt ..gotoff

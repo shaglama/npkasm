@@ -189,7 +189,7 @@ pub func:expand_function = int64(Session->:s, List<Tok>->:src, int64:first, int6
         int64:pick_at = is (s.bits == 64i64) : 2i64 : s.bits / 32i64;
         if (fn != FN_SELBITS) {
             List<Tok>:which = raw list_init::<Tok>(8i64);
-            drop expand_tokens(s, @bare, raw_first[0i64], raw_count[0i64], @which);
+            drop expand_tokens(s, @bare, raw_first[0i64], raw_count[0i64], @which, false);
             v = (raw eval_tokens(s, @which, t.loc)) =>! int64;
             pick_at = v;
             if (fn == FN_COND) { pick_at = is (v != 0i64) : 1i64 : 2i64; }
@@ -206,7 +206,7 @@ pub func:expand_function = int64(Session->:s, List<Tok>->:src, int64:first, int6
     };
     for (int64:a in 0i64...raw_first.count) {
         int64:from = args.toks.count;
-        drop expand_tokens(s, @bare, raw_first[a], raw_count[a], @args.toks);
+        drop expand_tokens(s, @bare, raw_first[a], raw_count[a], @args.toks, false);
         bool:none = raw_count[a] > 0i64 && args.toks.count == from;
         if ((none || (s.space_after && args.toks.count > from)) && raw reads_text(fn, a)) {
             // What comes to nothing leaves a space, as in NASM.

@@ -187,17 +187,29 @@ func:guesses = bool(Session->:s, Stmt:st) never fails {
 // No length: the next pass has to find it out.
 fixed int64:TO_MEASURE = -1i64;
 
+// Whether an address's length depends on which of its registers is the base,
+// and that on where labels are: it's measured anew in each pass.
+func:base_waits = bool(Session->:s, Stmt:st) never fails {
+    StoredInsn:insn = s.insns[st.insn.i];
+    for (int64:k in 0i64...(insn.op_count => int64)) {
+        StoredOp:o = s.operands[(insn.op_first => int64) + k];
+        if (o.kind == OperandKind.MemOp && s.eas[o.ea_idx => int64].sums_count > 0i64 && raw one_needs_disp(s.eas[o.ea_idx => int64])) { pass true; }
+    }
+    pass false;
+};
+
 // An instruction's size at offset `cur` in its section, for all its copies.
 // In the first pass NASM gives `push label` the short form, for all it knows
 // of the label is that it's a number.
 pub func:insn_size = uint64(Session->:s, Stmt:st, uint64:cur, uint8:how, int64->:length) never fails {
+    if (s.order_sums.count > 0i64 && raw base_waits(s, st)) { <-length = raw measure(s, st, cur, raw grown_of(s, st, 0u8)); }
     uint64:size = raw known_size(s, st, cur, how, length);
     if ((how & FIRST_PASS) == 0u8 || raw is_branch(s.insns[st.insn.i].mnem)) { pass size; }
     if (raw guesses(s, st)) {
         s.as_is = true;
         int64:one = raw measure(s, st, cur, 0u8);
         s.as_is = false;
-        size = raw product(one =>! uint64, (raw critical(s, st.times, st.sec, cur, st.loc)) =>! uint64);
+        size = raw product(one =>! uint64, (raw turns(s, st, cur)) =>! uint64);
     }
     // What a name not seen yet turns out to be can lead to another form.
     if (st.latch >= 0i64) {
@@ -210,7 +222,7 @@ pub func:insn_size = uint64(Session->:s, Stmt:st, uint64:cur, uint8:how, int64->
 // The same for one that's no guess.
 // `length` is what one copy without a choice of its own came to last time.
 func:known_size = uint64(Session->:s, Stmt:st, uint64:cur, uint8:how, int64->:length) never fails {
-    int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
+    int64:times = raw turns(s, st, cur);
     if (st.latch < 0i64) { pass raw product((<-length) =>! uint64, times =>! uint64); }
     int64:repeat = s.latches[st.latch].repeat => int64;
     if (repeat < 0i64) {
@@ -253,7 +265,7 @@ pub func:stmt_size = uint64(Session->:s, Stmt:st, uint64:cur) never fails {
     // For these `times` isn't how often they stand here.
     if (st.times.i == 0i64 || st.kind == StmtKind.AlignStmt || st.kind == StmtKind.SectAlignStmt ||
         st.kind == StmtKind.FillStmt) { pass size; }
-    pass raw product(size, (raw critical(s, st.times, st.sec, cur, st.loc)) =>! uint64);
+    pass raw product(size, (raw turns(s, st, cur)) =>! uint64);
 };
 
 // What the next reading of the source starts from.
@@ -301,7 +313,9 @@ func:place = int64(Session->:s, List<int64>->:lengths, uint8:how) never fails {
         s.sections[i].size = 0u64;
     }
     s.placing = true;
+    int64:asked = 0i64;
     for (int64:i in 1i64...s.stmts.count) {
+        if (asked < s.asks.count && !(raw still_so(s, @asked, i))) { s.answers_hold = false; }
         Stmt:st = s.stmts[i];
         s.piece = raw piece_of(s, i);
         uint64:cur = s.sections[st.sec.i].size;
@@ -326,6 +340,7 @@ func:place = int64(Session->:s, List<int64>->:lengths, uint8:how) never fails {
         }
         s.sections[st.sec.i].size = cur + size;
     }
+    if (asked < s.asks.count && !(raw still_so(s, @asked, s.stmts.count))) { s.answers_hold = false; }
     s.placing = false;
     s.piece = 0i64;
     for (int64:i in 0i64...s.sections.count) { if (s.sections[i].size != sizes[i]) { moved += 1i64; } }
@@ -391,16 +406,23 @@ pub func:layout = NIL(Session->:s) never fails {
     s.piece = 0i64;
     if (!s.told) { for (int64:i in 0i64...s.syms.count) { s.syms[i].known = false; } }
     if (s.told) {
-        // One more pass, to see whether anything moves. If it does, what the
-        // preprocessor was told doesn't hold, and the next pass has to
-        // begin with reading the source.
-        for (int64:i in 0i64...s.syms.count) { drop list_push(@s.places, raw place_now(s, SymId{ i: i })); }
+        // One more pass, to see whether anything moves, and so on while
+        // something does. When it makes what the preprocessor was told
+        // untrue, the next pass has to begin with reading the source.
         for (int64:i in 0i64...s.sections.count) { s.sections[i].size = s.early_sizes[i]; }
-        int64:moved = raw place(s, @lengths, 0u8);
+        int64:moved = 1i64;
+        while (moved > 0i64) decreases s.passes_left {
+            drop list_clear(@s.places);
+            for (int64:i in 0i64...s.syms.count) { drop list_push(@s.places, raw place_now(s, SymId{ i: i })); }
+            s.answers_hold = true;
+            moved = raw place(s, @lengths, 0u8);
+            if (s.stopped) { s.silent = false; pass NIL; }
+            s.passes_left -= 1i64;
+            if (moved > 0i64 && (s.always_read || s.by_symbols || !s.answers_hold || s.passes_left <= 0i64)) { break; }
+        }
         s.silent = false;
-        if (s.stopped) { pass NIL; }
         if (moved > 0i64) {
-            if (!s.last_reading) { s.unsettled = true; pass NIL; }
+            if (s.passes_left > 0i64) { s.unsettled = true; pass NIL; }
             drop err(s, NO_LOC, LAY_UNSETTLED, "");
         }
         drop check_symbols(s);
@@ -440,11 +462,24 @@ pub func:layout = NIL(Session->:s) never fails {
 
 // --- writing the sections' bytes -------------------------------------------
 
+// Whether an instruction has only registers and numbers in it.
+func:is_the_same_anywhere = bool(Session->:s, Stmt:st) never fails {
+    StoredInsn:insn = s.insns[st.insn.i];
+    if (raw is_branch(insn.mnem)) { pass false; }
+    for (int64:k in 0i64...(insn.op_count => int64)) {
+        StoredOp:o = s.operands[(insn.op_first => int64) + k];
+        ExprId:e = is (o.kind == OperandKind.MemOp) : s.eas[o.ea_idx => int64].disp : o.imm;
+        if (o.kind == OperandKind.FarOp || (o.kind == OperandKind.MemOp && s.eas[o.ea_idx => int64].rel)) { pass false; }
+        if (o.kind != OperandKind.RegOp && e.i != 0i64 && s.exprs[e.i].op != ExprOp.Const) { pass false; }
+    }
+    pass true;
+};
+
 // Writes one instruction at its laid-out offset, `times` over.
 func:write_insn = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
     uint64:cur = st.offset;
     bool:do_list = s.opt.listing.len > 0i64;
-    int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
+    int64:times = raw turns(s, st, cur);
     uint64:here = cur;
     if (times == 0i64) { pass NIL; }
     if (raw has_no_room(s, st)) {
@@ -457,6 +492,7 @@ func:write_insn = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
         pass NIL;
     }
     int64:repeat = is (st.latch < 0i64) : 0i64 - 1i64 : s.latches[st.latch].repeat => int64;
+    int64:said = s.diag_records.count;
     for (int64:rep in 0i64...times) {
         uint8:longs = is (repeat < 0i64) : 0u8 : s.repeated[repeat].copies[rep].longs;
         Encoded:enc = raw empty_encoded();
@@ -469,7 +505,7 @@ func:write_insn = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
                 for (int64:fi in 0i64...enc.field_count) {
                     EncField:f = enc.fields[fi];
                     if (f.kind != FieldKind.NoField && f.at == k &&
-                        (f.value.class != ValueClass.Abs ||
+                        (f.value.class != ValueClass.Abs || (f.wrt != WrtKind.None && !(f.kind == FieldKind.DispField && f.width == 1i64)) ||
                          (raw is_flat(s.opt.format) && f.kind == FieldKind.RelField))) {
                         hit = fi;
                         break;
@@ -512,6 +548,11 @@ func:write_insn = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
         }
         for (int64:k in 0i64...enc.count) { drop list_push(@s.sections[st.sec.i].bytes, enc.bytes[k]); }
         here = here + (enc.count =>! uint64);
+        if (times > 1i64 && enc.field_count == 0i64 && said == s.diag_records.count && raw is_the_same_anywhere(s, st)) {
+            // All the others are just like it.
+            drop write_again(s, st.sec, s.sections[st.sec.i].bytes.count - enc.count, times - 1i64);
+            break;
+        }
     }
     pass NIL;
 };

@@ -517,7 +517,41 @@ pub func:eval_pp_expr = Value(Session->:s, ExprId:e) never fails {
         if (place.i != 0i64) { drop err(s, s.exprs[place.i].loc, EXP_PP_LABEL, ""); pass raw abs_of(0u64); }
     }
     drop catch_up(s);
-    pass raw worked_out(s, e, s.cur_sec, s.early_sizes[s.cur_sec.i], AT_PP);
+    s.asked = false;
+    int64:errors = s.errors + s.unsaid;
+    Value:v = raw worked_out(s, e, s.cur_sec, s.early_sizes[s.cur_sec.i], AT_PP);
+    if (s.asked) {
+        if (s.errors + s.unsaid != errors) { s.always_read = true; }
+        drop bind_names(s, e);
+        drop list_push(@s.asks, Ask{ stmt: s.stmts.count, sec: s.cur_sec, e: e, answer: v });
+    }
+    pass v;
+};
+
+// The names in an expression that has been worked out all stand for something:
+// this says so in it.
+func:bind_names = NIL(Session->:s, ExprId:e) never fails {
+    if (e.i == 0i64) { pass NIL; }
+    ExprNode:n = s.exprs[e.i];
+    if (n.op == ExprOp.Sym && n.sym.i == 0i64) { s.exprs[e.i].sym = s.names[n.value =>! int64].sym; }
+    drop bind_names(s, n.lhs);
+    drop bind_names(s, n.rhs);
+    drop bind_names(s, n.third);
+    pass NIL;
+};
+
+// Whether each question from number `next` on that was asked before statement
+// `stmt` still has its answer, in a pass that has come as far as that.
+pub func:still_so = bool(Session->:s, int64->:next, int64:stmt) never fails {
+    bool:so = true;
+    while (<-next < s.asks.count && s.asks[<-next].stmt <= stmt) decreases s.asks.count - <-next {
+        Ask:a = s.asks[<-next];
+        int64:errors = s.unsaid;
+        Value:v = raw eval_expr(s, a.e, a.sec, s.sections[a.sec.i].size);
+        if (s.unsaid != errors || v.class != a.answer.class || v.bits != a.answer.bits || v.sec.i != a.answer.sec.i || v.sym.i != a.answer.sym.i) { so = false; }
+        <-next += 1i64;
+    }
+    pass so;
 };
 
 // Whether an expression can come to something else as layout goes on.
@@ -552,5 +586,6 @@ pub func:eval_now = Value(Session->:s, ExprId:e) never fails {
     if (!(raw moves(s, e, 0i64))) { pass raw eval_expr(s, e, s.cur_sec, 0u64); }
     drop catch_up(s);
     drop place_labels_here(s, e);
+    s.always_read = true;
     pass raw worked_out(s, e, s.cur_sec, s.early_sizes[s.cur_sec.i], AT_PP);
 };

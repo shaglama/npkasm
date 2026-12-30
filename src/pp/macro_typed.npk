@@ -115,9 +115,8 @@ pub func:parse_contract = int64(Session->:s, List<Tok>->:toks, int64:p, int64:nt
                 if (depth == 0i64 && k == TokKind.Comma) { break; }
                 at += 1i64;
             }
-            dfirst = s.macro_tokens.count;
-            for (int64:i in start...at) { drop list_push(@s.macro_tokens, (<-toks)[i]); }
             dcount = at - start;
+            dfirst = raw keep_default(s, toks, start, dcount);
         }
         int64:dst = params_first + idx;
         s.macro_params[dst].name = pname;
@@ -204,7 +203,7 @@ pub func:check_args = NIL(Session->:s, MacroId:mid, PpState->:pp, int64:range_ba
         int64:first = pp.arg_first[range_base + a];
         int64:count = pp.arg_count[range_base + a];
         drop list_clear(@expanded);
-        drop expand_tokens(s, @pp.arg_toks, first, count, @expanded);
+        drop expand_tokens(s, @pp.arg_toks, first, count, @expanded, false);
         drop name_contexts(s, @expanded);
         drop settle(s, @expanded);
         string:what = "";

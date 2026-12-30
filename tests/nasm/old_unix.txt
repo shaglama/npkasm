@@ -75,7 +75,7 @@ times 65535 db 0
 ~coff-narrow[win64] extern a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,aa,ab,ac,ad,ae,af|%assign i 0|%rep 260|extern e%[i]|dw e%[i]|%assign i i+1|%endrep|dw e259+1|dd e0+1, e255, e256-1
 ;lines aout,aoutb
 ..start: nop
-~negated-label[elf64,elfx32] jmp 5|call 5|mov eax,[5]|dd 5-$
+~negated-label[elf64,elfx32] ~aout-distance[as86] jmp 5|call 5|mov eax,[5]|dd 5-$
 bits 16|extern e|mov ax,e|jmp e|jz e|call e
 ;lines aout
 global a:function 4|a:
@@ -103,4 +103,4 @@ extern e|dd e wrt ..gotoff
 extern e|dd e-$ wrt ..sym
 ~aout-got extern e|dw e wrt ..got
 ~aout-got a: nop|dd a wrt ..got
-~dotdot-extern[bin,ith,srec,coff,win32,win64,macho32,macho64,obj,obj2] extern ..got|nop
+~dotdot-extern[bin,ith,srec,coff,win32,win64,macho32,macho64,obj,obj2,aout,as86] extern ..got|nop

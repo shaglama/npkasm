@@ -2520,7 +2520,7 @@ bits 64|es lock
 bits 64|es nop
 bits 64|es ret
 bits 64|es: nop
-~prefix-data bits 64|es db 5
+^bits 64|es db 5
 bits 64|a: es
 bits 64|times 2 es
 bits 64|es o16

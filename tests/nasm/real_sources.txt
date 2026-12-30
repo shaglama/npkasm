@@ -1,0 +1,219 @@
+;lines elf64
+;; Things that real sources do: x86inc.asm and what's built on it (dav1d, x264),
+;; isa-l, libjpeg-turbo, MikeOS.
+;; a macro's name that's put together from a %$name and what is behind it
+%macro f 2-*|%push|%xdefine %$p %1|%rep %0 - 1|%macro %$p%2 1-2 %$p, %2|db `%2`, %1|%endmacro|%rotate 1|%endrep|%pop|%endmacro|f abc, x, y|abcx 1|abcy 2
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%define %{$p}x 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%assign %{$p}x 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%strlen %{$p}x `ab`|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%xdefine %{$p}x %$p|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%undef %{$p}x|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro %{$p}x 0|db 7|%endmacro|abcy|abcdef|zabc
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%unmacro %{$p}x 0|abcy
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%ifmacro %{$p}x|db 1|%endif
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%push %{$p}x|%ifctx abcy|db 1|%elifctx zabc|db 2|%elifctx abcdef|db 3|%endif
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%define a%$p 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%assign a%$p 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%strlen a%$p `ab`|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%xdefine a%$p %$p|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%undef a%$p|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro a%$p 0|db 7|%endmacro|abcy|abcdef|zabc
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%unmacro a%$p 0|abcy
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%ifmacro a%$p|db 1|%endif
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%push a%$p|%ifctx abcy|db 1|%elifctx zabc|db 2|%elifctx abcdef|db 3|%endif
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%define a%{$p}x 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%assign a%{$p}x 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%strlen a%{$p}x `ab`|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%xdefine a%{$p}x %$p|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%undef a%{$p}x|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro a%{$p}x 0|db 7|%endmacro|abcy|abcdef|zabc
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%unmacro a%{$p}x 0|abcy
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%ifmacro a%{$p}x|db 1|%endif
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%push a%{$p}x|%ifctx abcy|db 1|%elifctx zabc|db 2|%elifctx abcdef|db 3|%endif
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%define %$p%$q 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%assign %$p%$q 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%strlen %$p%$q `ab`|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%xdefine %$p%$q %$p|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%undef %$p%$q|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro %$p%$q 0|db 7|%endmacro|abcy|abcdef|zabc
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%unmacro %$p%$q 0|abcy
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%ifmacro %$p%$q|db 1|%endif
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%push %$p%$q|%ifctx abcy|db 1|%elifctx zabc|db 2|%elifctx abcdef|db 3|%endif
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%define %{$r}x 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%assign %{$r}x 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%strlen %{$r}x `ab`|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%xdefine %{$r}x %$p|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%undef %{$r}x|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro %{$r}x 0|db 7|%endmacro|abcy|abcdef|zabc
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%unmacro %{$r}x 0|abcy
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%ifmacro %{$r}x|db 1|%endif
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%push %{$r}x|%ifctx abcy|db 1|%elifctx zabc|db 2|%elifctx abcdef|db 3|%endif
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%define a%$r 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%assign a%$r 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%strlen a%$r `ab`|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%xdefine a%$r %$p|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%undef a%$r|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro a%$r 0|db 7|%endmacro|abcy|abcdef|zabc
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%unmacro a%$r 0|abcy
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%ifmacro a%$r|db 1|%endif
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%push a%$r|%ifctx abcy|db 1|%elifctx zabc|db 2|%elifctx abcdef|db 3|%endif
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%define %{$p}3 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%assign %{$p}3 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%strlen %{$p}3 `ab`|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%xdefine %{$p}3 %$p|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%undef %{$p}3|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro %{$p}3 0|db 7|%endmacro|abcy|abcdef|zabc
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%unmacro %{$p}3 0|abcy
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%ifmacro %{$p}3|db 1|%endif
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%push %{$p}3|%ifctx abcy|db 1|%elifctx zabc|db 2|%elifctx abcdef|db 3|%endif
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%define %$p%$r 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%assign %$p%$r 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%strlen %$p%$r `ab`|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%xdefine %$p%$r %$p|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%undef %$p%$r|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro %$p%$r 0|db 7|%endmacro|abcy|abcdef|zabc
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%unmacro %$p%$r 0|abcy
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%ifmacro %$p%$r|db 1|%endif
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%push %$p%$r|%ifctx abcy|db 1|%elifctx zabc|db 2|%elifctx abcdef|db 3|%endif
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%define %$p 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%assign %$p 5|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%strlen %$p `ab`|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%xdefine %$p %$p|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%undef %$p|%defstr s_ abcy|db s_, 0|%defstr s_ zabc|db s_, 0|%defstr s_ abcdef|db s_, 0|%defstr s_ abc|db s_, 0|%defstr s_ a|db s_, 0|%defstr s_ %$ry|db s_, 0|%defstr s_ abc3|db s_, 0|%defstr s_ zabcy|db s_, 0
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro %$p 0|db 7|%endmacro|abcy|abcdef|zabc
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%unmacro %$p 0|abcy
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%macro abcy 0|%endmacro|%ifmacro %$p|db 1|%endif
+%push|%define %$p abc|%define a z|%define x y|%define %$q def|%push %$p|%ifctx abcy|db 1|%elifctx zabc|db 2|%elifctx abcdef|db 3|%endif
+;; TIMES counts in 32 bits
+a: nop|times ((a-$)>>31)+1 rep|ret
+a: times ((a-$)>>31)+1 rep|ret
+times 0x200000000 db 1|db 2
+times 0x100000003 db 1|db 2
+times 0x1ffffffff db 1
+times -0xfffffffe db 1|db 2
+times 0x100000002 nop
+times 0x80000000 db 1
+times 0x200000000 resb 1|db 3
+;; which register is the base, when a sum with labels in it comes to 0 and when it doesn't
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r10+foo-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r10+rcx+foo-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rbp+rcx+foo-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r13+foo-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rsp+rcx+foo-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r8+rdx*1+foo-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r10+foo4-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r10+rcx+foo4-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rbp+rcx+foo4-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r13+foo4-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rsp+rcx+foo4-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r8+rdx*1+foo4-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r10+foo-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r10+rcx+foo-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rbp+rcx+foo-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r13+foo-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rsp+rcx+foo-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r8+rdx*1+foo-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r10+ex-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r10+rcx+ex-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rbp+rcx+ex-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r13+ex-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rsp+rcx+ex-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r8+rdx*1+ex-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r10+ex-$$+4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r10+rcx+ex-$$+4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rbp+rcx+ex-$$+4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r13+ex-$$+4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rsp+rcx+ex-$$+4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r8+rdx*1+ex-$$+4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r10+ex-foo4+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r10+rcx+ex-foo4+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rbp+rcx+ex-foo4+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r13+ex-foo4+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rsp+rcx+ex-foo4+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r8+rdx*1+ex-foo4+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r10+ex-$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r10+rcx+ex-$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rbp+rcx+ex-$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r13+ex-$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rsp+rcx+ex-$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r8+rdx*1+ex-$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r10+foo4-4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r10+rcx+foo4-4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rbp+rcx+foo4-4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r13+foo4-4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rsp+rcx+foo4-4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r8+rdx*1+foo4-4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r10+4+foo]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r10+rcx+4+foo]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rbp+rcx+4+foo]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r13+4+foo]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rsp+rcx+4+foo]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r8+rdx*1+4+foo]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r10+0+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r10+rcx+0+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rbp+rcx+0+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r13+0+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rsp+rcx+0+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r8+rdx*1+0+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r10+b-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r10+rcx+b-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rbp+rcx+b-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r13+b-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rsp+rcx+b-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r8+rdx*1+b-$$]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r10+d-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r10+rcx+d-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rbp+rcx+d-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r13+d-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rsp+rcx+d-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r8+rdx*1+d-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r10+b-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r10+rcx+b-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rbp+rcx+b-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r13+b-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rsp+rcx+b-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r8+rdx*1+b-b]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r10+4-4+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r10+rcx+4-4+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rbp+rcx+4-4+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r13+4-4+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rsp+rcx+4-4+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r8+rdx*1+4-4+foo4]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r10+-foo4+foo]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r10+rcx+-foo4+foo]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rbp+rcx+-foo4+foo]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r13+-foo4+foo]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rsp+rcx+-foo4+foo]|jmp d|times 130 nop|d:
+extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r8+rdx*1+-foo4+foo]|jmp d|times 130 nop|d:
+;; a wrt behind a plain number says nothing
+mov eax, [rdi+8 wrt ..sym]
+mov eax, [rdi+4*(rcx+1)+800 wrt ..sym]
+mov eax, [rdi wrt ..got]
+dd 5 wrt ..plt
+mov eax, 5 wrt ..gotoff
+~coff-manual[win32] mov eax, [edi+8 wrt ..imagebase]
+;; and an immediate with one never gets shorter
+push 5 wrt ..sym
+add eax,5 wrt ..sym
+add rbx,5 wrt ..sym
+add bx,5 wrt ..sym
+imul eax,ebx,5 wrt ..sym
+shl eax,1 wrt ..sym
+mov rcx,5 wrt ..sym
+test eax,5 wrt ..sym
+cmp qword [rax],5 wrt ..sym
+and rcx,-1 wrt ..sym
+mov al,5 wrt ..sym
+add byte [rax],5 wrt ..sym
+push byte 5 wrt ..sym
+;; movd says how much memory it means
+movd [rax], mm0
+movd mm0, [rax]
+movd [rax], xmm0
+vmovd xmm1, [rax]
+;lines win32,win64
+;; what an OMF segment says of itself does nothing in COFF
+section .rdata align=32 public use64 class=CONST|db 1
+section .rdata private use32 flat|db 1
+segment _x common overlay=y absolute=5|db 1
+section .text use32|ret

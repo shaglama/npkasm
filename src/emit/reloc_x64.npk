@@ -150,9 +150,14 @@ func:nearest_number = SymId(Session->:s, uint64:bits) never fails {
 func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, WrtKind:wrt,
                       bool:pc_rel, bool:is_signed, uint64:past, Loc:loc) never fails {
     if (v.class == ValueClass.Abs) {
-        if (wrt != WrtKind.None) { drop err(s, loc, REL_REFUSED, "wrt needs a named symbol"); pass NIL; }
+        // With a plain number there's nothing for `wrt` to say. Macros write it
+        // behind an address all the same, as in [rdi+8 wrt ..sym].
+        if (!pc_rel) {
+            if (!(raw knows_wrt(s.opt.format, wrt))) { drop err(s, loc, REL_REFUSED, "a file of this format can't say that"); }
+            pass NIL;
+        }
         // A branch to a plain address: only the linker knows how far that is.
-        if (!pc_rel) { pass NIL; }
+        if (wrt != WrtKind.None) { drop err(s, loc, REL_REFUSED, "wrt needs a named symbol"); pass NIL; }
     }
     bool:diff = v.class == ValueClass.Diff;
     if (raw is_omf(s.opt.format)) {
@@ -238,6 +243,8 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
 pub func:field_fixup = NIL(Session->:s, SecId:sec, uint64:off, EncField:f, Loc:loc) never fails {
     uint64:past = is (f.pc_rel) : (f.width + f.bytes_after) =>! uint64 : 0u64;
     int64:before = s.fixups.count;
+    // To those who ask, NASM tells of a number with a wrt as it does of a place.
+    if (f.value.class == ValueClass.Abs && f.wrt != WrtKind.None && !(f.kind == FieldKind.DispField && f.width == 1i64)) { drop tell_reloc(s, f.width, false, loc); }
     drop make_fixup(s, sec, off, f.width, f.value, f.wrt, f.pc_rel, f.is_signed, past, loc);
     // Mach-O tells a branch from any other distance: the linker may put a stub in between.
     if (s.opt.format != OutFormat.MachO64 || f.kind != FieldKind.RelField || s.fixups.count == before || f.value.class == ValueClass.Abs) { pass NIL; }
@@ -246,6 +253,7 @@ pub func:field_fixup = NIL(Session->:s, SecId:sec, uint64:off, EncField:f, Loc:l
 };
 
 pub func:data_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, WrtKind:wrt, Loc:loc) never fails {
+    if (v.class == ValueClass.Abs) { drop tell_reloc(s, width, false, loc); }
     drop make_fixup(s, sec, off, width, v, wrt, false, false, 0u64, loc);
     pass NIL;
 };

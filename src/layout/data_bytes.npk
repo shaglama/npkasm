@@ -45,6 +45,18 @@ pub func:critical = int64(Session->:s, ExprId:e, SecId:sec, uint64:at, Loc:loc) 
     pass n;
 };
 
+// How often `times` has a statement that stands at `at`. It's a number of 32
+// bits, as in NASM: x86inc.asm counts on it, with the ((a-$)>>31)+1 that is
+// 1 at `a` and 2^33 behind it, which is none.
+pub func:turns = int64(Session->:s, Stmt:st, uint64:at) never fails {
+    int64:n = (raw critical_signed(s, st.times, st.sec, at, st.loc)) & 4294967295i64;
+    if (n > 2147483647i64) {
+        drop err(s, st.loc, SYN_TOKEN, "a count can't be negative");
+        pass 0i64;
+    }
+    pass n;
+};
+
 pub func:align_up = uint64(uint64:off, int64:align) never fails {
     if (align <= 1i64) { pass off; }
     uint64:a = align =>! uint64;
@@ -262,11 +274,12 @@ func:write_value = NIL(Session->:s, int64:stmt_id, Stmt:st, uint64:at, DataItem:
                 is_long: false, warn_set: s.warn_set =>! int32, loc: it.loc });
         }
     }
-    if (listed && !known) { drop list_add_field(s, stmt_id, at, width, v.bits, diff); }
+    bool:field = !known || it.wrt != WrtKind.None;
+    if (listed && field) { drop list_add_field(s, stmt_id, at, width, v.bits, diff); }
     for (int64:i in 0i64...width) {
         uint8:b = is (!known || i >= 8i64) : 0u8 : ((v.bits >> ((i * 8i64) =>! uint64)) =>! uint8);
         drop write_byte(s, st.sec, b);
-        if (listed && known) { drop list_add_byte(s, stmt_id, at + (i =>! uint64), b); }
+        if (listed && !field) { drop list_add_byte(s, stmt_id, at + (i =>! uint64), b); }
     }
     pass NIL;
 };
@@ -373,9 +386,20 @@ func:write_padding = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
     if (how < PAD_SMART) { drop write_run(s, stmt_id, st, is (how == PAD_ZEROS) : 0u8 : 090hexu8, pad); pass NIL; }
     int64:from = s.sections[st.sec.i].bytes.count;
     DataItem:smart = s.data_items[st.data_first];
-    drop write_nops(@s.sections[st.sec.i].bytes, how - PAD_SMART, st.bits, pad, smart.str_off, s.opt.optimize == 2i64);
+    List<int64>:parts = raw list_init::<int64>(8i64);
+    drop write_nops(@s.sections[st.sec.i].bytes, how - PAD_SMART, st.bits, pad, smart.str_off, s.opt.optimize == 2i64, @parts);
     if (listed) {
-        for (int64:k in from...from + pad) { drop list_add_byte(s, stmt_id, k =>! uint64, s.sections[st.sec.i].bytes[k]); }
+        // The same nop many times over is shown once, with how often.
+        int64:at = from;
+        int64:k = 0i64;
+        while (k < parts.count) decreases parts.count - k {
+            int64:n = 1i64;
+            while (k + n < parts.count && parts[k + n] == parts[k]) decreases parts.count - k - n { n += 1i64; }
+            for (int64:j in at...at + parts[k]) { drop list_add_byte(s, stmt_id, j =>! uint64, s.sections[st.sec.i].bytes[j]); }
+            if (n > 1i64) { drop list_add_rep(s, stmt_id, at =>! uint64, n); }
+            at += parts[k] * n;
+            k += n;
+        }
     }
     pass NIL;
 };
@@ -396,7 +420,7 @@ pub func:write_data = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
         if (n > 0i64 && !(raw has_no_room(s, st))) { drop write_run(s, stmt_id, st, 0u8, n); }
         pass NIL;
     }
-    int64:times = raw critical(s, st.times, st.sec, cur, st.loc);
+    int64:times = raw turns(s, st, cur);
     if (st.kind == StmtKind.ResStmt) {
         int64:count = raw critical(s, s.data_items[st.data_first].expr, st.sec, cur, st.loc);
         int64:total = count * st.elem_size * times;
@@ -430,10 +454,37 @@ pub func:write_data = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
         }
         pass NIL;
     }
+    int64:from = s.sections[st.sec.i].bytes.count;
+    int64:said = s.diag_records.count;
     for (int64:rep in 0i64...times) {
         if (s.stopped) { break; }
         drop write_items(s, stmt_id, st, st.data_first, st.data_count, listed && rep == 0i64, false);
         if (listed && rep == 0i64 && times > 1i64) { drop list_add_rep(s, stmt_id, cur, times); }
+        if (rep == 0i64 && times > 1i64 && said == s.diag_records.count && raw plain_items(s, st)) {
+            drop write_again(s, st.sec, from, times - 1i64);
+            break;
+        }
+    }
+    pass NIL;
+};
+
+// Whether a statement's data is the same wherever it stands.
+func:plain_items = bool(Session->:s, Stmt:st) never fails {
+    for (int64:i in st.data_first...st.data_first + st.data_count) {
+        DataItem:it = s.data_items[i];
+        if (it.kind == DataKind.HoleItem || it.wrt != WrtKind.None || (it.expr.i != 0i64 && s.exprs[it.expr.i].op != ExprOp.Const)) { pass false; }
+    }
+    pass true;
+};
+
+// Writes what a section has had since `from` some more times.
+pub func:write_again = NIL(Session->:s, SecId:sec, int64:from, int64:times) never fails {
+    int64:n = s.sections[sec.i].bytes.count - from;
+    if (n <= 0i64) { pass NIL; }
+    drop list_reserve(@s.sections[sec.i].bytes, n * times);
+    for (int64:k in 0i64...n * times) {
+        uint8:b = s.sections[sec.i].bytes[from + k];
+        drop list_push(@s.sections[sec.i].bytes, b);
     }
     pass NIL;
 };

@@ -18,18 +18,21 @@ same command line, and the same file, byte for byte. This page lists where the t
 The rule is that npkasm does what NASM does. A difference stays only when NASM's way gives a program that doesn't do what
 its source says, when NASM crashes, or when npkasm can take more than NASM without changing what NASM takes.
 
-Four suites compare the two tools with each other, and look at the whole output and at the warnings:
+**Real projects** come out the same, byte for byte: every file that NASM takes of dav1d, x264, SVT-AV1, libvpx, openh264, libjpeg-turbo,
+Intel's isa-l, isa-l_crypto and ipsec-mb, and MikeOS. That's code for all processors from the 8086 to those with AVX-512, and much of it is made by the
+macros of `x86inc.asm`. The objects are the same, and so are the listings but for the words of the messages.
+
+Five suites compare the two tools with each other, and look at the whole output and at the warnings:
 
 | Suite | What it compares |
 |---|---|
 | [tests/nasm](../tests/nasm) | Thousands of small programs, one behaviour each: the preprocessor, data, sections, symbols, addresses, layout |
+| [tests/real.py](../tests/real.py) | Those projects, each at a commit of its own: 859 files, or with `--all` every one |
 | [tests/diff_nasm.py](../tests/diff_nasm.py) | Random instructions in 16, 32 and 64-bit code, from every row of the instruction table, and random programs |
-| [tests/diff_macros.py](../tests/diff_macros.py) | Random programs for the preprocessor: joined words, macros in macros, contexts, strings |
+| [tests/diff_macros.py](../tests/diff_macros.py) | Random programs for the preprocessor: joined words, macros in macros, contexts, strings, calls with too few arguments and loose braces |
 | [tests/at17_list.py](../tests/at17_list.py) | Listings, line by line, with each set of `-L` flags |
 
-One thing isn't settled: about one in a thousand of the random macro programs still comes out differently. In all of them macros with
-parameters call themselves and each other through calls that begin in one macro's text and end in another's. No program that somebody
-wrote has shown it yet; if yours does, please report it.
+If a program of yours comes out differently, and the difference isn't in the tables below, please report it.
 
 The same programs go through each output format, not only the one they were written for: `compare.py --as elf32`.
 
@@ -166,6 +169,7 @@ These are in `obj` and `obj2`.
 | `require-missing` | `%require "nofile"` | Goes on without the file, and says nothing | An error, as for `%include` |
 | `said-once` | `x%isidn():`, `db x%strlen(` | Finds what's wrong with a function's call, and forgets it when it goes over the line again, as after a `%+` or a name with a function right behind it | An error |
 | `arg-offset` | `%arg a:word` without a `%stacksize` | Counts on from the pass before, so where an argument is depends on how many passes there were: here `[ebp+24]` | `[ebp+8]`, as with `%stacksize flat` |
+| `tok-splice` | `%tok('%[x]')`, with `x` a macro | Leaves the `%[x]` as it is, and no instruction can use that | What `x` stands for goes in there |
 | `float-state` | `[float down]`, then `__?FLOAT?__` | Still says `near` | Says `down` |
 
 ## npkasm refuses, NASM doesn't
@@ -176,8 +180,9 @@ What NASM takes here means nothing, or something else than it looks like.
 |---|---|---|---|
 | `vector-size` | `vpaddd ymm1, ymm0, qword ymm2`, `movaps xmm1, dword xmm2` | An error, or the form for storing, though both operands are registers | A warning: the size isn't the register's, and is ignored |
 | `half-line` | `[segment]`, `istruc:`, `db %$`, `mov eax, &2[rbx]`, `db 1 ) garbage` | Reads as much of the line as it understands | An error at the first thing that has no meaning |
-| `prefix-data` | `rep db 1`, `rep resb 1` | Drops the prefix without a word, or, in front of `resb`, writes it | An error |
+| `prefix-data` | `rep resb 1` | Writes the prefix, and then reserves the byte | An error. In front of `db` and its like, as in `es db 0`, it's dropped with a warning; NASM drops it without one |
 | `macro-count` | `%macro p 2.g` | Takes 2, and the rest for a default | An error: only `.nolist` can stand right behind the count |
+| `contract` | `%macro m 1 (x: 1)` | Takes `(x: 1)` for the second argument's default | An error: a name and a colon behind the `(` begin a contract, and this isn't one |
 | `open-brace` | `db 5 %{ 3` | Forgets the brace, with a warning, and takes the rest for a remainder: 2 | The same warning, and an error |
 | `negative-count` | `resb -1` | Reserves nothing | An error |
 | `odd-place` | `section e align=0x8000000000000000`, `comdat=8:foo` | Ignores the alignment, or writes a selection that doesn't exist | An error |
@@ -223,7 +228,8 @@ A source that uses one of these doesn't assemble with NASM.
   `--limit-output-bytes` (2 GiB) and `--limit-errors` (100). `--limit-macro-tokens` is 268435456 rather than 10000000.
   `--limit-eval`, `--limit-lines` and `--limit-stalled-passes` do nothing, because npkasm has no such limits. A number that can't be
   read is an error, as in `--limit-rep=zz`. `%rep`s inside each other may come to 16777216 turns together, or to `--limit-rep` if
-  that's more; macros of one line can stand 4000 deep in each other's arguments, and have 4 million tokens as arguments.
+  that's more; macros of one line can stand 4000 deep in each other's arguments, and those of one line may go over 16777216
+  tokens together; a call has at most 4 million tokens as arguments.
 - **Sizes.** A section or a file of 2 GiB or more is an error.
 - **`[map]`.** The report has NASM's words, columns and numbers. NASM writes without end when `[map symbols]` meets a section
   name of more than 65 characters; npkasm writes the name and goes on.

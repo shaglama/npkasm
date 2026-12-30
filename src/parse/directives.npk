@@ -321,7 +321,7 @@ func:coff_attrs = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:stop, Sec
                 if (v > 8192u64) { drop wrong(s, t, "a COFF section can't be aligned to more than 8192 bytes"); }
                 else { align = v =>! int64; }
             }
-        } else if (!(raw is_attr(s, toks, at, fin, "comdat"))) { drop skipped(s, toks, at, fin, ""); }
+        } else if (!(raw is_attr(s, toks, at, fin, "comdat")) && !(raw is_omf_word(s, toks, at, fin))) { drop skipped(s, toks, at, fin, ""); }
         at = fin;
     }
     bool:again = s.sections[sec.i].has_attrs || s.sections[sec.i].size != 0u64;
@@ -575,6 +575,13 @@ func:do_macho = NIL(Session->:s, List<Tok>->:toks, int64:kw, int64:pos, int64:st
 // Whether a word is `name=` and a value.
 func:is_attr = bool(Session->:s, List<Tok>->:toks, int64:at, int64:fin, string:name) never fails {
     pass fin > at + 1i64 && (<-toks)[at + 1i64].kind == TokKind.Assign && (raw word_in(s, (<-toks)[at], name)) == 0i64;
+};
+
+// Whether a word is one that an OMF segment takes. Sources that can be made
+// into both kinds of Windows object have it on COFF sections too.
+func:is_omf_word = bool(Session->:s, List<Tok>->:toks, int64:at, int64:fin) never fails {
+    if (fin == at + 1i64) { pass (raw word_in(s, (<-toks)[at], "private public common stack use16 use32 use64 flat")) >= 0i64; }
+    pass (raw is_attr(s, toks, at, fin, "class")) || (raw is_attr(s, toks, at, fin, "overlay")) || raw is_attr(s, toks, at, fin, "absolute");
 };
 
 // comdat=2:name, if that's among a COFF section's attributes: the selection

@@ -134,7 +134,7 @@ pub func:do_stack_directive = NIL(Session->:s, PpState->:pp, int64:word) never f
         }
         StrId:name = raw define_name(s, pp.line[p]);
         List<Tok>:said = raw list_init::<Tok>(4i64);
-        drop expand_tokens(s, @pp.line, p + 2i64, 1i64, @said);
+        drop expand_tokens(s, @pp.line, p + 2i64, 1i64, @said, false);
         int64:size = is (said.count == 1i64) : raw width_of(raw keyword(s, said[0i64])) : 0i64;
         if (size == 0i64) {
             drop err(s, pp.line[p + 2i64].loc, MAC_SYNTAX, "a size word was wanted here, such as dword");

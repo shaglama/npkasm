@@ -140,6 +140,12 @@ func:bad_address = NIL(Session->:s, Loc:loc, string:why) never fails {
     pass NIL;
 };
 
+// Whether either of two registers can be the base.
+func:either_way = bool(RegTerm:a, RegTerm:b) never fails {
+    pass a.times == 1i64 && b.times == 1i64 && !(raw is_vector(a.reg)) && !(raw is_vector(b.reg)) &&
+         (raw addr_size_of(a.reg)) != 2i64 && !(raw is_stack(a.reg)) && !(raw is_stack(b.reg));
+};
+
 // Makes base and index of the registers from `from` on, and takes them off
 // the list.
 func:take_registers = NIL(Session->:s, int64:from, bool:nosplit, Loc:loc, EffAddr->:ea) never fails {
@@ -161,7 +167,9 @@ func:take_registers = NIL(Session->:s, int64:from, bool:nosplit, Loc:loc, EffAdd
             pass NIL;
         }
     }
+    bool:waits = s.hint_sums.count > 0i64 && s.hint != HINT_LOST;
     if (n == 1i64) {
+        if (waits) { s.hint = HINT_LOST; }
         if (s.hint != HINT_LOST && (s.hint == HINT_INDEX || a.times != 1i64)) { ea.alone = a.times; }
         if (raw is_vector(a.reg) || (nosplit && s.hint != HINT_LOST && (s.hint == HINT_INDEX || a.times == 2i64))) { ea.index = a.reg; ea.scale = a.times; }
         else if (a.times == 1i64) { ea.base = a.reg; }
@@ -174,10 +182,16 @@ func:take_registers = NIL(Session->:s, int64:from, bool:nosplit, Loc:loc, EffAdd
         // The index is the vector, or the one with a scale. Failing that the
         // hint says which it is, and without one the names' order.
         bool:hinted = (s.hint == HINT_BASE || s.hint == HINT_INDEX) && (s.hint_reg.v == a.reg.v || s.hint_reg.v == b.reg.v);
+        bool:by_name = (raw name_rank(b.reg)) < (raw name_rank(a.reg));
+        if (waits && hinted && (raw either_way(a, b)) && by_name != ((s.hint == HINT_INDEX) == (s.hint_reg.v == a.reg.v))) {
+            ea.sums_first = s.order_sums.count;
+            ea.sums_count = s.hint_sums.count;
+            for (int64:i in 0i64...s.hint_sums.count) { ExprId:sum = s.hint_sums[i]; drop list_push(@s.order_sums, sum); }
+        } else if (waits) { hinted = false; }
         bool:a_index = is (raw is_vector(a.reg) != raw is_vector(b.reg)) : raw is_vector(a.reg) :
                        (is (a.times != 1i64 || b.times != 1i64) : a.times != 1i64 :
                        (is (hinted) : (s.hint == HINT_INDEX) == (s.hint_reg.v == a.reg.v) :
-                       (raw name_rank(b.reg)) < (raw name_rank(a.reg))));
+                       by_name));
         RegTerm:base = is (a_index) : b : a;
         RegTerm:index = is (a_index) : a : b;
         if (base.times != 1i64 || raw is_vector(base.reg)) {
@@ -304,9 +318,12 @@ func:parse_address = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop,
     int64:regs = s.reg_terms.count;
     int64:hint = s.hint;
     s.hint = HINT_NONE;
+    drop list_clear(@s.hint_sums);
+    s.hint_waits = true;
     bool:first_empty = (raw peek(toks, <-pos, stop)).kind == TokKind.Comma;
     Part:p = Part{ known: true, bits: 0u64, e: NO_EXPR, regs: regs, plain: false, loc: open };
     if (!first_empty) { p = raw parse_part(s, toks, pos, stop, 0i64); }
+    s.hint_waits = false;
     ExprId:frame = raw parse_frame(s, toks, pos, stop);
     WrtKind:inside = raw parse_wrt(s, toks, pos, stop);
     if (inside != WrtKind.None) { op.ea.wrt = inside; }
@@ -339,6 +356,7 @@ func:parse_address = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop,
         op.ea.disp = is (p.known && p.bits == 0u64) : outside : raw op_node(s, ExprOp.Add, outside, raw part_node(s, p), open);
     } else if (!p.known || p.bits != 0u64 || bare) { op.ea.disp = raw part_node(s, p); }
     if (frame.i != 0i64 && op.ea.disp.i != 0i64) { op.ea.disp = raw op_node(s, ExprOp.Wrt, op.ea.disp, frame, open); }
+    if (op.ea.disp.i == 0i64 && !(raw knows_wrt(s.opt.format, op.ea.wrt))) { drop err(s, open, REL_REFUSED, "a file of this format can't say that"); }
     drop check_registers(s, open, @op.ea);
     if (asked != 0i64) {
         if (raw size_is_free(op.ea)) { op.ea.addr_size = asked; }

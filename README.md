@@ -11,7 +11,8 @@ from scratch in [Nitpick](https://github.com/alternative-intelligence-cp/nitpick
 - **`%proc`** checks a function's stack and saved registers while it assembles, and writes the unwind information that debuggers and C++
   exceptions need.
 - **Messages with a line, a column and a code**, each [explained](docs/DIAGNOSTICS.md) with an example.
-- **Fast**: 200,000 lines take 0.7 seconds and 67 MiB.
+- **Tried on real projects**: dav1d, x264, SVT-AV1, libvpx, openh264, libjpeg-turbo, isa-l, ipsec-mb and others come out byte for byte as NASM makes them.
+- **Fast**: 200,000 lines take 0.7 seconds and 67 MiB. Sources that are mostly macros, like dav1d's, take a tenth of NASM's time.
 
 ```nasm
         default rel
@@ -74,8 +75,9 @@ The tests compare npkasm with other tools rather than with files that somebody o
 
 | | |
 |---|---|
-| `tests/nasm/compare.py` | 14,000 small programs through both assemblers: files, warnings and what they print must be the same. `--as elf32` takes them all through another output format |
+| `tests/nasm/compare.py` | Nearly 16,000 small programs through both assemblers: files, warnings and what they print must be the same. `--as elf32` takes them all through another output format |
 | `tests/formats.py` | The other output formats: linked, run where that's possible, and their debug information read |
+| `tests/real.py` | Ten projects that were written for NASM: the same objects, listings and warnings. It fetches what it needs of them the first time |
 | `tests/diff_nasm.py` | Random instructions from every row of the instruction table, and random programs, against NASM |
 | `tests/diff_macros.py` | Random macro programs against NASM |
 | `tests/llvm_decode.py` | Whether LLVM reads the instructions as they were meant |

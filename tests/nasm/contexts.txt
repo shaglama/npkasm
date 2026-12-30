@@ -91,7 +91,7 @@ db %strlen(%str(%$abc))
 %push c|%assign a%$abc 5|dw 1
 %assign a%$abc 5|dw 1
 %push c|%undef a%$abc|dw 1
-~takes-more %undef a%$abc|dw 1
+%undef a%$abc|dw 1
 %push c|%ifdef a%$abc|dw 1|%endif
 %ifdef %$abc|dw 1|%endif
 %push c|%defstr a%$abc 5|db 1

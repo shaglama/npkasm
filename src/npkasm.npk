@@ -255,6 +255,7 @@ func:main = int32(cstring[]:argv) {
     int64:heard = 0i64;     // how many messages have gone out
     bool:placed = false;    // a reading got as far as layout
     int32:answer = EXIT_OK;
+    int64:passes = READINGS;
     for (int64:reading in 0i64...READINGS) {
         Session:s = raw new_session(raw default_options());
         for (int64:i in 0i64...kept.count) {
@@ -263,6 +264,7 @@ func:main = int32(cstring[]:argv) {
             s.olds[name.i] = kept[i].place;
         }
         s.last_reading = reading == READINGS - 1i64;
+        s.passes_left = passes;
         if (above.len > 0i64) { s.above = raw symbol_of(@s, raw intern(@s, above + "")); }
         s.cur_global = s.above;
         s.holding = reading > 0i64;
@@ -277,6 +279,7 @@ func:main = int32(cstring[]:argv) {
             drop fatal(@s, NO_LOC, CLI_USAGE, "no input file; npkasm -h tells how it's used");
             answer = EXIT_USAGE;
         } else { answer = is (raw messages_written(@s)) : raw assemble_once(@s) : EXIT_USAGE; }
+        passes = s.passes_left;
         if (s.unsettled) {
             heard += s.let_out;
             if (s.above.i != 0i64) { above = raw name_of(@s, s.syms[s.above.i].name); }

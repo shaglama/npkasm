@@ -675,10 +675,17 @@ func:join = Part(Session->:s, ExprOp:op, Part:a, Part:b, Loc:loc) never fails {
     p.plain = is (sum) : (a.plain || b.plain) : ((a.regs == b.regs || a.plain) && (b.regs == s.reg_terms.count || b.plain));
     drop join_registers(s, op, a, b, loc);
     if (sum && a.plain && b.plain) {
-        // Only what comes to 0 leaves the hint alone. A sum with symbols in
-        // it is taken for something else.
-        p.plain = !a.known || !b.known || (is (op == ExprOp.Add) : a.bits +% b.bits : a.bits -% b.bits) != 0u64;
+        // Only what comes to 0 leaves the hint alone. Whether one with symbols
+        // in it does is known once they have their places.
+        bool:waits = s.hint_waits && !(a.known && b.known);
+        p.plain = !waits && (!a.known || !b.known || (is (op == ExprOp.Add) : a.bits +% b.bits : a.bits -% b.bits) != 0u64);
         if (p.plain) { s.hint = HINT_LOST; }
+        if (waits) {
+            bool:nothing = op == ExprOp.Add && a.known && a.bits == 0u64;
+            ExprId:e = is (nothing) : b.e : is (b.known && b.bits == 0u64) : a.e : NO_EXPR;
+            if (e.i == 0i64) { e = raw op_node(s, op, raw part_node(s, a), raw part_node(s, b), loc); }
+            drop list_push(@s.hint_sums, e);
+        }
     }
     if (a.known && b.known) {
         uint64:v = 0u64;
