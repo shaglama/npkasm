@@ -47,6 +47,7 @@ MEMORY = 3 << 30            # for each: NASM can fill whatever there is
 OWN = {"orphan-local", "relax-limit", "pp-context-open", "struc-open"}
 EVERY = []                  # the options of -w
 OTHERS = []                 # the formats of --as
+INCLUDED = []               # whether --included was said
 HANGS = "nasm-hangs"        # NASM isn't run for these: npkasm just has to end properly
 WARNING = re.compile(r"^([^:\n]+:\d+):(?:\d+:)? warning: .*-w\+([a-z0-9-]+)\]", re.M)
 Case = collections.namedtuple("Case", "label source fmt options code warnings")
@@ -130,6 +131,9 @@ def difference(source, fmt, options=(), nasm_too=True):
     with tempfile.TemporaryDirectory() as folder:
         root = pathlib.Path(folder)
         (root / "t.asm").write_text(source, encoding="latin1")
+        if INCLUDED:
+            (root / "t.asm").rename(root / "t.inc")
+            (root / "t.asm").write_text('%include "t.inc"\n')
         for m in re.finditer(r"^;file (\S+): ?(.*)$", source, flags=re.M):
             (root / m[1]).parent.mkdir(parents=True, exist_ok=True)
             (root / m[1]).write_text(m[2].replace("\\n", "\n"), encoding="latin1")
@@ -216,7 +220,9 @@ def main():
     ap.add_argument("-w", action="store_true", help="with -w+all")
     ap.add_argument("--as", dest="others", default="", metavar="FORMAT,...", help="in these formats, whatever a program's own is")
     ap.add_argument("--every", type=int, default=1, metavar="N", help="only each Nth program")
+    ap.add_argument("--included", action="store_true", help="each program in a file that another includes")
     args = ap.parse_args()
+    INCLUDED.extend([True] if args.included else [])
     OTHERS.extend(args.others.split(",") if args.others else [])
     EVERY.extend(["-w+all"] if args.w else [])
     files = args.files or sorted(HERE.glob("*.txt"))

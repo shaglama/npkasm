@@ -808,3 +808,12 @@ lp 2
 %define a %!HOME/foo
 "x" a
 %!NOSUCH_X
+=== an escape as written, in an included file bin
+;file s.inc: nop\n%defstr s `a\\tb`\ndb s, %str(`c\\n`)\n
+ db 1
+%include "s.inc"
+ db %str(`a\n`)
+=== an escape as written, behind the command line bin
+;options --before nop -DX=5 -P t.inc
+;file t.inc: db 2\n
+ db X, %str(`a\n`), %str(`\x41` `b`)
