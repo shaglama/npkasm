@@ -301,6 +301,10 @@ pub struct:CondFrame = {
     bool:had_else;
     int64:include_depth; // how deep the file it stands in is
     Loc:loc;
+    int64:places;       // Session.exps and exp_origins before its line,
+    int64:origins;
+    int64:after;        // and the first of them behind it. 0: they have to stay
+    int64:said;         // the messages so far
 };
 
 // One %proc. `saves_mask` has a bit per GPR64 register number for each

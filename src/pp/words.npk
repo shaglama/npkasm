@@ -10,6 +10,7 @@ use "../contracts/tokens.npk".*;
 use "../source/intern.npk".*;
 
 pub fixed int64:PW_NONE = 0i64;
+pub fixed int64:PW_EMPTY = -1i64;       // there's nothing on the line
 pub fixed int64:PW_DEFINE = 1i64;
 pub fixed int64:PW_IDEFINE = 2i64;
 pub fixed int64:PW_XDEFINE = 3i64;

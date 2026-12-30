@@ -308,7 +308,7 @@ pub func:do_cond = NIL(Session->:s, PpState->:pp, int64:word) never fails {
             else { keep = raw test_holds(s, word - PW_IF, @toks, loc, pp.line[pp.line.count - 1i64].space_before, false); }
             drop give_toks(s, move(toks));
         }
-        drop list_push(@s.conds, CondFrame{ active: keep, taken: keep || !live, had_else: false, include_depth: s.include_depth, loc: loc });
+        drop list_push(@s.conds, CondFrame{ active: keep, taken: keep || !live, had_else: false, include_depth: s.include_depth, loc: loc, places: 0i64, origins: 0i64, after: 0i64, said: 0i64 });
         pass NIL;
     }
     if (s.conds.count == 0i64 || s.conds[s.conds.count - 1i64].include_depth != s.include_depth) {
