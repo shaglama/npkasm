@@ -328,6 +328,7 @@ pub struct:DiagRecord = {
     int64:msg_len;
     int64:row;          // the listing's line it goes under, or -1
     int64:stmt;         // when it came later, the statement it's about, or 0
+    int64:chunk;        // how much of the listing's bytes was there by then
 };
 
 #[derive(Copy)]

@@ -62,10 +62,11 @@ GATES = {
     "llvm_decode": ["python3", "tests/llvm_decode.py"],
     "diff_nasm": ["python3", "tests/diff_nasm.py"],
     "malformed": ["python3", "tests/malformed.py"],
+    "real": ["python3", "tests/real.py"],
     "trophies": ["python3", "tests/trophies/run.py"],
 }
 # What the long ones take, in seconds on a small machine; any other counts for 5. Only --part goes by this.
-HEAVY = {"malformed": 270, "diff_macros": 150, "diff_nasm": 115, "nasm_warnings": 98, "nasm": 95, "llvm_decode": 25, "trophies": 20}
+HEAVY = {"malformed": 270, "diff_macros": 150, "diff_nasm": 115, "nasm_warnings": 98, "nasm": 95, "real": 80, "llvm_decode": 25, "trophies": 20}
 ALONE = {"at02_nikos": ["tests/at02_nikos.sh"], "speed": ["python3", "tests/speed.py"]}
 
 

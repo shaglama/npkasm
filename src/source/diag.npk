@@ -141,7 +141,7 @@ func:say = NIL(Session->:s, DiagSeverity:severity, Loc:loc, int64:code, string:d
     int64:off = raw add_text(s, message);
     drop list_push(@s.diag_records, DiagRecord{
         code: code, severity: severity, loc: loc, msg_off: off, msg_len: message.len,
-        row: is (s.listing_on) : s.list_lines.count - 1i64 : 0i64 - 1i64, stmt: s.list_stmt });
+        row: is (s.listing_on) : s.list_lines.count - 1i64 : 0i64 - 1i64, stmt: s.list_stmt, chunk: s.list_chunks.count });
     if (s.opt.json_diag) { pass NIL; }
     drop write_message(s, severity, loc, code, detail);
     drop let_out(s);
