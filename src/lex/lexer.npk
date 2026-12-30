@@ -479,8 +479,9 @@ func:lex_string = int64(Session->:s, int64:base_at, int64:pos, int64:stop, uint8
         t.text_len = s.text.count - made;
         // How it was written goes along, as far as there's room to say where.
         int64:from = base_at + pos + 1i64;
-        if (from < 0FFFFFFFFhexi64 && i - from < 0FFFFFFhexi64) {
-            t.num = 96u64 | ((from =>! uint64) << 8u64) | (((i - from) =>! uint64) << 40u64);
+        int64:len = i - pos - 1i64;
+        if (from < 0FFFFFFFFhexi64 && len < 0FFFFFFhexi64) {
+            t.num = 96u64 | ((from =>! uint64) << 8u64) | ((len =>! uint64) << 40u64);
         }
     } else {
         while (i < stop && s.text[base_at + i] != quote) decreases stop - i { i += 1i64; }

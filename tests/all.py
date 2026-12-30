@@ -54,6 +54,7 @@ GATES = {
     "nasm_warnings": ["python3", "tests/nasm/compare.py", "-w"],
     "other_formats": ["python3", "tests/nasm/compare.py", "--as", "elf32,elfx32,ith,srec", "--every", "10"],
     "formats": ["python3", "tests/formats.py"],
+    "nasm_included": ["python3", "tests/nasm/compare.py", "--included", "--every", "4"],
     "command_line": ["python3", "tests/command_line.py"],
     "diagnostics": ["python3", "scripts/gen_diagnostics.py", "--check"],
     "clock": ["python3", "tests/clock/run.py"],
