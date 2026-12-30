@@ -1,6 +1,6 @@
 # The npkasm manual
 
-npkasm assembles x86 code: 64-bit, 32-bit and 16-bit, into ELF objects and flat binaries. It reads NASM's language and
+npkasm assembles x86 code: 64-bit, 32-bit and 16-bit, into objects for Linux, Windows, macOS and DOS, and flat binaries. It reads NASM's language and
 takes NASM's command line, and [NASM's own manual](https://www.nasm.us/doc/) is right about npkasm too, apart from the differences that
 [NASM.md](NASM.md) lists. This page is the short way in: what you need day to day, and what npkasm adds.
 
