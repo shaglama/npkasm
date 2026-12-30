@@ -9,6 +9,9 @@
 [map all x.map y.map]|nop
 [map brief]|[map symbols]|a: nop
 [map brief a.map]|[map symbols b.map]|a: nop
+[map brief]|[map symbols b.map]|a: nop
+[map all]|[map b.map]|a: nop
+[map b.map]|[map all]|a: nop
 map all|nop
 [map ALL]|nop
 [map all]

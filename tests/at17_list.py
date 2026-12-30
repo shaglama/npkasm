@@ -291,6 +291,27 @@ scratch: resq 2
         for name in ("calls", "definitions"):
             total_lines += compare_listing(tmp, nasm, name, (here / f"{name}.asm").read_text(), fmt="bin",
                                            extra_files=includes)
+        total_lines += compare_listing(tmp, nasm, "come_to_nothing", """\
+%macro m 4
+%endmacro
+%define e
+%define f(x)
+m 1,2,3,4
+e
+f(1)
+ e e        ; and a comment
+
+%macro x 1
+ e
+ %1
+ nop
+%endmacro
+x {}
+%rep 2
+e
+%endrep
+a: e
+""", fmt="bin")
         # 5. Warnings stand below the line they're about; offsets in absolute space count from its start.
         total_lines += compare_listing(tmp, nasm, "segments", """\
 segment code

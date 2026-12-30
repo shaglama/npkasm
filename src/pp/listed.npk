@@ -36,7 +36,8 @@ func:macro_in_nasm = bool(Session->:s, List<Tok>->:line) never fails {
 // -Le: a line as the parser gets it, perhaps with one more space.
 pub func:list_expanded = NIL(Session->:s, List<Tok>->:line, bool:space) never fails {
     int64:n = (<-line).count;
-    if (n == 0i64 || (<-line)[0i64].kind == TokKind.Newline || raw macro_in_nasm(s, line)) { pass NIL; }
+    if (n == 0i64 || raw macro_in_nasm(s, line)) { pass NIL; }
+    if ((<-line)[0i64].kind == TokKind.Newline) { drop add_row(s, raw add_text(s, " ;;;  ")); pass NIL; }       // all of it came to nothing
     int64:at = raw add_text(s, " ;;; ");
     if ((<-line)[0i64].space_before) { drop add_byte(s, 32u8); }
     discard(raw push_text_of(s, line, 0i64, n));

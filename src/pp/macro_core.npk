@@ -1419,7 +1419,13 @@ pub func:report_outside = bool(Session->:s, List<Tok>->:line) never fails {
 };
 
 pub func:process_line = NIL(Session->:s, PpState->:pp) never fails {
-    if (pp.line.count <= 1i64) { pass NIL; }
+    if (pp.line.count <= 1i64) {
+        // Of a macro's line with an empty argument there may be a space left.
+        if (s.opt.list_expanded && s.list_here && pp.line.count == 1i64 && pp.line[0i64].space_before && pp.frames[pp.frames.count - 1i64].kind != FRAME_FILE) {
+            drop list_expanded(s, @pp.line, false);
+        }
+        pass NIL;
+    }
     Tok:t0 = pp.line[0i64];
     if (s.opt.no_expansion) {
         // -a: the source is a preprocessor's output, and its %line is all that's left of them.
@@ -1459,7 +1465,7 @@ pub func:process_line = NIL(Session->:s, PpState->:pp) never fails {
     if (raw report_bads(s, @pp.line, false)) { pass NIL; }
     drop demote_pp_names(s, pp);
     if (s.opt.expand_only) { drop print_line(s, @pp.line); drop follow_directive(s, @pp.line); pass NIL; }
-    if (s.list_here && s.opt.list_expanded) { drop list_expanded(s, @pp.line, false); }
+    if (s.list_here && s.opt.list_expanded) { drop list_expanded(s, @pp.line, pp.line[pp.line.count - 1i64].space_before); }
     drop parse_line(s, @pp.line, 0i64, pp.line.count);
     pass NIL;
 };
