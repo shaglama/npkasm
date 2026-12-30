@@ -12,7 +12,9 @@ both refuse it, as they do what is only there to be included. In a listing the
 words of the messages aren't compared, and in COFF not when the file was made.
 Those of the projects' files that take next to no time are assembled with -g
 as well, for STABS, CodeView and Borland's records. CodeView is compared where
-all the code is in .text (see cv8-sections in docs/NASM.md).
+all the code is in .text (see cv8-sections in docs/NASM.md). In elf32 it's
+DWARF: npkasm's is of another version, so what's compared is which line each
+address belongs to.
 """
 import argparse, concurrent.futures, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -22,6 +24,7 @@ sys.path.insert(0, str(ROOT / "tests" / "nasm"))
 import compare as programs
 NPKASM = os.environ.get("NPKASM", str(ROOT / "build/npkasm"))
 NASM = os.environ.get("NASM", "nasm")
+DWARFDUMP = "llvm-dwarfdump-20"
 WHERE = ROOT / "build" / "real"
 MEMORY = 2 << 30            # for each run
 TIMEOUT = 300               # in seconds, for each too
@@ -180,6 +183,26 @@ def without_chance(theirs, ours):
     return bytes(out)
 
 
+def dwarf_lines(path):
+    """Which line each address belongs to, as [((sequence, address), file, line)]."""
+    dump = subprocess.run([DWARFDUMP, "--debug-line", path], capture_output=True, text=True, check=True).stdout
+    rows, names, number, sequence = [], {}, "", 0
+    for m in re.finditer(r"^(debug_line\[)|^file_names\[ *(\d+)\]|^ +name: \"(.*)\"|^0x([0-9a-f]+) +(\d+) +\d+ +(\d+) .*?(end_sequence)?$", dump, flags=re.M):
+        if m[1]:
+            names = {}
+        elif m[2]:
+            number = m[2]
+        elif m[3] is not None:
+            names[number] = os.path.basename(m[3])
+        elif m[7]:
+            sequence += 1
+        elif rows and rows[-1][0] == (sequence, int(m[4], 16)):
+            rows[-1] = (rows[-1][0], names.get(m[6]), int(m[5]))
+        elif not (rows and rows[-1][0][0] == sequence and rows[-1][2] == int(m[5])):        # NASM forgets one of the same number in another file
+            rows.append(((sequence, int(m[4], 16)), names.get(m[6]), int(m[5])))
+    return rows
+
+
 def compare(job):
     name, f, source, options = job
     with tempfile.TemporaryDirectory(prefix="real-") as d:
@@ -188,12 +211,12 @@ def compare(job):
         t1 = time.time()
         b, y, yl = assemble(NPKASM, f, source, options, d + "/npkasm", ["--no-gnu-stack"])
         t2 = time.time()
-        style = {"elf64": "stabs", "elf32": "stabs", "win64": "cv8", "win32": "cv8", "obj": "borland"}.get(f)
+        style = {"elf64": "stabs", "elf32": "dwarf", "win64": "cv8", "win32": "cv8", "obj": "borland"}.get(f)
         debug = []
         if style and x is not None and x == y and t1 - t0 < 1:
-            for tool, own in ((NASM, []), (NPKASM, ["--no-gnu-stack"])):       # into the same file: CodeView has its name
+            for tool, own in ((NASM, []), (NPKASM, ["--no-gnu-stack", "--debug-macros=body"])):       # into the same file: CodeView has its name
                 r, data, _ = assemble(tool, f, source, options, d + "/debug", [*own, "-g", "-F", style])
-                debug.append(data if style != "cv8" or data is None else without_name(data))
+                debug.append(data if data is None or style in ("stabs", "borland") else dwarf_lines(d + "/debug") if style == "dwarf" else without_name(data))
         if style == "borland" and debug and None not in debug:
             debug[0] = without_chance(*debug)
     warned = [sorted({w for w in WARNING.findall(r.stderr) if w[1] not in OWN}) for r in (a, b)]

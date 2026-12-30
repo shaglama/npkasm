@@ -160,6 +160,30 @@ print("STOPS:", repr(stops))
     assert "step_inc.asm:8" in bp_res.stdout, bp_res.stdout
 
 
+BYTES = """\
+section .text
+f:  db 0xf3, 0x0f, 0x1e, 0xfa       ; endbr64
+    ret
+    align 16
+    dd 5
+    ret
+section .data
+    db 1
+section .more exec
+    db 0x90
+"""
+
+
+def check_bytes(tmp, dwarfdump):
+    """What a db or an align puts into a section with code has a line as well: a function can begin with it."""
+    (tmp / "bytes.asm").write_text(BYTES)
+    run(NPKASM, "-felf64", "-g", tmp / "bytes.asm", "-o", tmp / "bytes.o")
+    verify_dwarf(dwarfdump, tmp / "bytes.o")
+    dump = run(dwarfdump, "--debug-line", tmp / "bytes.o").stdout
+    rows = [(int(m[1], 16), int(m[2])) for m in re.finditer(r"^0x([0-9a-f]+) +(\d+) (?!.*end_sequence)", dump, re.M)]
+    assert rows == [(0, 2), (4, 3), (5, 4), (16, 5), (20, 6), (0, 10)], rows
+
+
 def check_prefix_map(tmp, dwarfdump):
     dir_a = tmp / "build_alpha_111"
     dir_b = tmp / "build_beta_22222"
@@ -203,6 +227,7 @@ def main():
         check_shapes(tmp, dwarfdump)
         check_gdb_stops(tmp, clang, lld, gdb, dwarfdump, "call", EXPECTED_CALL_STOPS)
         check_gdb_stops(tmp, clang, lld, gdb, dwarfdump, "body", EXPECTED_BODY_STOPS)
+        check_bytes(tmp, dwarfdump)
         check_prefix_map(tmp, dwarfdump)
 
     print("AT-19 pass: DWARF 5 passes llvm-dwarfdump --verify with 0 warnings, "

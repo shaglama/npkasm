@@ -51,7 +51,7 @@ program that is marked as a difference. So these tables can't go stale.
 - **The output format `dbg`**, a trace of what goes on inside NASM. It shows the numbers of NASM's own tables, which no other program has.
 
 `-F stabs`, `-F cv8` for Windows and `-F borland` for `obj` and `obj2` write what NASM writes, but for the assembler's name. `-F dwarf`, which `-g` stands for, doesn't try to: it's DWARF 5 with a line table that knows of macros, and
-NASM's is of an older version.
+NASM's is of an older version. With `--debug-macros=body` each address belongs to the line that NASM gives it.
 
 ## NASM writes something wrong
 
