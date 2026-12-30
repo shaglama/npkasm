@@ -100,7 +100,7 @@ pub struct:EffAddr = {
     int64:said_size;    // the same where a word in the brackets said it, or 0
     bool:idle_size;     // a size stands in the brackets that only a moffs, if anything, takes note of
     int64:alone;        // a single register's scale when it's the index as written, or 0
-    int64:sums_first;   // sums in Session.order_sums: when one isn't 0, base and index change places
+    int64:sums_first;   // sums in Session.order_sums: when one isn't 0, base and index change places, or a lone reg*2 is split
     int64:sums_count;
 };
 
@@ -430,6 +430,7 @@ pub struct:Encoded = {
     EncField[3]:fields;
     int64:field_count;
     uint8:asked;        // the CH_ bits of the choices that went short
+    uint8:later;        // and of those it may come to when labels move
     ExprId:asked_imm;   // whose value the immediate's choices are about
     ExprId:asked_disp;  // and the displacement's
     int8:imm_size;      // Latch.param for each

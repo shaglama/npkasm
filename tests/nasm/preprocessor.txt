@@ -2114,3 +2114,59 @@ db 5, %{+1
 %use masm|t segment|nop|t ends
 ^%macro segment 1|nop|%endmacro|%use masm
 ^%macro proc 1|nop|%endmacro|%use masm
+;; what the functions for files leave of a name that's nowhere
+%defstr x %realpath("nowhere")|db x
+%defstr x a%realpath(`no\\where`)b|db x
+%defstr x %realpath('nowhere')|db x
+%defstr x %realpath("/")%realpath("/nowhere")|db x
+%defstr x %pathsearch("nowhere")%pathsearch("t.asm")|db x
+%defstr x %depend("nowhere")%depend(`t.asm`)|db x
+%pathsearch x "nowhere"|%defstr y x|db y
+%pathsearch x "t.asm"|%defstr y x|db y
+%define f "nowhere"|%defstr x %realpath( f )|db x
+db %realpath(nowhere)
+db %realpath()
+db %pathsearch(nowhere)
+db %depend(nowhere)
+db %depend("a" "b")
+db %realpath("a" b)
+;; a number ends in front of a dot, unless it's a float
+%rep 2.nolist|db 1|%endrep
+%if 0.x|db 1|%elif 1|db 2|%endif
+;; an %elif gives the same warnings as an %if, and in NASM none
+^%if 0|%elif 1.x|db 2|%endif
+^%if 0|%elif 1 x|db 2|%endif
+^%if 0|%elif $2|db 1|%endif
+^%if 0|%elifmacro a 1 2|%endif
+^%if 0|%elifusing fp x|%endif
+%if 0|%elifdef a b|%endif
+%assign x 2.|db x
+%assign x 2.x+1|db x
+%assign x 1+2.x+1|db x
+%assign x (2.x)|db x
+%assign x 2..5|db x
+%assign x 2._x|db x
+%assign x 2._5|db 1
+%assign x 0x2.g|db x
+%assign x 0x2.f|db 1
+%assign x 2.f|db x
+%assign x 2h.f|db 1
+%assign x 2x.x|db x
+%assign x 0b1.x|db x
+%assign x 2.e|db 1
+%assign x 2.p5|db 1
+%assign x 1e.x|db 1
+%define q 1|%assign x 2.q|db x
+%macro m 2|%rotate 1.x|db %1|%endmacro|m 1,2
+%defstr x %eval(2.x)|db x
+%defstr x 2.x|db x
+db 2.x
+mov ax, 2.x
+;; %substr reads its second number from behind the token after the first
+%substr z "abc" 1 x,2|db z
+^%substr z "abc" 1 x 2|db z
+^%substr z "abc" 1 2 3|db z
+^%substr z "abc" 1.x 2|db z
+^%substr z "abc" 2.x|db z
+^%substr z "abc" 1,2.x|db z
+^%substr z "abc" (1)x 3|db z

@@ -185,6 +185,17 @@ extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rb
 extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rcx+r13+-foo4+foo]|jmp d|times 130 nop|d:
 extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [rsp+rcx+-foo4+foo]|jmp d|times 130 nop|d:
 extern ex|section .rodata|foo: dd 1|foo4: db 1|section .text|b: nop|lea rax, [r8+rdx*1+-foo4+foo]|jmp d|times 130 nop|d:
+;; and whether nosplit still counts then
+bits 64|jmp f|mov eax,[nosplit rcx*2+c-d]|c:|d:|f: mov eax,[nosplit rcx*2+c-d]
+bits 64|jmp f|mov eax,[nosplit rcx*2+c-d]|c: nop|d:|f: mov eax,[nosplit rcx*2+c-d]
+bits 64|jmp f|mov eax,[nosplit rcx*2+c-d]|c: times 130 nop|d:|f: mov eax,[nosplit rcx*2+c-d]
+bits 64|jmp f|mov eax,[nosplit rbp*1+c-d]|c:|d:|f: mov eax,[nosplit rbp*1+c-d]
+bits 64|jmp f|mov eax,[nosplit r13*1+d-c]|c: nop|d:|f: times 3 mov eax,[nosplit r13*1+d-c]
+bits 64|jmp f|mov eax,[nosplit rbp*2+$-c+9]|c:|f: mov eax,[nosplit rbp*2+$-c+9]
+bits 64|b:|e:|mov eax,[nosplit rcx*2+c-d+e-b]|c: nop|d:|nop
+bits 64|mov eax,[nosplit rcx*2+rdx+c-d]|c: nop|d:
+bits 32|mov eax,[nosplit ecx*2+c-d]|mov eax,[nosplit esp*1+c-d]|c:|d:
+bits 16|mov eax,[nosplit bx*1+c-d]|c:|d:
 ;; a wrt behind a plain number says nothing
 mov eax, [rdi+8 wrt ..sym]
 mov eax, [rdi+4*(rcx+1)+800 wrt ..sym]

@@ -18,6 +18,7 @@ use "../contracts/diag_catalog.npk".*;
 use "../contracts/formats.npk".*;
 use "../source/intern.npk".*;
 use "../source/pool.npk".*;
+use "../source/include_search.npk".*;
 use "./debug_sections.npk".*;
 use "./bytes.npk".*;
 use "./objects.npk".*;
@@ -39,12 +40,19 @@ fixed uint64:DISCARDABLE = 042100040hexu64;     // initialized data that's read,
 #[derive(Copy)]
 struct:CodeLine = { int64:sec; int64:file; uint64:off; int64:line; };
 
-// A path from the root on, without . and .. in it, as npkasm was asked to show it.
+// A path from the root on, without links or . and .. in it, as npkasm was
+// asked to show it. The object isn't there yet, but its folder is.
 func:whole_path = string(Session->:s, string:path) never fails {
-    string:all = path + "";
-    if (path.len == 0i64 || path.ptr[0i64] != 47u8) {
+    string:all = raw file_path(path);
+    if (all.len == 0i64) {
+        int64:name = path.len;
+        while (name > 0i64 && path.ptr[name - 1i64] != 47u8) decreases name { name -= 1i64; }
+        string:folder = raw file_path((string_slice(path, 0i64, name) ?| "") + "");
+        all = is (folder.len > 0i64) : folder + "/" + (string_slice(path, name, path.len) ?| "") : path + "";
+    }
+    if (all.len == 0i64 || all.ptr[0i64] != 47u8) {
         Result<string>:here = sys_cwd();
-        if (!here.is_error) { all = here.value + "/" + path; }
+        if (!here.is_error) { all = here.value + "/" + all; }
     }
     List<string>:names = raw list_init::<string>(16i64);
     int64:from = 0i64;

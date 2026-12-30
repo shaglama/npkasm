@@ -32,7 +32,7 @@ the tables stay true.
 In the second kind a program stands below a line `=== name`. One whose name
 ends in ` bin` or another format's name is assembled into that, any other with
 -f elf64. In it, `;file NAME: text` makes a file beside it (\\n in it is a
-newline), `;options ...` gives both tools those on their command line,
+newline), `;link NAME: target` makes a symbolic link, `;options ...` gives both tools those on their command line,
 `;differs: reach` is ~reach, `;differs[elf32]: reach` is ~reach[elf32], and
 `;warnings differ` is ^.
 """
@@ -260,6 +260,9 @@ def difference(source, fmt, options=(), nasm_too=True):
         for m in re.finditer(r"^;file (\S+): ?(.*)$", source, flags=re.M):
             (root / m[1]).parent.mkdir(parents=True, exist_ok=True)
             (root / m[1]).write_text(m[2].replace("\\n", "\n"), encoding="latin1")
+        for m in re.finditer(r"^;link (\S+): ?(.*)$", source, flags=re.M):
+            (root / m[1]).parent.mkdir(parents=True, exist_ok=True)
+            (root / m[1]).symlink_to(m[2])
         said = re.search(r"^;options (.*)$", source, flags=re.M)
         options = [*EVERY, *options, *(shlex.split(said[1]) if said else [])]
         if OTHERS and fmt in COFF | {"obj2"}:       # NASM would take labels for undefined without, or crash

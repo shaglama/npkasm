@@ -311,6 +311,21 @@ func:push_string = NIL(Session->:s, List<Tok>->:dst, int64:off, Loc:loc) never f
     pass NIL;
 };
 
+// What %depend, %pathsearch and %realpath give for the name of a file. One
+// that isn't there stays as it's written, quotes and all.
+func:push_file = NIL(Session->:s, List<Tok>->:dst, FnArgs->:args, int64:fn, Loc:loc) never fails {
+    int64:first = args.first[0i64];
+    if (!(raw is_one_string(s, @args.toks, first, args.count[0i64], loc, "%" + raw fn_text(fn) + " wants a file name in quotes"))) { pass NIL; }
+    Tok:found = raw kept_string(args.toks[first], loc);
+    if (fn == 21i64) { found = raw path_found(s, args.toks[first], loc); }
+    if (fn == 24i64) {
+        string:path = raw file_path(raw text_of(s, args.toks[first].text_off, args.toks[first].text_len));
+        if (path.len > 0i64) { found = raw made_string(raw add_text(s, path), path.len, loc); }
+    }
+    drop list_push(dst, found);
+    pass NIL;
+};
+
 // Whether function `fn` can be called with n arguments.
 func:fn_takes = bool(int64:fn, int64:n) never fails {
     if (fn == FN_COND) { pass n == 2i64 || n == 3i64; }
@@ -453,17 +468,9 @@ func:apply_function = NIL(Session->:s, int64:fn, FnArgs->:args, Tok:t, List<Tok>
             for (int64:k in 0i64...bytes.count) { drop list_push(@s.text, bytes[k]); }
             drop push_string(s, dst, made, t.loc);
         },
-        (20i64) { drop arg_text(s, args, 0i64, @off, @len); drop list_push(dst, raw made_string(off, len, t.loc)); },
-        (21i64) {
-            drop arg_text(s, args, 0i64, @off, @len);
-            drop path_found(s, t.loc, raw text_of(s, off, len), @off, @len);
-            drop list_push(dst, raw made_string(off, len, t.loc));
-        },
-        (24i64) {
-            drop arg_text(s, args, 0i64, @off, @len);
-            off = raw add_text(s, raw real_path(raw text_of(s, off, len)));
-            drop push_string(s, dst, off, t.loc);
-        },
+        (20i64) { drop push_file(s, dst, args, fn, t.loc); },
+        (21i64) { drop push_file(s, dst, args, fn, t.loc); },
+        (24i64) { drop push_file(s, dst, args, fn, t.loc); },
         (FN_VTERN) {
             Tok:mark = raw end_tok(t.loc);
             mark.kind = TokKind.LParen;

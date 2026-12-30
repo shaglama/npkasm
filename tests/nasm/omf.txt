@@ -161,3 +161,7 @@ group g a|segment a|x: dd x|segment b|dd x
 group FLAT|segment a|nop|dd FLAT
 section .text,x|nop|section .textile|nop
 struc q|.a: resb 1|endstruc|db 1
+;; __?SECT?__ has OS/2's name for a Unix one, and any other as it's written
+section .foo:$bar|db 1|%defstr s __?SECT?__|db s
+section ..foo align=4|db 1|%defstr s __?SECT?__|db s
+section .text align=4|db 1|%defstr s __?SECT?__|db s

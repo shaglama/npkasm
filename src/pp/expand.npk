@@ -1211,23 +1211,83 @@ func:push_arg = NIL(Session->:s, List<Tok>->:src, int64:from, int64:len, bool:sp
     pass NIL;
 };
 
+// Where a number like 2.x ends for the preprocessor: at the dot, unless what
+// comes next makes it a float. 0 when the token stays whole.
+func:number_ends = int64(Session->:s, Tok:t, uint64->:value) never fails {
+    int64:stop = t.text_off + t.text_len;
+    int64:dot = t.text_off;
+    while (dot < stop && s.text[dot] != 46u8) decreases stop - dot { dot += 1i64; }
+    if (dot == stop) { pass 0i64; }
+    int64:next = dot + 1i64;
+    while (next < stop && s.text[next] == 95u8) decreases stop - next { next += 1i64; }
+    if (next < stop) {
+        uint8:c = raw lower(s.text[next]);
+        int64:d = raw digit_val(c);
+        uint8:mark = is (dot > t.text_off + 1i64 && s.text[t.text_off] == 48u8) : raw lower(s.text[t.text_off + 1i64]) : 0u8;
+        uint8:tail = is (dot > t.text_off) : raw lower(s.text[dot - 1i64]) : 0u8;
+        bool:hex = s.text[t.text_off] == 36u8 || mark == 104u8 || mark == 120u8 || tail == 104u8 || tail == 120u8;      // $2 0h2 0x2 2h 2x
+        if (c == 101u8 || c == 112u8 || (d >= 0i64 && (d < 10i64 || hex))) { pass 0i64; }
+    }
+    pass is ((raw read_number(s, t.text_off, dot, value)) == NUM_OK) : dot - t.text_off : 0i64;
+};
+
+// Parts such numbers from what's behind them, which is no part of an expression.
+func:part_numbers = NIL(Session->:s, List<Tok>->:toks) never fails {
+    int64:i = 0i64;
+    while (i < (<-toks).count) decreases (<-toks).count - i {
+        Tok:t = (<-toks)[i];
+        i += 1i64;
+        if (t.kind != TokKind.BadNum && t.kind != TokKind.FloatLit) { continue; }
+        uint64:v = 0u64;
+        int64:len = raw number_ends(s, t, @v);
+        if (len == 0i64) { continue; }
+        Tok:rest = t;
+        rest.kind = TokKind.Ident;
+        rest.space_before = false;
+        rest.text_off = t.text_off + len;
+        rest.text_len = t.text_len - len;
+        t.kind = TokKind.Number;
+        t.text_len = len;
+        t.num = v;
+        (<-toks)[i - 1i64] = t;
+        drop list_push(toks, rest);
+        for (int64:k in 1i64...(<-toks).count - i) {
+            int64:to = (<-toks).count - k;
+            Tok:moved = (<-toks)[to - 1i64];
+            (<-toks)[to] = moved;
+        }
+        (<-toks)[i] = rest;
+        pass NIL;       // no expression goes on behind it
+    }
+    pass NIL;
+};
+
 // The value of an expression the preprocessor needs now; an error, and 0,
 // when it has none. What stands behind it is an error too if `strict`, and
 // otherwise passed over with a warning.
 pub func:eval_rest = uint64(Session->:s, List<Tok>->:toks, Loc:loc, bool:strict) never fails {
+    int64:pos = 0i64;
+    pass raw eval_from(s, toks, @pos, loc, strict, true);
+};
+
+// The same from `at` on, which is left behind the expression. `last` says
+// that nothing should come after it.
+pub func:eval_from = uint64(Session->:s, List<Tok>->:toks, int64->:at, Loc:loc, bool:strict, bool:last) never fails {
+    int64:pos = <-at;
+    if (pos >= (<-toks).count) { drop err(s, loc, MAC_SYNTAX, "an expression was wanted here"); pass 0u64; }
+    drop part_numbers(s, toks);
     int64:n = (<-toks).count;
-    if (n == 0i64) { drop err(s, loc, MAC_SYNTAX, "an expression was wanted here"); pass 0u64; }
     drop list_push(toks, raw end_tok(loc));
     int64:exprs = s.exprs.count;
     int64:asks = s.asks.count;
-    int64:pos = 0i64;
     s.pp_expr = true;
     ExprId:e = raw parse_expr(s, toks, @pos, n, 0i64);
     s.pp_expr = false;
     uint64:v = 0u64;
+    <-at = pos;
     if (pos < n && strict) { drop err(s, (<-toks)[pos].loc, SYN_TOKEN, "the expression should have ended here"); }
     else if (!(raw refuse_wrt(s, toks, pos, n))) {
-        if (pos < n) { drop err(s, (<-toks)[pos].loc, MAC_TRAILING, ""); }
+        if (pos < n && last) { drop err(s, (<-toks)[pos].loc, MAC_TRAILING, ""); }
         Value:got = raw eval_pp_expr(s, e);
         if (got.class == ValueClass.Abs) { v = got.bits; }
         else { drop err(s, loc, EXP_CLASSES, "a number was wanted here"); }

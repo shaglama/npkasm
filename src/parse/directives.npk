@@ -667,7 +667,7 @@ func:do_section = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:
         s.sect_sec = sec;
         s.sect_base = NO_EXPR;
         // NASM's obj2 changes a Unix name with a macro, so __SECT__ has the new one.
-        if (s.opt.format == OutFormat.Omf2 && plain.i != name.i) { drop keep_line(s, "section " + raw name_of(s, name), toks, pos, stop); }
+        if (s.opt.format == OutFormat.Omf2 && (raw without_dots(s, plain)).i != name.i) { drop keep_line(s, "section " + raw name_of(s, name), toks, pos, stop); }
         else { drop keep_line(s, "section", toks, from, stop); }
     }
     pass NIL;

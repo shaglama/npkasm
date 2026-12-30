@@ -264,6 +264,7 @@ A source that uses one of these doesn't assemble with NASM.
 - A `%{` without its `}` is of the class `pp-open-braces`, as NASM's manual says; NASM says `pp-open-brackets`, the class of `%[`.
 - npkasm warns where NASM is silent: when a `section` line of a COFF file has a word that means nothing there, when a 64-bit displacement is cut, when an address doesn't fit where a flat binary holds it,
   when a comparison of two numbers 2^63 or more apart gives the wrong sign, and when something at a line's end is ignored.
+  It warns in an `%elif`'s condition as in an `%if`'s, where NASM says nothing.
 - NASM's classes `directive-garbage-eol`, `forward`, `label-redef-late`, `phase`, `pragma-empty`, `pragma-na`,
   `prefix-badmode-o64` and `prefix-bnd` can be named, but npkasm gives no such warning: what they are about is an error, or
   can't happen.

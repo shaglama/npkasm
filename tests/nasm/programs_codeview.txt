@@ -72,3 +72,24 @@ nop
 section .text
 nop
 ;file s.inc: struc s\n.a: resd 1\nendstruc\n
+=== files behind links are told of where they are win64
+;options -g -F cv8 -Il/
+;file real/deep/one.inc: mov eax, 1\n
+;file real/two.inc: mov eax, 2\n
+;link l: real/deep
+;link three.inc: real/two.inc
+section .text
+    nop
+%include "one.inc"
+%include "three.inc"
+%include "l/../two.inc"
+%line 7+1 l/one.inc
+    ret
+=== a source behind a link win32
+;options -g -F cv8
+;file real/x: 1
+;link up: real/..
+;link again.asm: t.asm
+section .text
+%line 1+1 up/again.asm
+    nop

@@ -29,7 +29,7 @@ use "./insn_table.npk".*;
 use "./legacy_16_32.npk".*;
 
 pub func:empty_encoded = Encoded() never fails {
-    pass Encoded{ bytes: [], count: 0i64, fields: [NO_FIELD, NO_FIELD, NO_FIELD], field_count: 0i64, asked: 0u8,
+    pass Encoded{ bytes: [], count: 0i64, fields: [NO_FIELD, NO_FIELD, NO_FIELD], field_count: 0i64, asked: 0u8, later: 0u8,
                   asked_imm: NO_EXPR, asked_disp: NO_EXPR, imm_size: 0i8, disp_shift: 0i8 };
 };
 
@@ -107,6 +107,10 @@ func:read_operands = NIL(Session->:s, InsnId:id, SecId:sec, uint64:at, Given->:g
                 Reg:was = g.ea.base;
                 g.ea.base = g.ea.index;
                 g.ea.index = was;
+                if (was.v == NO_REG.v && g.ea.scale == 2i64) {      // [nosplit reg*2+sum] is split after all
+                    g.ea.index = g.ea.base;
+                    g.ea.scale = 1i64;
+                }
                 break;
             }
             drop note_reg(g, g.ea.base);
@@ -511,10 +515,14 @@ func:put_address = NIL(Session->:s, Given->:g, uint8:reg_field, int64:shift, boo
             out.disp_shift = shift =>! int8;
             // While the other register can still become the base, layout has to
             // know of this choice too, though it isn't there with this one.
-            if (needs_one && g.disp_moves && ea.sums_count > 0i64 && raw one_needs_disp(ea)) { out.asked = out.asked | (CH_ZERO & ~grown); }
+            if (needs_one && g.disp_moves && ea.sums_count > 0i64 && raw one_needs_disp(ea)) { out.later = CH_ZERO; }
             if (!needs_one && raw short_form(out, grown, CH_ZERO, g.disp_moves, whole == 0u64)) { width = 0i64; }
             else if (raw short_form(out, grown, CH_DISP8, g.disp_moves, fits8)) { width = 1i64; }
         }
+    } else if (ea.sums_count > 0i64 && g.disp_moves && ea.width == DispWidth.Free) {
+        // The same for one that's the index now and may be split later.
+        out.asked_disp = ea.disp;
+        out.later = CH_ZERO | CH_DISP8;
     }
     uint8:mod_bits = is (!(has_base || (small && has_index)) || width == 0i64) : 0u8 : (is (width == 1i64) : 1u8 : 2u8);
     drop put(out, raw pack_modrm(mod_bits, reg_field, rm =>! uint8));
@@ -846,9 +854,10 @@ func:settle = NIL(Session->:s, SecId:sec, uint64:at, bool:is_long, Loc:loc, Enco
     pass NIL;
 };
 
-// Whether one of two registers can't be the base without a displacement.
+// Whether one of two registers can't be the base without a displacement, or
+// the only one may yet turn out to be the index.
 pub func:one_needs_disp = bool(EffAddr:ea) never fails {
-    pass ((raw reg_index(ea.base)) & 7i64) == 5i64 || ((raw reg_index(ea.index)) & 7i64) == 5i64;
+    pass ea.base.v == NO_REG.v || ((raw reg_index(ea.base)) & 7i64) == 5i64 || ((raw reg_index(ea.index)) & 7i64) == 5i64;
 };
 
 // Whether the name says that memory is four bytes: movd, vmovd.
@@ -948,6 +957,7 @@ pub func:encode_insn = bool(Session->:s, InsnId:id, SecId:sec, uint64:start, uin
         int64:row = first;
         while (row < (raw rows_end(rows))) decreases (raw rows_end(rows)) - row {
             out.asked = 0u8;
+            out.later = 0u8;
             int64:why = raw fits(s, @g, rows, row, sec, grown, round == 1i64, out);
             if (why == FITS) {
                 why = raw write_form(s, @g, rows, row, grown, loc, out);

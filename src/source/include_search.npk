@@ -23,12 +23,18 @@ func:try_path = bool(string:path, string->:content, string->:opened) never fails
 // The one absolute path a file has, whatever path led to it; `path` itself
 // when there's no such file.
 pub func:real_path = string(string:path) never fails {
+    string:real = raw file_path(path);
+    pass is (real.len > 0i64) : move(real) : path + "";
+};
+
+// The same, and nothing when there's no such file.
+pub func:file_path = string(string:path) never fails {
+    string:real = "";
     Result<cstring>:name = to_cstring(path);
-    if (name.is_error) { pass path + ""; }
+    if (name.is_error) { pass move(real); }
     // Linux tells it of a file that's open: 2621440 is O_PATH | O_CLOEXEC.
     int64:fdn = sys(257i64, 0i64 - 100i64, name.value.ptr, 2621440i64, 0i64) ?| (0i64 - 1i64);
-    if (fdn < 0i64) { pass path + ""; }
-    string:real = path + "";
+    if (fdn < 0i64) { pass move(real); }
     wild int8->:buf = alloc(4096i64);
     Result<cstring>:link = to_cstring(`/proc/self/fd/&{fdn}`);
     if (!link.is_error) {
