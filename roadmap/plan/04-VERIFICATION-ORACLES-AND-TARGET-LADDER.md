@@ -62,8 +62,8 @@ Each rung's inputs are in the repository or pinned by commit and hash. "Known an
 | **3** | A 512-byte boot sector that prints a line | The same bytes as `nasm -f bin`; length 512; last bytes `55 AA`; the text on the screen in QEMU |
 | **4** | SHA-256, ChaCha20, `memchr` and `memcpy` with AVX2, called from C | FIPS 180-4 and RFC 8439 vectors; for the two buffer functions a plain C loop over 10,000 seeded buffers with lengths 0 to 4,096, every alignment 0 to 63, and a page that can't be read after the end |
 | **5** | `_start`, system call and stack switch routines for a freestanding Nitpick program | The programs from Nitpick's own tests that use them, with the same output and exit code as with the original object |
-| **6** | One inner loop of the game *noom*, linked into its C build | The per-tic digests of the unchanged build, 720 of them, and the final one `2102df0305e182c1` |
+| **6** | The two inner loops of the game *noom*'s renderer, linked into its C build | The per-tic digests of the unchanged build, 720 of them, and the final one `5135e68678f9937c` |
 
 Rungs 4 to 6 link with `ld.lld` first. Linking with `npkld` is a second run of the same test once `npkld` has passed its own rungs, so a fault in one tool can be told from a fault in the other. The C side is compiled with a pinned Clang first and then with `npkcee`.
 
-Rung 6 can't be run from this plan as it stands: the game's source, its input recording and the way its digest is made aren't pinned here (doc 05 §5).
+The game of rung 6 is pinned by commit in `tests/tools.toml`. Its input recording and the way its digests are made are part of its source: `--demo` and `--trace-hashes`.

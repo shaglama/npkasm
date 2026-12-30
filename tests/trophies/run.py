@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AT-24 (WP-35, doc 04 section 3): Trophies — Rungs 3, 4, 5 (and Rung 6 status).
+"""AT-24 (WP-35, doc 04 section 3): Trophies — Rungs 3, 4, 5 and 6.
 
 Each rung is run and reported by itself:
   - Rung 3 (AT-14): 512-byte boot sector matching NASM, ending 55 AA, booting in QEMU.
@@ -10,7 +10,12 @@ Each rung is run and reported by itself:
             npk_switch_stack, npk_fs_switch_call, __morestack, __morestack_non_split,
             npk_clone_raw, npk_sigreturn) assembled by npkasm and tested across
             Nitpick's own backend test programs against the original npkrt.o.
-  - Rung 6 (noom): Explicitly unpinned per doc 04 s.3 & doc 05 s.5 open point 3.
+  - Rung 6: noom, a 2.5D game, with the two inner loops of its renderer from
+            rung6/columns.asm linked into its C build. The recording that the
+            game has in it runs for 720 tics, and the digests of the game's
+            state, picture and sound have to be those of the unchanged build,
+            tic by tic. The game is pinned by commit in tests/tools.toml; it's
+            taken from a checkout beside this one, or else from GitHub.
 """
 
 import os
@@ -18,7 +23,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -28,6 +35,7 @@ from at25_thin import tool
 NPKASM = ROOT / "build" / "npkasm"
 RUNG4_DIR = ROOT / "tests" / "trophies" / "rung4"
 RUNG5_DIR = ROOT / "tests" / "trophies" / "rung5"
+RUNG6_DIR = ROOT / "tests" / "trophies" / "rung6"
 NITPICK = ROOT / ".nitpick"
 
 
@@ -203,6 +211,78 @@ def run_rung5(lld):
     )
 
 
+def noom_source(pin, td):
+    """The pinned commit of the game in td/noom. A commit's name is a hash of what's in it, so where it comes from
+    makes no difference."""
+    have = [Path(os.environ["NOOM_SRC"])] if "NOOM_SRC" in os.environ else []
+    have += [ROOT.parent / "noom", ROOT / "build" / "noom.git"]
+    archive = ["archive", "--format=tar", pin["commit"], "-o", str(td / "noom.tar")]
+    for repo in have:
+        if repo.exists() and subprocess.run(["git", "-C", str(repo), *archive], capture_output=True, check=False).returncode == 0:
+            break
+    else:
+        repo = ROOT / "build" / "noom.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(repo)], check=True)
+        r = subprocess.run(["git", "-C", str(repo), "fetch", "-q", "--depth", "1", pin["repo"], pin["commit"]],
+                           capture_output=True, text=True, check=False)
+        if r.returncode != 0:
+            sys.exit(f"Rung 6 FAIL: no copy of noom at {pin['commit']} here, and it can't be fetched:\n{r.stderr}")
+        subprocess.run(["git", "-C", str(repo), *archive], check=True)
+    with tarfile.open(td / "noom.tar") as tar:
+        tar.extractall(td / "noom", filter="data")
+    return td / "noom"
+
+
+def without_columns(source):
+    """render_25d.c with only declarations of the two functions that columns.asm has."""
+    for name in ("draw_tex_column", "draw_flat_column"):
+        source, count = re.subn(r"^static (void " + name + r"\([^{]*?\)) \{.*?^\}\n", r"\1;\n", source, flags=re.DOTALL | re.MULTILINE)
+        assert count == 1, f"expected one {name} in noom's render_25d.c, found {count}"
+    return source
+
+
+def run_rung6(clang, lld):
+    with open(ROOT / "tests" / "tools.toml", "rb") as f:
+        pin = tomllib.load(f)["noom"]
+    with tempfile.TemporaryDirectory() as tmp:
+        td = Path(tmp)
+        noom = noom_source(pin, td)
+        columns = td / "columns.o"
+        r = subprocess.run([str(NPKASM), "-felf64", "--abi-check=error", str(RUNG6_DIR / "columns.asm"), "-o", str(columns)],
+                           capture_output=True, text=True, check=False)
+        if r.returncode != 0:
+            sys.exit(f"Rung 6 assemble FAIL:\n{r.stderr}")
+        sources = sorted((noom / "c" / "src").glob("*.c"))
+        changed = td / "render_25d.c"
+        changed.write_text(without_columns((noom / "c" / "src" / "render_25d.c").read_text()))
+        traces, digests = [], []
+        for name, files in (("unchanged", sources),
+                            ("changed", [s for s in sources if s.name != "render_25d.c"] + [changed, columns])):
+            exe, trace = td / name, td / f"{name}.tsv"
+            r = subprocess.run([clang, f"--ld-path={lld}", "-std=c17", "-O2", "-I", str(noom / "c" / "include"), *map(str, files), "-o", str(exe)],
+                               capture_output=True, text=True, check=False)
+            if r.returncode != 0:
+                sys.exit(f"Rung 6 build FAIL ({name}):\n{r.stderr}")
+            r = subprocess.run([str(exe), "--headless", "--demo", "--bench", "--trace-hashes", str(trace)],
+                               capture_output=True, text=True, check=False, timeout=120)
+            said = re.search(r"\bdigest=([0-9a-f]{16})\b", r.stdout + r.stderr)
+            if r.returncode != 0 or not said:
+                sys.exit(f"Rung 6 run FAIL ({name}, rc={r.returncode}):\n{r.stdout}{r.stderr}")
+            traces.append(trace.read_text().splitlines())
+            digests.append(said[1])
+        if digests[0] != pin["digest"]:
+            sys.exit(f"Rung 6 FAIL: the unchanged game's digest is {digests[0]}, and {pin['digest']} is pinned")
+        tics = len(traces[0]) - 1
+        if tics != 720 or len(traces[1]) != len(traces[0]):
+            sys.exit(f"Rung 6 FAIL: {tics} tics, and {len(traces[1]) - 1} with npkasm's columns; 720 were wanted")
+        for a, b in zip(*traces):
+            if a != b:
+                sys.exit(f"Rung 6 FAIL: the first tic that differs\n  noom:              {a}\n  with columns.asm:  {b}")
+        if digests[1] != digests[0]:
+            sys.exit(f"Rung 6 FAIL: digest {digests[1]}, not {digests[0]}")
+    print(f"Rung 6 PASS: noom paints the same {tics} tics with its wall and floor columns from npkasm, digest {digests[1]}")
+
+
 def main():
     clang = tool("clang-20", ["--version"], "20.1.8")
     lld = tool("ld.lld-20", ["--version"], "20.1.8")
@@ -210,11 +290,8 @@ def main():
     run_rung3()
     run_rung4(clang, lld)
     run_rung5(lld)
-    print(
-        "Rung 6 NOT RUN (unpinned): per doc 04 s.3 & doc 05 s.5 open point 3, "
-        "noom's source commit, input recording, and digest procedure are not pinned in this plan."
-    )
-    print("AT-24 summary: Rungs 3, 4, 5 PASSED; Rung 6 unpinned (not run)")
+    run_rung6(clang, lld)
+    print("AT-24 summary: Rungs 3, 4, 5 and 6 PASSED")
 
 
 if __name__ == "__main__":

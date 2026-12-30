@@ -108,7 +108,7 @@ So Tracks A, B and D can go side by side after the thin path. Track C needs `WP-
 | :--- | :--- | :--- |
 | 1 | Which NASM release is the reference? | 3.01. The behaviour this plan relies on is the same in 2.16.01, which Ubuntu 24.04 ships, so 2.16.01 is the fallback where a build from source isn't wanted. |
 | 2 | Is "0.1.0" the cut in §1? | Yes: 64-bit and 16-bit code, SSE2, the macro engine, `%proc`, objects, line tables and rungs 1 to 3. |
-| 3 | Where are the source, input recording and digest procedure of *noom* pinned for rung 6? | Name a public commit, or leave rung 6 out of the ladder until there is one. |
+| 3 | Where are the source, input recording and digest procedure of *noom* pinned for rung 6? | Settled: the public commit in `tests/tools.toml`, which has all three. |
 
 ## 6. The seed
 
