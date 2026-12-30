@@ -28,7 +28,7 @@ func:nop_table = string(int64:mode, int64:bits) never fails {
         pass "90 8bc0 8d0420 8d442000 8d44200090 8d8000000000 8d040500000000";
     }
     if (bits == 16i64) { pass "90 89f6 8d7400 8db40000 8db4000090 8db4000089ff 8db400008d7d00 8db400008dbd0000"; }
-    pass "90 89f6 8d7600 8d742600 908d742600 8db600000000 8db42600000000 8db4260000000090";
+    pass "90 89f6 8d7600 8d742600 908d742600 8db600000000 8db42600000000";
 };
 
 func:nibble = uint8(uint8:c) pure never fails { pass is (c >= 97u8) : c - 87u8 : c - 48u8; };

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Assembles small programs with npkasm and with NASM, and compares what comes out.
 
-    compare.py [-v] [-k WORD] [-w] [FILE...]         (without a FILE, all in this folder)
+    compare.py [-v] [-k WORD] [-w] [--as FORMAT,... [--every N]] [FILE...]      (without a FILE, all in this folder)
 
 Two results match when both tools refuse the program, or when both take it, the
 files and what's printed are the same, byte for byte, and the warnings stand on
@@ -11,6 +11,10 @@ told to leave out the .note.GNU-stack it adds.
 With -w both tools give every warning they have, also those that are off
 unless asked for; what npkasm has beyond NASM's (OWN) aside.
 
+--as takes the programs through other output formats than their own: every
+program in every one of them, or with --every N each Nth. Most make no
+difference between formats, and so it finds what does.
+
 A file is of one of two kinds. In the first, every program has a line of its
 own, where | is a newline:
 
@@ -18,15 +22,18 @@ own, where | is a newline:
     mov ax, 5|nop
     ~reach jmp $+0x90000000         meant to differ, and why
     ^incbin 't.asm', 5000           only the warnings are meant to differ
+    ~branch-number[elf32,elfx32] jmp 5      meant to differ with --as and one of these, but not as it is here; ^[elf32] likewise,
+                                    and there can be several with different formats
 
 The word after ~ is one from the tables of docs/NASM.md, and each word there
 has a program here. A program marked so fails when the tools agree, so that
 the tables stay true.
 
 In the second kind a program stands below a line `=== name`. One whose name
-ends in ` bin` is assembled with -f bin, any other with -f elf64. In it,
-`;file NAME: text` makes a file beside it (\\n in it is a newline), `;options ...`
-gives both tools those on their command line, `;differs: reach` is ~reach, and
+ends in ` bin` or another format's name is assembled into that, any other with
+-f elf64. In it, `;file NAME: text` makes a file beside it (\\n in it is a
+newline), `;options ...` gives both tools those on their command line,
+`;differs: reach` is ~reach, `;differs[elf32]: reach` is ~reach[elf32], and
 `;warnings differ` is ^.
 """
 import argparse, collections, concurrent.futures, difflib, multiprocessing, os, pathlib, re, resource, shlex, struct, subprocess, sys, tempfile
@@ -39,23 +46,29 @@ TIMEOUT = 60                # enough for the slowest on a busy machine: it only 
 MEMORY = 3 << 30            # for each: NASM can fill whatever there is
 OWN = {"orphan-local", "relax-limit", "pp-context-open", "struc-open"}
 EVERY = []                  # the options of -w
+OTHERS = []                 # the formats of --as
 HANGS = "nasm-hangs"        # NASM isn't run for these: npkasm just has to end properly
 WARNING = re.compile(r"^([^:\n]+:\d+):(?:\d+:)? warning: .*-w\+([a-z0-9-]+)\]", re.M)
 Case = collections.namedtuple("Case", "label source fmt options code warnings")
+FORMATS = {"bin", "elf32", "elf64", "elfx32"}
 
 
 def read_object(data):
-    """An ELF64 object as ({section: ...}, {section: relocations}, symbols)."""
-    shoff, shnum, shstr = struct.unpack_from("<Q", data, 40)[0], *struct.unpack_from("<HH", data, 60)
-    heads = [struct.unpack_from("<IIQQQQIIQQ", data, shoff + 64 * i) for i in range(shnum)]
+    """An ELF object as ({section: ...}, {section: relocations}, symbols)."""
+    wide = data[4] == 2
+    shoff, shnum, shstr = struct.unpack_from("<Q" if wide else "<I", data, 40 if wide else 32)[0], *struct.unpack_from("<HH", data, 60 if wide else 48)
+    heads = [struct.unpack_from("<IIQQQQIIQQ" if wide else "<10I", data, shoff + (64 if wide else 40) * i) for i in range(shnum)]
     text = lambda base, at: data[base + at:data.index(b"\0", base + at)].decode("latin1")
     names = [text(heads[shstr][4], h[0]) for h in heads]
     sections, relocs, symbols = {}, {}, []
     for h in heads:
         if h[1] != 2:
             continue
-        for k in range(h[5] // 24):
-            name, info, other, index, value, size = struct.unpack_from("<IBBHQQ", data, h[4] + 24 * k)
+        for k in range(h[5] // h[9]):
+            if wide:
+                name, info, other, index, value, size = struct.unpack_from("<IBBHQQ", data, h[4] + 24 * k)
+            else:
+                name, value, size, info, other, index = struct.unpack_from("<IIIBBH", data, h[4] + 16 * k)
             where = names[index] if 0 < index < shnum else {0: "UND", 0xfff1: "ABS", 0xfff2: "COM"}.get(index, index)
             shown = f"<{where}>" if info & 15 == 3 else text(heads[h[6]][4], name)
             symbols.append((shown, info, other, where, value, size))
@@ -64,9 +77,10 @@ def read_object(data):
             sections[name] = (h[5], h[2], h[8], h[1])
         elif h[1] in (1, 7, 14, 15, 16) and not name.startswith(".note.GNU"):
             sections[name] = (data[h[4]:h[4] + h[5]].hex(" "), h[2], h[8], h[1])
-        elif h[1] == 4:
-            entries = [struct.unpack_from("<QQq", data, h[4] + 24 * k) for k in range(h[5] // 24)]
-            relocs[names[h[7]]] = sorted((o, i & 0xffffffff, symbols[i >> 32][0], a) for o, i, a in entries)
+        elif h[1] in (4, 9):
+            layout, shift = {24: ("<QQq", 32), 12: ("<IIi", 8), 8: ("<II", 8)}[h[9]]
+            entries = [(*struct.unpack_from(layout, data, h[4] + h[9] * k), 0)[:3] for k in range(h[5] // h[9])]
+            relocs[names[h[7]]] = sorted((o, i & (1 << shift) - 1, symbols[i >> shift][0], a) for o, i, a in entries)
     return sections, relocs, sorted(s for s in symbols if s[0] and s[1] & 15 not in (3, 4))
 
 
@@ -76,7 +90,8 @@ def what_differs(a, b, fmt):
     if fmt == "bin":
         return f"\n   nasm:   {a.hex(' ')[:600]}\n   npkasm: {b.hex(' ')[:600]}"
     found = ""
-    for what, x, y in zip(("sections", "relocations", "symbols"), read_object(a), read_object(b)):
+    elf = a[:4] == b[:4] == b"\x7fELF"
+    for what, x, y in zip(("sections", "relocations", "symbols"), read_object(a), read_object(b)) if elf else ():
         if x != y:
             found += f"{what}\n   nasm:   {str(x)[:700]}\n   npkasm: {str(y)[:700]}\n"
     at = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
@@ -142,26 +157,36 @@ def difference(source, fmt, options=(), nasm_too=True):
     return found, warned
 
 
-def cases_of(path):
+def cases_of(path, others=()):
+    """The programs of a file, each in its own formats or in `others`."""
     text = pathlib.Path(path).read_text(encoding="latin1")
     name = pathlib.Path(path).name
+
+    def mark(said, where, fmt):
+        """What a mark comes to in a format: one without [formats] is meant for the program's own, and excuses it in any other."""
+        return said if (fmt in where.split(",") if where else said) else None
+
     if not text.startswith(";lines"):
         parts = re.split(r"^=== ?(.*)\n", text, flags=re.M)[1:]
         for title, source in zip(parts[::2], parts[1::2]):
-            code = re.search(r"^;differs: ?(\S+)", source, flags=re.M)
-            yield Case(f"{name}: {title}", source, "bin" if title.endswith(" bin") else "elf64", (),
-                       code and code[1], bool(re.search(r"^;warnings differ", source, flags=re.M)))
+            code = re.search(r"^;differs(?:\[([\w,]+)\])?: ?(\S+)", source, flags=re.M)
+            own = title.split()[-1] if title.split()[-1] in FORMATS else "elf64"
+            quiet = bool(re.search(r"^;warnings differ", source, flags=re.M))
+            for fmt in others or [own]:
+                yield Case(f"{name}: {title}{f' [{fmt}]' if others else ''}", source, fmt, (), code and mark(code[2], code[1], fmt), quiet)
         return
     formats, options = ["bin"], ()
     for number, line in enumerate(text.split("\n"), 1):
         if line.startswith(";lines "):
             formats, *options = line.split()[1:]
-            formats = formats.split(",")
+            formats = others or formats.split(",")
         elif line and not line.startswith(";;"):
-            m = re.fullmatch(r"(\^?)(?:~(\S+) )?(.*)", line)
+            m = re.fullmatch(r"(?:(\^)(?:\[([\w,]+)\] )?)?((?:~[\w-]+(?:\[[\w,]+\])? )*)(.*)", line)
+            words = re.findall(r"~([\w-]+)(?:\[([\w,]+)\])?", m[3])
             for fmt in formats:
-                label = f"{name}:{number}{f'[{fmt}]' if len(formats) > 1 else ''}: {m[3]}"
-                yield Case(label, m[3].replace("|", "\n") + "\n", fmt, tuple(options), m[2], bool(m[1]))
+                label = f"{name}:{number}{f'[{fmt}]' if others or len(formats) > 1 else ''}: {m[4]}"
+                code = next((c for w, where in words if (c := mark(w, where, fmt))), None)
+                yield Case(label, m[4].replace("|", "\n") + "\n", fmt, tuple(options), code, bool(mark(m[1], m[2], fmt)))
 
 
 def check(case):
@@ -170,11 +195,11 @@ def check(case):
     if case.code == HANGS or found.startswith("npkasm ended with"):
         return found if found.startswith("npkasm ended with") else ""
     if case.code:
-        return "" if found else f"they agree now, so ~{case.code} can go"
+        return "" if found or OTHERS else f"they agree now, so ~{case.code} can go"
     if found:
         return found
     if case.warnings:
-        return "" if warned else "the warnings agree now, so ^ can go"
+        return "" if warned or OTHERS else "the warnings agree now, so ^ can go"
     return warned
 
 
@@ -189,10 +214,15 @@ def main():
     ap.add_argument("-k", default="", help="only the cases with this in their name")
     ap.add_argument("-v", action="store_true", help="say which cases are meant to differ")
     ap.add_argument("-w", action="store_true", help="with -w+all")
+    ap.add_argument("--as", dest="others", default="", metavar="FORMAT,...", help="in these formats, whatever a program's own is")
+    ap.add_argument("--every", type=int, default=1, metavar="N", help="only each Nth program")
     args = ap.parse_args()
+    OTHERS.extend(args.others.split(",") if args.others else [])
     EVERY.extend(["-w+all"] if args.w else [])
     files = args.files or sorted(HERE.glob("*.txt"))
-    work = [c for p in files for c in cases_of(p) if args.k in c.label]
+    work = [c for p in files for c in cases_of(p, OTHERS) if args.k in c.label]
+    if args.every > 1:
+        work = [c for i, c in enumerate(work) if i // max(1, len(OTHERS)) % args.every == 0]
     resource.setrlimit(resource.RLIMIT_AS, (MEMORY, resource.getrlimit(resource.RLIMIT_AS)[1]))
     with concurrent.futures.ProcessPoolExecutor(min(os.cpu_count() or 2, 12), multiprocessing.get_context("fork")) as pool:
         results = list(pool.map(check, work, chunksize=16))
@@ -211,7 +241,7 @@ def main():
     for code in sorted(used - known):
         failed += 1
         print(f"FAIL docs/NASM.md says nothing of `{code}`")
-    if not args.files and not args.k:
+    if not args.files and not args.k and not OTHERS:
         for code in sorted(known - used):
             failed += 1
             print(f"FAIL docs/NASM.md tells of `{code}`, and no program here shows it")

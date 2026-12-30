@@ -735,7 +735,7 @@ func:placed = Loc(ExpId:within, Loc:loc, int64:k) never fails {
 
 func:new_exp = ExpId(Session->:s, MacroId:which, Loc:loc) never fails {
     int64:id = s.exps.count;
-    drop list_push(@s.exps, Expansion{ which: which, loc: loc, first: 0i64, count: 0i64 });
+    drop list_push(@s.exps, Expansion{ which: which, loc: loc, body: NO_LOC, first: 0i64, count: 0i64 });
     pass ExpId{ i: id };
 };
 

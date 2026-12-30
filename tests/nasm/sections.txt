@@ -164,7 +164,7 @@ section .text vstart=0x10|dw $|nop
 section .text align=16|nop
 section ,x|nop
 section a,b start=16|nop
-section e align=4+4|dw 1|nop
+^[elf32,elf64,elfx32] section e align=4+4|dw 1|nop
 ~forward-align section e align=n|n equ 8|nop
 section e align=8 + 8|nop
 ^section e align=8,16|nop
@@ -899,7 +899,7 @@ section .b start=5 follows=.$c|db 2|section .$c|db 3
 ;lines bin
 ;; names with a dollar sign
 section .text$x|nop
-^section .a"b"|db 1
+^~quoted-section[elf32,elf64,elfx32] section .a"b"|db 1
 ;lines elf64
 ;; names with a dollar sign
 ~quoted-section section .a"b"|db 1

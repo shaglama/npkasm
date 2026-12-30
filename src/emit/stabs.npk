@@ -1,0 +1,114 @@
+// STABS debug information for ELF (-F stabs): which line of which file each
+// place in the code comes from, and nothing else, as NASM writes it.
+//
+// .stab is a table of entries of 12 bytes, and .stabstr has the names of the
+// files. There's an entry for each line that puts something into an
+// executable section, and before it one for its file when that's another than
+// the last one's. A line that came out of a macro counts as the line in the
+// macro's body, unless --debug-macros=call says otherwise.
+
+mod:stabs;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../source/intern.npk".*;
+use "../source/pool.npk".*;
+use "./debug_sections.npk".*;
+
+fixed uint8:N_SLINE = 044hexu8;     // a line
+fixed uint8:N_SO    = 064hexu8;     // the first file, and the end of all
+fixed uint8:N_SOL   = 084hexu8;     // another file
+
+// The files named so far, and where each name is in .stabstr.
+struct:NamedFiles = { List<StrId>:files; List<int64>:places; };
+
+func:app = NIL(List<uint8>->:b, uint64:v, int64:width) never fails {
+    for (int64:i in 0i64...width) { drop list_push(b, (v >> ((i * 8i64) =>! uint64)) =>! uint8); }
+    pass NIL;
+};
+
+// One entry; with a section, its value is a place there.
+func:add_entry = NIL(Session->:s, List<uint8>->:table, int64:name, uint8:typ, int64:desc, SecId:sec, uint64:value) never fails {
+    if (sec.i != 0i64) {
+        drop list_push(@s.aux_fixups, AuxFixup{
+            aux_sec: s.aux_sections.count, off: ((<-table).count + 8i64) =>! uint64, kind: AsmRelocKind.Abs32,
+            sym_sec: sec, target_aux: 0i64 - 1i64, addend: value =>! int64 });
+    }
+    drop app(table, name =>! uint64, 4i64);
+    drop app(table, typ => uint64, 2i64);
+    drop app(table, desc =>! uint64, 2i64);
+    drop app(table, value, 4i64);         // NASM has it here too when the relocation holds it
+    pass NIL;
+};
+
+// Goes over the lines there is code for, in the source's order. With a table,
+// each gets its entry; without one only the files' names are collected, for
+// the first entry is to have the main file's if that has any code.
+func:go_over = NIL(Session->:s, List<uint64>->:ends, NamedFiles->:known, List<uint8>->:strings, List<uint8>->:table, StrId:first) never fails {
+    StrId:file = first;                 // of the last entry
+    StrId:last_name = NO_STR;           // of the last line, in a section of any kind
+    int64:last_line = 0i64;
+    int64:last_sec = 0i64;
+    for (int64:i in 1i64...s.stmts.count) {
+        Stmt:st = s.stmts[i];
+        if ((<-ends)[i] <= st.offset || s.sections[st.sec.i].base.i != 0i64) { continue; }
+        Place:p = raw place_of(s, is (s.opt.debug_macros == DEBUG_CALL) : st.loc : raw body_loc(s, st.loc));
+        if (p.line == last_line && p.name.i == last_name.i && st.sec.i == last_sec) { continue; }
+        last_line = p.line;
+        last_name = p.name;
+        last_sec = st.sec.i;
+        if ((s.sections[st.sec.i].flags & 4u64) == 0u64) { continue; }
+        int64:name = raw file_at(s, known, strings, p.name);
+        if (first.i == 0i64) { continue; }
+        if ((<-table).count == 12i64) { drop add_entry(s, table, raw file_at(s, known, strings, first), N_SO, 0i64, st.sec, st.offset); }
+        if (p.name.i != file.i) { drop add_entry(s, table, name, N_SOL, 0i64, st.sec, st.offset); }
+        file = p.name;
+        drop add_entry(s, table, 0i64, N_SLINE, p.line, st.sec, st.offset);
+    }
+    pass NIL;
+};
+
+func:file_at = int64(Session->:s, NamedFiles->:known, List<uint8>->:strings, StrId:name) never fails {
+    for (int64:i in 0i64...known.files.count) { if (known.files[i].i == name.i) { pass known.places[i]; } }
+    int64:at = (<-strings).count;
+    string:text = raw apply_debug_prefix_map(s, raw name_of(s, name));
+    for (int64:i in 0i64...text.len) { drop list_push(strings, text.ptr[i]); }
+    drop list_push(strings, 0u8);
+    drop list_push(@known.files, name);
+    drop list_push(@known.places, at);
+    pass at;
+};
+
+pub func:build_stabs = NIL(Session->:s, FileId:main_file) never fails {
+    List<uint8>:table = raw list_init::<uint8>(256i64);
+    List<uint8>:strings = raw list_init::<uint8>(64i64);
+    NamedFiles:known = NamedFiles{ files: raw list_init::<StrId>(4i64), places: raw list_init::<int64>(4i64) };
+    drop app(@table, 0u64, 8i64);     // the head, filled in at the end
+    drop app(@table, 0u64, 4i64);
+    drop list_push(@strings, 0u8);
+    List<uint64>:ends = raw statement_ends(s);
+    drop go_over(s, @ends, @known, @strings, @table, NO_STR);
+    bool:some = known.files.count > 0i64;
+    if (some) {
+        StrId:first = known.files[0i64];
+        for (int64:i in 0i64...known.files.count) { if (known.files[i].i == s.files[main_file.i].path.i) { first = known.files[i]; } }
+        drop go_over(s, @ends, @known, @strings, @table, first);
+    }
+    if (some) { drop add_entry(s, @table, 0i64, N_SO, 0i64, NO_SEC, 0u64); }
+    // The head: how many entries follow, and how long the strings are. When
+    // there's no code NASM writes the end in its place.
+    int64:entries = table.count / 12i64 - 1i64;
+    table[0i64] = is (some) : 1u8 : 0u8;
+    table[4i64] = is (some) : 0u8 : N_SO;
+    table[6i64] = is (some) : entries =>! uint8 : 1u8;
+    table[7i64] = is (some) : (entries >> 8i64) =>! uint8 : 0u8;
+    if (some) { for (int64:i in 0i64...4i64) { table[8i64 + i] = (strings.count >> (i * 8i64)) =>! uint8; } }
+    drop list_push(@s.aux_sections, AuxSection{
+        name: ".stab", sec_type: 1i64, flags: 0u64, align: 4i64, entsize: 12i64, part: AUX_STAB, bytes: move(table) });
+    drop list_push(@s.aux_sections, AuxSection{
+        name: ".stabstr", sec_type: 3i64, flags: 0u64, align: 4i64, entsize: 0i64, part: AUX_STABSTR, bytes: move(strings) });
+    pass NIL;
+};

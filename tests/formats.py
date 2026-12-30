@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""The output formats besides elf64 and bin, in the hands of other tools.
+
+That the files are NASM's is for tests/nasm to say. Here a linker takes them,
+what it makes runs where this machine can run it, and debuggers' tools read
+the debug information.
+"""
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+
+from at25_thin import ROOT, tool
+
+VERSION = "20.1.8"
+
+NPKASM = ROOT / "build/npkasm"
+
+HELLO32 = """
+global _start, say
+extern greeting, length, twice, twice2, counter, table, _GLOBAL_OFFSET_TABLE_
+section .text
+_start: push dword [length]
+        call twice                  ; which puts 38 in counter
+        add  esp, 4
+        cmp  dword [counter], 38
+        jne  bad
+        mov  esi, [table+4]         ; the address of say, from a table that the linker fills in
+        jmp  esi
+bad:    mov  ebx, 1
+        jmp  exit
+say:    mov  eax, 4
+        mov  ebx, 1
+        mov  ecx, greeting
+        mov  edx, [length]
+        int  0x80
+        call here
+here:   pop  ebx
+        add  ebx, _GLOBAL_OFFSET_TABLE_ + $$ - here wrt ..gotpc
+        mov  eax, [ebx+counter wrt ..got]
+        mov  eax, [eax]             ; 38 again, by way of the global offset table
+        lea  ecx, [ebx+mine wrt ..gotoff]
+        sub  eax, [ecx]
+        call twice2 wrt ..plt
+        mov  ebx, eax               ; 42 when it all came right
+exit:   mov  eax, 1
+        int  0x80
+section .data
+mine:   dd 17
+"""
+
+OTHER32 = """
+global greeting:data, length:data 4, twice:function, twice2:function, table
+extern say
+section .rodata
+greeting: db "hello from 32 bits", 10
+length: dd $ - greeting
+section .data
+table:  dd 0, say
+common  counter 4:4
+section .text
+twice:  mov eax, [esp+4]
+        add eax, eax
+        mov [counter], eax
+        ret
+twice2: add eax, eax
+        ret
+"""
+
+X32 = """
+default rel
+global _start, pointer
+extern other
+section .text
+_start: mov  eax, [pointer]
+        call other wrt ..plt
+        mov  edx, [other wrt ..got]
+        mov  ecx, value
+        ret
+section .data
+value:  dd 5
+pointer: dd value + 4, other - $
+"""
+
+LINES = """
+global _start
+section .text
+_start: nop
+        inc  eax
+%macro twice 1
+        add  %1, 1
+        add  %1, 2
+%endmacro
+        twice ebx
+        ret
+section .more exec
+other:  nop
+        ret
+"""
+
+
+def run(*cmd, cwd=None):
+    r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, timeout=30, cwd=cwd, errors="replace")
+    assert r.returncode == 0, f"{' '.join(map(str, cmd))}\n{r.stdout[-1500:]}{r.stderr[-1500:]}"
+    return r.stdout
+
+
+def assemble(folder, name, source, fmt, *options):
+    (folder / f"{name}.asm").write_text(source)
+    run(NPKASM, "-f", fmt, "-Werror", *options, "-o", f"{name}.o", f"{name}.asm", cwd=folder)
+    return folder / f"{name}.o"
+
+
+def elf32(folder):
+    """Two files that need each kind of relocation the i386 has for ordinary programs, linked and run."""
+    objects = [assemble(folder, "hello", HELLO32, "elf32"), assemble(folder, "other", OTHER32, "elf32")]
+    run(tool("ld.lld-20", ["--version"], VERSION), "-m", "elf_i386", "-o", folder / "hello", *objects)
+    r = subprocess.run([folder / "hello"], capture_output=True, text=True, timeout=30)
+    assert (r.returncode, r.stdout) == (42, "hello from 32 bits\n"), (r.returncode, r.stdout)
+
+
+def x32(folder):
+    """No kernel here runs x32 programs, so look at what the linker filled in. It's
+    GNU ld, because LLVM's writes 8 bytes into slots of 4 in the global offset table."""
+    objects = [assemble(folder, "x", X32, "elfx32"), assemble(folder, "y", "global other:function\nother: ret\n", "elfx32")]
+    run(tool("ld", ["--version"], "2.46"), "-m", "elf32_x86_64", "-o", folder / "x32", *objects)
+    symbols = {m[2]: int(m[1], 16) for m in re.finditer(r"^([0-9a-f]+) \S (\S+)$", run("nm", folder / "x32"), re.M)}
+    text = run("objdump", "-d", "-M", "intel", "--no-show-raw-insn", folder / "x32")
+    assert f"# {symbols['pointer']:x} <pointer>" in text and f"call   {symbols['other']:x} <other>" in text, text
+    assert re.search(rf"mov +ecx,{symbols['value']:#x}", text), text
+    data = re.search(r"^ [0-9a-f]+ ((?:[0-9a-f]{8} ){3})", run("objdump", "-s", "-j", ".data", folder / "x32"), re.M)[1].split()
+    words = [int.from_bytes(bytes.fromhex(w), "little") for w in data]
+    assert words == [5, symbols["value"] + 4, symbols["other"] - symbols["pointer"] & 0xffffffff], (words, symbols)
+
+
+def dwarf(folder, fmt, emulation):
+    """-g in files with addresses of 4 bytes, before and after linking."""
+    dump = tool("llvm-dwarfdump-20", ["--version"], VERSION)
+    obj = assemble(folder, "lines", LINES, fmt, "-g")
+    run(tool("ld.lld-20", ["--version"], VERSION), "-m", emulation, "-o", folder / "lines", obj)
+    for path in [folder / "lines"] if fmt == "elfx32" else [obj, folder / "lines"]:      # LLVM can't relocate an x32 object
+        assert "No errors." in run(dump, "--verify", path)
+        table = run(dump, "--debug-line", path)
+        lines = [int(m[1]) for m in re.finditer(r"^0x[0-9a-f]+ +(\d+) .*", table, re.M) if "end_sequence" not in m[0]]
+        assert lines == [4, 5, 10, 11, 13, 14], (path, lines)
+        assert re.search(r"addr_size\W+0x04", run(dump, "--debug-info", path)), "the addresses aren't 4 bytes wide"
+
+
+def stabs(folder, fmt):
+    """objdump reads .stab, and gives a macro's instructions the lines of its body."""
+    obj = assemble(folder, "stab", LINES, fmt, "-F", "stabs")
+    text = run("objdump", "--stabs", obj)
+    rows = re.findall(r"^\d+ +(SO|SOL|SLINE) +\d+ +(\d+) +([0-9a-f]+)", text, re.M)
+    assert [int(line) for kind, line, _ in rows if kind == "SLINE"] == [4, 5, 7, 8, 11, 13, 14], text
+    assert "stab.asm" in text and rows[0][0] == rows[-1][0] == "SO", text
+
+
+CHECKS = {
+    "elf32": lambda d: elf32(d),
+    "elfx32": lambda d: x32(d),
+    "dwarf elf32": lambda d: dwarf(d, "elf32", "elf_i386"),
+    "dwarf elfx32": lambda d: dwarf(d, "elfx32", "elf32_x86_64"),
+    "stabs elf32": lambda d: stabs(d, "elf32"),
+    "stabs elf64": lambda d: stabs(d, "elf64"),
+}
+
+
+def main():
+    failed = 0
+    for name, check in CHECKS.items():
+        with tempfile.TemporaryDirectory() as folder:
+            try:
+                check(pathlib.Path(folder))
+            except AssertionError as e:
+                failed += 1
+                print(f"FAIL {name}: {e}")
+    print(f"{'FAIL' if failed else 'PASS'}: {len(CHECKS)} checks of the other formats, {failed} wrong")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

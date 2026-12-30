@@ -153,7 +153,7 @@ bits 32|mov ecx,[0x100000000]
 bits 32|mov ecx,[-0x80000001]
 bits 32|mov ecx,[ebx-0xffffffff]
 a: add eax, b-a|times 124 db 0|b:
-a: vmovaps zmm0, [rbx+b-a]|times 54 db 0|b:
+~takes-more[elf64,elfx32] a: vmovaps zmm0, [rbx+b-a]|times 54 db 0|b:
 a: mov eax, [ebp+b-a]|times 122 db 0|b:
 a: mov eax, [ebp+b-c]|c:|b:
 a: shl eax, b-c|nop|c: nop|b:
@@ -287,7 +287,7 @@ bits 64|org 0x100|nop|x: |mov rax,[5-x]
 bits 64|org 0x100|nop|x: |mov eax,5-x|mov rax,5-x|mov ax,5-x|push 5-x|imul eax,eax,5-x
 absolute 5|x: resb 1|section .text|dd -x
 bits 16|o32 loope word $, ecx
-bits 16|o32 loope word 5, ecx
+~branch-number[elf64,elfx32] bits 16|o32 loope word 5, ecx
 bits 16|o32 loop word $, ecx
 bits 16|o32 loop word $, cx
 bits 16|o32 loop word $
@@ -380,9 +380,9 @@ bits 16|section .text|l:|section .data|times 300 db 0|jmp l
 ~reach bits 64|section .text|l:|section .data align=16 vstart=0x123456789|mov eax,[rel l]
 ~reach bits 64|section .text|l:|section .data align=16 vstart=0x123456789|loop l
 ^bits 64|section .text|l:|section .data align=16 vstart=0x123456789|dd l-$
-^bits 16|jmp 0x12345
+^~branch-number[elf64,elfx32] bits 16|jmp 0x12345
 bits 16|org 0|jmp 0x9000
-bits 16|times 40000 db 0|jmp 0
+~branch-number[elf64,elfx32] bits 16|times 40000 db 0|jmp 0
 bits 32|section .text|l:|section .data align=16 vstart=0x12345678|jmp l
 ~branch-size bits 32|section .text|l:|section .data align=16 vstart=0x12345678|o16 jmp l
 nop|section .data|db 1|section .text|nop|section .x|db 1
@@ -540,7 +540,7 @@ bits 64|e equ g|g equ h|h equ i|i equ l-$$|mov [rbx+e],al|times 3 nop|l:
 bits 64|jmp e|e equ g|g equ h|h equ i|i equ l|times 3 nop|l:
 bits 64|mov [rbx+e],al|e equ 5
 bits 64|add rbx,e|e equ 500
-bits 64|jmp e|e equ 5
+~branch-number[elf64,elfx32] bits 64|jmp e|e equ 5
 bits 64|push e|e equ 0x12345
 resb e+5|e equ 2
 times e+5 nop|e equ 2
@@ -548,11 +548,11 @@ e equ f|times e+5 nop|f equ 2
 e equ f|%rep e|nop|%endrep|f equ 2
 e equ f+1|%rep e|nop|%endrep|f equ 2
 e equ 3|%rep e|nop|%endrep
-l0:| jmp l4| jl l9| add word [r12+l2-l5], l0-l5|l2:| dd l4-l9|l4:|l5:| times 104 nop| times (l4-l0) & 15 db 0x55|l9:
-l0:| jl l9| add word [r12+l2-l5], 5|l2:| dd 1|l4:|l5:| times (l4-l0) & 15 db 0x55|times 105 nop|l9: nop
-l0:| jl l9| add word [r12+l2-l5], 5|l2:| dd 1|l4:|l5:| times (l4-l0) & 15 db 0x55|times 107 nop|l9: nop
-l0:| jl l9| add word [r12+l2-l5], 5|l2:| dd 1|l4:|l5:| times (l4-l0) & 15 db 0x55|times 109 nop|l9: nop
-l0:| jl l9| add word [r12+l2-l5], 5|l2:| dd 1|l4:|l5:| times (l4-l0) & 15 db 0x55|times 111 nop|l9: nop
+~takes-more[elf64,elfx32] l0:| jmp l4| jl l9| add word [r12+l2-l5], l0-l5|l2:| dd l4-l9|l4:|l5:| times 104 nop| times (l4-l0) & 15 db 0x55|l9:
+~takes-more[elf64,elfx32] l0:| jl l9| add word [r12+l2-l5], 5|l2:| dd 1|l4:|l5:| times (l4-l0) & 15 db 0x55|times 105 nop|l9: nop
+~takes-more[elf64,elfx32] l0:| jl l9| add word [r12+l2-l5], 5|l2:| dd 1|l4:|l5:| times (l4-l0) & 15 db 0x55|times 107 nop|l9: nop
+~takes-more[elf64,elfx32] l0:| jl l9| add word [r12+l2-l5], 5|l2:| dd 1|l4:|l5:| times (l4-l0) & 15 db 0x55|times 109 nop|l9: nop
+~takes-more[elf64,elfx32] l0:| jl l9| add word [r12+l2-l5], 5|l2:| dd 1|l4:|l5:| times (l4-l0) & 15 db 0x55|times 111 nop|l9: nop
 a: add eax, b-c|jmp d|times 122 db 0|d:|c: times 5 db 0|b:
 a: add eax, b-c+200|times 122 db 0|c: times 5 db 0|b:| jmp a
 a: add eax, b-c+200|jmp b|times 117 db 0|c:|b:| dd b-a
@@ -781,10 +781,10 @@ extern e|times 3 mov eax, e wrt ..gotpc
 ~wrt-here l0:|mov rax,[l0 wrt ..got]
 ~wrt-here l0:|mov rax,[rbx+l0 wrt ..got]
 global l0|l0:|mov rax,[rbx+l0 wrt ..got]
-~wrt-here global l0|l0:|mov rax,[rbx+l0+4 wrt ..got]
-~wrt-here global l0|l0:|mov rax,[rbx+l0+0x80000000 wrt ..got]
-~wrt-here extern l0|mov rax,[rbx+l0+0x80000000 wrt ..got]
-~wrt-here extern l0|mov rax,[rbx+l0+4 wrt ..got]
+global l0|l0:|mov rax,[rbx+l0+4 wrt ..got]
+global l0|l0:|mov rax,[rbx+l0+0x80000000 wrt ..got]
+extern l0|mov rax,[rbx+l0+0x80000000 wrt ..got]
+extern l0|mov rax,[rbx+l0+4 wrt ..got]
 ~nasm-crashes l0:|call l0 wrt ..plt
 ~nasm-crashes global l0|l0:|call l0 wrt ..plt
 ~wrt-here l0:|dq l0 wrt ..sym

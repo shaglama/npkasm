@@ -1,4 +1,5 @@
-// The ELF64 object writer (PORT-11, doc 03 section 4.2). The file is laid
+// The writer of ELF objects (PORT-11, doc 03 section 4.2): elf64, elf32 and
+// elfx32, which is an ELF32 file with x86-64 code. The file is laid
 // out as NASM lays it out, so that an object of the same source is the same
 // file: the header, the section table, the source's sections in the order
 // it names them, .shstrtab, .symtab, .strtab, and a .rela section for
@@ -6,7 +7,7 @@
 // unwind and debug sections and .note.GNU-stack, stands behind the source's
 // own sections.
 
-mod:elf64;
+mod:elf;
 
 fixed int64:SHN_ABS    = 0FFF1hexi64;
 fixed int64:SHN_COMMON = 0FFF2hexi64;
@@ -17,10 +18,12 @@ use "../contracts/session.npk".*;
 use "../contracts/encoder_spec.npk".*;
 use "../contracts/ast.npk".*;
 use "../contracts/diag_catalog.npk".*;
+use "../contracts/formats.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
 use "../pp/expr_eval.npk".*;
 use "../parse/expr.npk".*;
+use "../layout/data_bytes.npk".*;
 use "./debug_sections.npk".*;
 
 #[derive(Copy)]
@@ -70,14 +73,21 @@ func:app_u64 = NIL(List<uint8>->:b, uint64:v) never fails {
     pass NIL;
 };
 
+// An address, an offset or a size: 8 bytes in an ELF64 file and 4 in an ELF32 one.
+func:app_word = NIL(List<uint8>->:b, uint64:v, bool:wide) never fails {
+    if (wide) { drop app_u64(b, v); } else { drop app_u32(b, v); }
+    pass NIL;
+};
+
 func:set_u16 = NIL(List<uint8>->:b, int64:at, int64:v) never fails {
     (<-b)[at] = v =>! uint8;
     (<-b)[at + 1i64] = (v >> 8i64) =>! uint8;
     pass NIL;
 };
 
-func:set_u64 = NIL(List<uint8>->:b, int64:at, uint64:v) never fails {
-    for (int64:i in 0i64...8i64) { (<-b)[at + i] = (v >> ((i * 8i64) =>! uint64)) =>! uint8; }
+// Writes the lowest `width` bytes of `v` over what's at `at`.
+func:set_bytes = NIL(List<uint8>->:b, int64:at, uint64:v, int64:width) never fails {
+    for (int64:i in 0i64...width) { (<-b)[at + i] = (v >> ((i * 8i64) =>! uint64)) =>! uint8; }
     pass NIL;
 };
 
@@ -115,7 +125,10 @@ func:entry_of = ElfSym(Session->:s, SymId:id, List<int64>->:elf_index) never fai
         bool:here = v.class == ValueClass.Sec || v.class == ValueClass.Abs;
         e.value = is (here) : v.bits : 0u64;
         if (v.class == ValueClass.Sec) { e.shndx = (<-elf_index)[v.sec.i]; }
-        else if (v.class == ValueClass.Abs) { e.shndx = SHN_ABS; }
+        else if (v.class == ValueClass.Abs) {
+            e.shndx = SHN_ABS;
+            if (sym.size_expr.i == 0i64 && sym.typ == 1u8 && sym.bind == 0u8) { e.typ = 0u8; e.size = 0u64; }     // a number, whatever type_labels said
+        }
         else if (sym.bind != 0u8) {
             drop err(s, sym.defined_at, EXP_CLASSES, raw name_of(s, sym.name) + " depends on another symbol, so it can't be global");
         } else { e.shndx = 0i64; }
@@ -124,6 +137,31 @@ func:entry_of = ElfSym(Session->:s, SymId:id, List<int64>->:elf_index) never fai
         e.value = sym.common_align =>! uint64;
     } else if (sym.kind == SymKind.ExternSym && (sym.said & (SAID_USED | SAID_REQUIRED)) != 0u8) { e.shndx = 0i64; }
     pass e;
+};
+
+// What -g tells of the source's data: the last label in front of a line that
+// writes or reserves some is an object, as big as one element there. That's
+// NASM's rule, with NASM's 32 and 64 bytes for do and dy, and nothing for dz.
+// Only this file's own symbols get it, and thread-local ones stay what they are.
+func:type_labels = NIL(Session->:s) never fails {
+    SymId:label = NO_SYM;
+    for (int64:i in 1i64...s.stmts.count) {
+        Stmt:st = s.stmts[i];
+        if (st.label.i != 0i64) { label = st.label; }
+        int64:size = is (st.kind == StmtKind.AlignStmt) : (is (st.elem_size % PAD_ONLY == PAD_ZEROS) : 1i64 : 0i64) : st.elem_size;
+        bool:data = st.kind == StmtKind.DataStmt || st.kind == StmtKind.ResStmt || st.kind == StmtKind.FillStmt;
+        if (label.i == 0i64 || size == 0i64 || (!data && st.kind != StmtKind.AlignStmt)) { continue; }
+        // What `times 0` leaves out doesn't count, though `resb 0` does.
+        if (data && st.times.i != 0i64 && (raw critical(s, st.times, st.sec, st.offset, st.loc)) == 0i64) { continue; }
+        AsmSym:sym = s.syms[label.i];
+        bool:big = st.kind == StmtKind.DataStmt && size >= 16i64;
+        if (sym.bind == 0u8 && sym.typ == 0u8 && sym.size_expr.i == 0i64 && !(big && size == 64i64)) {
+            s.syms[label.i].typ = 1u8;
+            s.syms[label.i].size = (is (big) : size * 2i64 : size) =>! uint64;
+        }
+        label = NO_SYM;
+    }
+    pass NIL;
 };
 
 // Which sections are written: every one the source named, and the unnamed
@@ -145,12 +183,50 @@ func:kept_sections = NIL(Session->:s, List<bool>->:kept) never fails {
     pass NIL;
 };
 
-pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
+// A relocation's entry, and before that its addend when that stands in the field.
+func:app_reloc = NIL(Session->:s, uint64:off, AsmRelocKind:kind, int64:symbol, int64:addend) never fails {
+    if (s.opt.format == OutFormat.Elf64) {
+        drop app_u64(@s.out_bytes, off);
+        drop app_u64(@s.out_bytes, ((symbol =>! uint64) << 32u64) | ((raw reloc_elf_type(kind)) =>! uint64));
+        drop app_u64(@s.out_bytes, addend =>! uint64);
+        pass NIL;
+    }
+    int64:typ = is (s.opt.format == OutFormat.Elf32) : raw reloc_386_type(kind) : raw reloc_elf_type(kind);
+    drop app_u32(@s.out_bytes, off);
+    drop app_u32(@s.out_bytes, ((symbol =>! uint64) << 8u64) | (typ =>! uint64));
+    if (!(raw adds_in_place(s.opt.format))) { drop app_u32(@s.out_bytes, addend =>! uint64); }
+    pass NIL;
+};
+
+// Puts the addends into the fields, for a format that has them there.
+func:fill_addends = NIL(Session->:s) never fails {
+    if (!(raw adds_in_place(s.opt.format))) { pass NIL; }
+    for (int64:i in 0i64...s.fixups.count) {
+        Fixup:f = s.fixups[i];
+        if (s.sections[f.sec.i].sec_type == 8i64) { continue; }
+        drop set_bytes(@s.sections[f.sec.i].bytes, f.off =>! int64, f.addend =>! uint64, raw reloc_width(f.kind));
+    }
+    for (int64:i in 0i64...s.aux_fixups.count) {
+        AuxFixup:f = s.aux_fixups[i];
+        drop set_bytes(@s.aux_sections[f.aux_sec].bytes, f.off =>! int64, f.addend =>! uint64, raw reloc_width(f.kind));
+    }
+    pass NIL;
+};
+
+pub func:emit_elf = NIL(Session->:s, FileId:main_file) never fails {
+    bool:wide = s.opt.format == OutFormat.Elf64;
+    int64:word = is (wide) : 8i64 : 4i64;
+    int64:head_size = is (wide) : 64i64 : 40i64;        // of an entry in the section table,
+    int64:sym_size = is (wide) : 24i64 : 16i64;         // the symbol table
+    int64:rel_size = is (wide) : 24i64 : (is (raw adds_in_place(s.opt.format)) : 8i64 : 12i64);
+    int64:rel_type = is (raw adds_in_place(s.opt.format)) : 9i64 : 4i64;        // SHT_REL or SHT_RELA
+    string:rel_name = is (raw adds_in_place(s.opt.format)) : ".rel" : ".rela";
     int64:ncontent = s.sections.count - 1i64;
     if (ncontent + s.aux_sections.count + 8i64 >= 65280i64) {
         drop err(s, NO_LOC, OUT_SECTIONS, "");
         pass NIL;
     }
+    if (s.opt.debug) { drop type_labels(s); }
     // The symbol table's order: null, the file, the section symbols, the
     // local symbols, then the rest in source order.
     List<uint8>:strtab = raw list_init::<uint8>(256i64);
@@ -233,6 +309,7 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
     }
     if (s.errors != 0i64) { pass NIL; }
     // The output sections, in file order.
+    int64:stab_rel = 0i64 - 1i64;
     List<OutSec>:outs = raw list_init::<OutSec>(16i64);
     for (int64:k in 0i64...content.count) {
         int64:i = content[k];
@@ -246,8 +323,16 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
         drop list_push(@outs, OutSec{
             kind: 6i64, from: NO_SEC, aux: a, sec_type: s.aux_sections[a].sec_type,
             flags: s.aux_sections[a].flags, align: s.aux_sections[a].align,
-            entsize: s.aux_sections[a].entsize, link: 0i64, info: 0i64,
+            entsize: s.aux_sections[a].entsize, link: is (s.aux_sections[a].part == AUX_STAB) : aux_elf_index[a] + 1i64 : 0i64, info: 0i64,
             offset: 0u64, size: s.aux_sections[a].bytes.count =>! uint64, name_off: 0i64 });
+        if (s.aux_sections[a].part == AUX_STABSTR) {
+            // The relocations of the table in front of it stand here, even if there are none.
+            stab_rel = outs.count;
+            drop list_push(@outs, OutSec{
+                kind: 7i64, from: NO_SEC, aux: a - 1i64, sec_type: rel_type, flags: 0u64, align: word,
+                entsize: rel_size, link: 0i64, info: aux_elf_index[a - 1i64],
+                offset: 0u64, size: (aux_rela_count[a - 1i64] * rel_size) =>! uint64, name_off: 0i64 });
+        }
     }
     if (!has_gnu_stack && !s.opt.no_gnu_stack) {
         drop list_push(@outs, OutSec{
@@ -260,10 +345,11 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
         entsize: 0i64, link: 0i64, info: 0i64,
         offset: 0u64, size: 0u64, name_off: 0i64 });
     int64:symtab_index = outs.count + 1i64;
+    if (stab_rel >= 0i64) { outs[stab_rel].link = symtab_index; }
     drop list_push(@outs, OutSec{
-        kind: 2i64, from: NO_SEC, aux: 0i64 - 1i64, sec_type: 2i64, flags: 0u64, align: 8i64,
-        entsize: 24i64, link: symtab_index + 1i64, info: first_global,
-        offset: 0u64, size: (syms.count * 24i64) =>! uint64, name_off: 0i64 });
+        kind: 2i64, from: NO_SEC, aux: 0i64 - 1i64, sec_type: 2i64, flags: 0u64, align: word,
+        entsize: sym_size, link: symtab_index + 1i64, info: first_global,
+        offset: 0u64, size: (syms.count * sym_size) =>! uint64, name_off: 0i64 });
     drop list_push(@outs, OutSec{
         kind: 3i64, from: NO_SEC, aux: 0i64 - 1i64, sec_type: 3i64, flags: 0u64, align: 1i64,
         entsize: 0i64, link: 0i64, info: 0i64,
@@ -292,16 +378,16 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
         int64:i = content[k];
         if (rela_count[i] == 0i64) { continue; }
         drop list_push(@outs, OutSec{
-            kind: 1i64, from: SecId{ i: i }, aux: 0i64 - 1i64, sec_type: 4i64, flags: 0u64, align: 8i64,
-            entsize: 24i64, link: symtab_index, info: elf_index[i],
-            offset: 0u64, size: (rela_count[i] * 24i64) =>! uint64, name_off: 0i64 });
+            kind: 1i64, from: SecId{ i: i }, aux: 0i64 - 1i64, sec_type: rel_type, flags: 0u64, align: word,
+            entsize: rel_size, link: symtab_index, info: elf_index[i],
+            offset: 0u64, size: (rela_count[i] * rel_size) =>! uint64, name_off: 0i64 });
     }
     for (int64:a in 0i64...s.aux_sections.count) {
-        if (aux_rela_count[a] == 0i64) { continue; }
+        if (aux_rela_count[a] == 0i64 || s.aux_sections[a].part == AUX_STAB) { continue; }
         drop list_push(@outs, OutSec{
-            kind: 7i64, from: NO_SEC, aux: a, sec_type: 4i64, flags: 0u64, align: 8i64,
-            entsize: 24i64, link: symtab_index, info: aux_elf_index[a],
-            offset: 0u64, size: (aux_rela_count[a] * 24i64) =>! uint64, name_off: 0i64 });
+            kind: 7i64, from: NO_SEC, aux: a, sec_type: rel_type, flags: 0u64, align: word,
+            entsize: rel_size, link: symtab_index, info: aux_elf_index[a],
+            offset: 0u64, size: (aux_rela_count[a] * rel_size) =>! uint64, name_off: 0i64 });
     }
     int64:shnum = outs.count + 1i64;
     if (shnum >= 65280i64) {
@@ -315,9 +401,9 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
         string:nm = "";
         OutSec:o = outs[i];
         if (o.kind == 0i64) { nm = raw name_of(s, s.sections[o.from.i].name); }
-        else if (o.kind == 1i64) { nm = ".rela" + raw name_of(s, s.sections[o.from.i].name); }
+        else if (o.kind == 1i64) { nm = rel_name + raw name_of(s, s.sections[o.from.i].name); }
         else if (o.kind == 6i64) { nm = s.aux_sections[o.aux].name + ""; }
-        else if (o.kind == 7i64) { nm = ".rela" + s.aux_sections[o.aux].name; }
+        else if (o.kind == 7i64) { nm = rel_name + s.aux_sections[o.aux].name; }
         else if (o.kind == 2i64) { nm = ".symtab"; }
         else if (o.kind == 3i64) { nm = ".strtab"; }
         else if (o.kind == 4i64) { nm = ".shstrtab"; }
@@ -327,29 +413,31 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
     // Where everything goes, before any of it is written. NOBITS has a size
     // but takes no room.
     outs[shstrndx - 1i64].size = shstr.count =>! uint64;
-    uint64:next = 64u64 + (shnum =>! uint64) * 64u64;
+    uint64:next = (64u64 + ((shnum * head_size) =>! uint64) + 15u64) / 16u64 * 16u64;
     for (int64:i in 0i64...outs.count) {
         outs[i].offset = next;
         if (outs[i].sec_type != 8i64) { next = (next + outs[i].size + 15u64) / 16u64 * 16u64; }
         if (next > 2147483647u64) { drop fatal(s, NO_LOC, LAY_TOO_BIG, ""); pass NIL; }
     }
-    // The file itself: the header's 64 bytes are filled in at the end.
+    drop fill_addends(s);
+    // The file itself: the header's 64 bytes are filled in at the end. In an
+    // ELF32 file it takes 52, and NASM leaves the others zero.
     drop list_clear(@s.out_bytes);
     for (int64:i in 0i64...64i64) { drop app_u8(@s.out_bytes, 0u8); }
     // The null section header, then one for each output section.
-    for (int64:k in 0i64...64i64) { drop app_u8(@s.out_bytes, 0u8); }
+    for (int64:k in 0i64...head_size) { drop app_u8(@s.out_bytes, 0u8); }
     for (int64:i in 0i64...outs.count) {
         OutSec:o = outs[i];
         drop app_u32(@s.out_bytes, o.name_off =>! uint64);
         drop app_u32(@s.out_bytes, o.sec_type =>! uint64);
-        drop app_u64(@s.out_bytes, o.flags);
-        drop app_u64(@s.out_bytes, 0u64);
-        drop app_u64(@s.out_bytes, o.offset);
-        drop app_u64(@s.out_bytes, o.size);
+        drop app_word(@s.out_bytes, o.flags, wide);
+        drop app_word(@s.out_bytes, 0u64, wide);
+        drop app_word(@s.out_bytes, o.offset, wide);
+        drop app_word(@s.out_bytes, o.size, wide);
         drop app_u32(@s.out_bytes, o.link =>! uint64);
         drop app_u32(@s.out_bytes, o.info =>! uint64);
-        drop app_u64(@s.out_bytes, is (o.align > 0i64) : (o.align =>! uint64) : 0u64);
-        drop app_u64(@s.out_bytes, o.entsize =>! uint64);
+        drop app_word(@s.out_bytes, is (o.align > 0i64) : (o.align =>! uint64) : 0u64, wide);
+        drop app_word(@s.out_bytes, o.entsize =>! uint64, wide);
     }
     for (int64:i in 0i64...outs.count) {
         for (int64:k in s.out_bytes.count...(outs[i].offset =>! int64)) {
@@ -372,28 +460,24 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
                 Fixup:f = s.fixups[sorted[k]];
                 // Neither symbol nor section: the target is a plain address.
                 int64:si = is (f.sym.i != 0i64) : sym_index[f.sym.i] : (is (f.sym_sec.i != 0i64) : 1i64 + elf_index[f.sym_sec.i] : 0i64);
-                drop app_u64(@s.out_bytes, f.off);
-                drop app_u64(@s.out_bytes, ((si =>! uint64) << 32u64) | ((raw reloc_elf_type(f.kind)) =>! uint64));
-                drop app_u64(@s.out_bytes, f.addend =>! uint64);
+                drop app_reloc(s, f.off, f.kind, si, f.addend);
             }
         } else if (o.kind == 7i64) {
             for (int64:k in 0i64...s.aux_fixups.count) {
                 AuxFixup:af = s.aux_fixups[k];
                 if (af.aux_sec != o.aux) { continue; }
                 int64:si = is (af.target_aux >= 0i64) : aux_sym_index[af.target_aux] : (1i64 + elf_index[af.sym_sec.i]);
-                drop app_u64(@s.out_bytes, af.off);
-                drop app_u64(@s.out_bytes, ((si =>! uint64) << 32u64) | ((raw reloc_elf_type(af.kind)) =>! uint64));
-                drop app_u64(@s.out_bytes, af.addend =>! uint64);
+                drop app_reloc(s, af.off, af.kind, si, af.addend);
             }
         } else if (o.kind == 2i64) {
             for (int64:k in 0i64...syms.count) {
                 ElfSym:e = syms[k];
                 drop app_u32(@s.out_bytes, e.name_off =>! uint64);
+                if (!wide) { drop app_u32(@s.out_bytes, e.value); drop app_u32(@s.out_bytes, e.size); }
                 drop app_u8(@s.out_bytes, (e.bind << 4u8) | e.typ);
                 drop app_u8(@s.out_bytes, e.vis);
                 drop app_u16(@s.out_bytes, e.shndx);
-                drop app_u64(@s.out_bytes, e.value);
-                drop app_u64(@s.out_bytes, e.size);
+                if (wide) { drop app_u64(@s.out_bytes, e.value); drop app_u64(@s.out_bytes, e.size); }
             }
         } else if (o.kind == 3i64) {
             for (int64:k in 0i64...strtab.count) { drop app_u8(@s.out_bytes, strtab[k]); }
@@ -409,17 +493,18 @@ pub func:emit_elf64 = NIL(Session->:s, FileId:main_file) never fails {
     s.out_bytes[1i64] = 69u8;
     s.out_bytes[2i64] = 76u8;
     s.out_bytes[3i64] = 70u8;
-    s.out_bytes[4i64] = 2u8;
+    s.out_bytes[4i64] = is (wide) : 2u8 : 1u8;
     s.out_bytes[5i64] = 1u8;
     s.out_bytes[6i64] = 1u8;
     s.out_bytes[7i64] = s.osabi =>! uint8;
     drop set_u16(@s.out_bytes, 16i64, 1i64);          // ET_REL
-    drop set_u16(@s.out_bytes, 18i64, 062i64);        // EM_X86_64
+    drop set_u16(@s.out_bytes, 18i64, is (s.opt.format == OutFormat.Elf32) : 3i64 : 62i64);     // EM_386, EM_X86_64
     s.out_bytes[20i64] = 1u8;                          // EV_CURRENT
-    drop set_u64(@s.out_bytes, 40i64, 64u64);          // the section table is right behind this
-    drop set_u16(@s.out_bytes, 52i64, 64i64);
-    drop set_u16(@s.out_bytes, 58i64, 64i64);
-    drop set_u16(@s.out_bytes, 60i64, shnum);
-    drop set_u16(@s.out_bytes, 62i64, shstrndx);
+    drop set_bytes(@s.out_bytes, is (wide) : 40i64 : 32i64, 64u64, word);       // the section table is right behind this
+    int64:tail = is (wide) : 52i64 : 40i64;            // where the sizes of the header's parts begin
+    drop set_u16(@s.out_bytes, tail, is (wide) : 64i64 : 52i64);
+    drop set_u16(@s.out_bytes, tail + 6i64, head_size);
+    drop set_u16(@s.out_bytes, tail + 8i64, shnum);
+    drop set_u16(@s.out_bytes, tail + 10i64, shstrndx);
     pass NIL;
 };

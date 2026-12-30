@@ -198,6 +198,7 @@ pub fixed int64:REL_REL_BYTE  = REL + 6i64;
 pub fixed int64:REL_REL_WORD  = REL + 7i64;
 pub fixed int64:REL_REL_DWORD = REL + 8i64;
 pub fixed int64:REL_REL_QWORD = REL + 9i64;
+pub fixed int64:REL_ZEXT      = REL + 10i64;
 
 pub fixed int64:OUT_WRITE     = OUT + 1i64;
 pub fixed int64:OUT_NOT_IN_BIN = OUT + 2i64;
@@ -215,7 +216,7 @@ pub func:diag_severity = DiagSeverity(int64:code) never fails {
         code == ENC_REP || code == ENC_REPEATED || code == LEX_DOLLAR_HEX || code == SYN_PTR || code == EXP_FLOAT_BIG || code == EXP_FLOAT_SMALL || code == EXP_FLOAT_DENORMAL) { pass DiagSeverity.Warning; }
     if (code >= MAC_OPEN_STRING && code <= MAC_ELSE_ELSE || code >= ENC_REMOVED && code <= ENC_NOW_NOP) { pass DiagSeverity.Warning; }
     if (code == MAC_NOTE_DIR) { pass DiagSeverity.Note; }
-    if (code >= REL_ABS_BYTE && code <= REL_REL_QWORD || code == MAC_MIXED || code == SYN_AGAIN || code == SYN_PRAGMA || code == SYN_PRAGMA_VALUE || code == CLI_WARNING || code == EXP_FLOAT_LONG) { pass DiagSeverity.Warning; }
+    if (code >= REL_ABS_BYTE && code <= REL_ZEXT || code == MAC_MIXED || code == SYN_AGAIN || code == SYN_PRAGMA || code == SYN_PRAGMA_VALUE || code == CLI_WARNING || code == EXP_FLOAT_LONG) { pass DiagSeverity.Warning; }
     if (code == LEX_BIG || code == LEX_LONG_STR || code == LEX_NUL || code == MAC_REP_COUNT || code == MAC_SELECT ||
         code == MAC_TRAILING || code == MAC_ORDER || code == MAC_NEAR || code == MAC_NO_CALL || code == MAC_NO_ARG || code == MAC_EMPTY_ARG ||
         code == MAC_REDEFINED || code == MAC_DEFAULTS || code == MAC_WARNING_DIR || code == MAC_ENVIRONMENT) { pass DiagSeverity.Warning; }
@@ -231,7 +232,7 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == GEN_DEFECT) { pass "a defect in npkasm"; }
     if (code == CLI_USAGE) { pass "a wrong command line"; }
     if (code == CLI_OPTION) { pass "npkasm has no such option"; }
-    if (code == CLI_FORMAT) { pass "npkasm writes elf64 and bin, and no other format"; }
+    if (code == CLI_FORMAT) { pass "npkasm writes bin, elf64, elf32 and elfx32, and no other format"; }
     if (code == CLI_LIMIT) { pass "there is no limit of this name"; }
     if (code == CLI_SAME_NAME) { pass "the output would have the source's own name, and gets another"; }
     if (code == OUT_OVER_SOURCE) { pass "this would be written over the source"; }
@@ -247,6 +248,7 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == REL_REL_BYTE) { pass "the linker has to fill in a distance of one byte here"; }
     if (code == REL_REL_WORD) { pass "the linker has to fill in a distance of 2 bytes here"; }
     if (code == REL_REL_DWORD) { pass "the linker has to fill in a distance of 4 bytes here"; }
+    if (code == REL_ZEXT) { pass "this format has addresses of 32 bits, so the upper half of this one is zero"; }
     if (code == REL_REL_QWORD) { pass "the linker has to fill in a distance of 8 bytes here"; }
     if (code == LIM_LOC) { pass "a file or expansion is too big to name a place in"; }
     if (code == LIM_INCLUDE_DEPTH) { pass "too many files are open at once"; }

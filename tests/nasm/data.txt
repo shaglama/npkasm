@@ -366,7 +366,7 @@ x equ $|db 1|dd $-x, x-$
 x equ -y|y equ 5|db x
 ~takes-more x equ y*2|y: db 1|dd x-y
 absolute 5|q: resb 1|section .text|dd q, -q, q*2, q==5
-push -a|a:
+~negated-label[elf64,elfx32] push -a|a:
 %if a|%endif|a:
 db 1,2,3|%if $-$$ == 3|db 9|%endif
 l1: jmp l2|%assign k $-l1|db k|times 200 nop|l2:

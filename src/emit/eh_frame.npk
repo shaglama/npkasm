@@ -204,6 +204,6 @@ pub func:build_eh_frame = NIL(Session->:s) never fails {
 
     drop list_push(@s.aux_sections, AuxSection{
         name: ".eh_frame", sec_type: SHT_X86_64_UNWIND, flags: 02hexu64,
-        align: 8i64, entsize: 0i64, bytes: move(bytes) });
+        align: 8i64, entsize: 0i64, part: 0i64, bytes: move(bytes) });
     pass NIL;
 };

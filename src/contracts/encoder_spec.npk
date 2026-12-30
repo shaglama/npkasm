@@ -375,10 +375,10 @@ pub fixed int64:FORM2_FLAGS  = 64i64;   // changes the flags, so {nf} asks for s
 #[derive(Copy)]
 pub enum:AsmRelocKind = {
     RelNone; Abs64; Pc32; Plt32; GotPcRel; Abs32; Abs32S; GotTpOff; TpOff32; Pc64;
-    Got32; Abs16; Pc16; Abs8; Pc8; GotOff64; GotPc32; Got64;
+    Got32; Abs16; Pc16; Abs8; Pc8; GotOff64; GotPc32; Got64; GotOff32; TlsIe; GotPcRel64;
 };
 
-// The ELF type number of a relocation kind.
+// The number of a relocation kind in an ELF file for x86-64.
 pub func:reloc_elf_type = int64(AsmRelocKind:k) pure never fails {
     pick (k) {
         (AsmRelocKind.Abs64)    { pass 1i64; },
@@ -398,7 +398,44 @@ pub func:reloc_elf_type = int64(AsmRelocKind:k) pure never fails {
         (AsmRelocKind.GotOff64) { pass 25i64; },
         (AsmRelocKind.GotPc32)  { pass 26i64; },
         (AsmRelocKind.Got64)    { pass 27i64; },
+        (AsmRelocKind.GotPcRel64) { pass 28i64; },
         (*)                     { pass 0i64; }
+    }
+};
+
+// The same in one for the i386, which has no signed or 64-bit ones.
+pub func:reloc_386_type = int64(AsmRelocKind:k) pure never fails {
+    pick (k) {
+        (AsmRelocKind.Abs32)    { pass 1i64; },
+        (AsmRelocKind.Abs32S)   { pass 1i64; },
+        (AsmRelocKind.Pc32)     { pass 2i64; },
+        (AsmRelocKind.Got32)    { pass 3i64; },
+        (AsmRelocKind.Plt32)    { pass 4i64; },
+        (AsmRelocKind.GotOff32) { pass 9i64; },
+        (AsmRelocKind.GotPc32)  { pass 10i64; },
+        (AsmRelocKind.TlsIe)    { pass 15i64; },
+        (AsmRelocKind.TpOff32)  { pass 17i64; },
+        (AsmRelocKind.Abs16)    { pass 20i64; },
+        (AsmRelocKind.Pc16)     { pass 21i64; },
+        (AsmRelocKind.Abs8)     { pass 22i64; },
+        (AsmRelocKind.Pc8)      { pass 23i64; },
+        (*)                     { pass 0i64; }
+    }
+};
+
+// How many bytes the field of a relocation has.
+pub func:reloc_width = int64(AsmRelocKind:k) pure never fails {
+    pick (k) {
+        (AsmRelocKind.Abs8)     { pass 1i64; },
+        (AsmRelocKind.Pc8)      { pass 1i64; },
+        (AsmRelocKind.Abs16)    { pass 2i64; },
+        (AsmRelocKind.Pc16)     { pass 2i64; },
+        (AsmRelocKind.Abs64)    { pass 8i64; },
+        (AsmRelocKind.Pc64)     { pass 8i64; },
+        (AsmRelocKind.Got64)    { pass 8i64; },
+        (AsmRelocKind.GotOff64) { pass 8i64; },
+        (AsmRelocKind.GotPcRel64) { pass 8i64; },
+        (*)                     { pass 4i64; }
     }
 };
 

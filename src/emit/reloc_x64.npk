@@ -14,6 +14,7 @@ use "../contracts/session.npk".*;
 use "../contracts/encoder_spec.npk".*;
 use "../contracts/ast.npk".*;
 use "../contracts/diag_catalog.npk".*;
+use "../contracts/formats.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
 
@@ -36,21 +37,32 @@ pub func:refuse_extern = NIL(Session->:s, Value:v, Loc:loc) never fails {
 };
 
 // The same for one that says `wrt`.
-func:wrt_kind = AsmRelocKind(WrtKind:wrt, int64:width, bool:pc, bool:is_signed) never fails {
+func:wrt_kind = AsmRelocKind(OutFormat:format, WrtKind:wrt, int64:width, bool:pc, bool:is_signed) never fails {
+    if (format == OutFormat.Elf32) {
+        if (wrt == WrtKind.Sym && !pc) { pass raw plain_kind(width, false, is_signed); }
+        if (width != 4i64) { pass AsmRelocKind.RelNone; }
+        if (pc) { pass is (wrt == WrtKind.Plt) : AsmRelocKind.Plt32 : AsmRelocKind.RelNone; }
+        if (wrt == WrtKind.Got) { pass AsmRelocKind.Got32; }
+        if (wrt == WrtKind.GotPc) { pass AsmRelocKind.GotPc32; }
+        if (wrt == WrtKind.GotOff) { pass AsmRelocKind.GotOff32; }
+        if (wrt == WrtKind.TlsIe) { pass AsmRelocKind.TlsIe; }
+        pass is (wrt == WrtKind.TpOff) : AsmRelocKind.TpOff32 : AsmRelocKind.RelNone;
+    }
     if (wrt == WrtKind.Sym && !pc) { pass raw plain_kind(width, false, is_signed); }
     if (pc && width == 4i64) {
         if (wrt == WrtKind.Plt) { pass AsmRelocKind.Plt32; }
         if (wrt == WrtKind.Got || wrt == WrtKind.GotPc) { pass AsmRelocKind.GotPcRel; }
         if (wrt == WrtKind.GotTpOff) { pass AsmRelocKind.GotTpOff; }
     }
+    if (pc && width == 8i64 && (wrt == WrtKind.Got || wrt == WrtKind.GotPc)) { pass AsmRelocKind.GotPcRel64; }
     if (!pc && width == 4i64) {
         if (wrt == WrtKind.Got) { pass AsmRelocKind.Got32; }
         if (wrt == WrtKind.GotPc) { pass AsmRelocKind.GotPc32; }
         if (wrt == WrtKind.TpOff) { pass AsmRelocKind.TpOff32; }
     }
     if (!pc && width == 8i64) {
-        if (wrt == WrtKind.Got) { pass AsmRelocKind.Got64; }
-        if (wrt == WrtKind.GotOff) { pass AsmRelocKind.GotOff64; }
+        if (wrt == WrtKind.Got && format == OutFormat.Elf64) { pass AsmRelocKind.Got64; }
+        if (wrt == WrtKind.GotOff && format == OutFormat.Elf64) { pass AsmRelocKind.GotOff64; }
         if (wrt == WrtKind.GotPc) { pass AsmRelocKind.GotPc32; }
     }
     pass AsmRelocKind.RelNone;
@@ -60,7 +72,7 @@ func:wrt_kind = AsmRelocKind(WrtKind:wrt, int64:width, bool:pc, bool:is_signed) 
 // section offset is in v.bits, so remove it when naming the symbol itself.
 func:relocate = NIL(Session->:s, SecId:sec, uint64:off, AsmRelocKind:kind,
                     Value:v, uint64:bits, bool:named, Loc:loc) never fails {
-    bool:tls = kind == AsmRelocKind.GotTpOff || kind == AsmRelocKind.TpOff32;
+    bool:tls = kind == AsmRelocKind.GotTpOff || kind == AsmRelocKind.TpOff32 || kind == AsmRelocKind.TlsIe;
     if (named && v.sym.i == 0i64) {
         drop err(s, loc, REL_REFUSED, "wrt needs a named symbol");
         pass NIL;
@@ -107,6 +119,12 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
     }
     bool:diff = v.class == ValueClass.Diff;
     drop tell_reloc(s, width, pc_rel || diff, loc);
+    // A file for 32-bit addresses relocates 32 bits of a wider field, and the
+    // rest of it stays zero.
+    if (width == 8i64 && s.opt.format != OutFormat.Elf64) {
+        if (pc_rel || diff) { drop err(s, loc, REL_REFUSED, "a distance of 64 bits"); pass NIL; }
+        if (s.opt.format == OutFormat.Elf32) { width = 4i64; drop err(s, loc, REL_ZEXT, ""); }
+    }
     if (wrt == WrtKind.None) {
         AsmRelocKind:kind = raw plain_kind(width, pc_rel || diff, is_signed);
         if (kind == AsmRelocKind.RelNone) { drop err(s, loc, REL_REFUSED, "a field this wide"); pass NIL; }
@@ -117,18 +135,25 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
         drop relocate(s, sec, off, kind, v, bits, false, loc);
         pass NIL;
     }
-    AsmRelocKind:kind = raw wrt_kind(wrt, width, pc_rel, is_signed);
-    if (kind == AsmRelocKind.RelNone || diff) { drop err(s, loc, REL_REFUSED, "this wrt can't go in this place"); pass NIL; }
+    AsmRelocKind:kind = raw wrt_kind(s.opt.format, wrt, width, pc_rel || diff, is_signed);
+    if (kind == AsmRelocKind.RelNone) { drop err(s, loc, REL_REFUSED, "this wrt can't go in this place"); pass NIL; }
+    // What's asked for must be the symbol's own slot and no place next to it. How
+    // far that is can count from the field or, as in NASM, from the section's start.
     uint64:own = is (v.sym.i != 0i64 && s.syms[v.sym.i].kind == SymKind.LabelSym) : s.syms[v.sym.i].value : 0u64;
-    if (pc_rel && v.bits != own) {
+    bool:plain_plt = kind == AsmRelocKind.Plt32 && s.opt.format == OutFormat.Elf32;     // the i386's takes a number too
+    bool:slot = kind == AsmRelocKind.Got32 || kind == AsmRelocKind.Got64 || kind == AsmRelocKind.GotPcRel ||
+                kind == AsmRelocKind.GotPcRel64 || kind == AsmRelocKind.GotTpOff || kind == AsmRelocKind.TlsIe ||
+                (kind == AsmRelocKind.Plt32 && !plain_plt);
+    if (slot && v.bits != own && !(diff && v.bits +% off == own)) {
         drop err(s, loc, REL_REFUSED, "wrt names a slot of the symbol's own, which has no parts to add to");
         pass NIL;
     }
     // ..gotpc is how far the table is from the section's start, not from here.
     // It and ..gotoff ask for no slot of the symbol's own, so any place will do.
     bool:from_sect = kind == AsmRelocKind.GotPc32;
-    uint64:bits = is (from_sect) : v.bits +% off : v.bits -% past;
-    drop relocate(s, sec, off, kind, v, bits, !from_sect && kind != AsmRelocKind.GotOff64, loc);
+    uint64:bits = is (from_sect || diff) : v.bits +% off : v.bits -% past;
+    bool:any_place = from_sect || plain_plt || kind == AsmRelocKind.GotOff64 || kind == AsmRelocKind.GotOff32;
+    drop relocate(s, sec, off, kind, v, bits, !any_place, loc);
     pass NIL;
 };
 

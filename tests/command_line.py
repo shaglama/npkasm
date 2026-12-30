@@ -100,6 +100,22 @@ SAME = r"""
 -@ r3.txt d.asm
 -@ nofile.txt d.asm
 d.asm -@ r.txt
+-felf32 a.asm
+-felfx32 a.asm
+-felf a.asm
+-fELF64 a.asm
+-fBIN d.asm
+-felf64 -F stabs a.asm
+-F stabs -felf64 a.asm
+-felf64 -gstabs a.asm
+-felf64 -gSTABS a.asm
+-felf32 -g -F stabs -o x.o a.asm
+-felf64 -F nosuch a.asm
+-felf64 -g5 a.asm
+-fbin -F dwarf d.asm
+-fbin -F stabs d.asm
+-fbin -g d.asm
+-felf64 -M -F stabs a.asm
 -fbin d.asm
 d.asm
 -fbin -o out d.asm
@@ -214,7 +230,7 @@ OWN = r"""
 --version ; 0 ; ^npkasm \S+
 -h ; 0 ; ^usage: npkasm \[options\] <file>
 -fbin ; 2 ; NPKASM-CLI-001
--felf a.asm ; 2 ; NPKASM-CLI-003
+-fzork a.asm ; 2 ; NPKASM-CLI-003
 -fzork d.asm ; 2 ; NPKASM-CLI-003
 --zork d.asm ; 2 ; NPKASM-CLI-002
 -Q d.asm ; 2 ; NPKASM-CLI-002

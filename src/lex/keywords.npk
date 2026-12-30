@@ -8,6 +8,7 @@ mod:keywords;
 
 use "../contracts/handles.npk".*;
 use "../contracts/session.npk".*;
+use "../contracts/formats.npk".*;
 use "../contracts/tokens.npk".*;
 use "../source/intern.npk".*;
 
@@ -138,7 +139,7 @@ pub func:never_name = bool(int64:kw) never fails {
 pub func:is_directive = bool(Session->:s, Tok:t) never fails {
     int64:kw = raw keyword(s, t);
     if ((kw >= KW_DB && kw <= KW_DZ) || (kw >= KW_RESB && kw <= KW_RESZ) || kw == KW_INCBIN || kw == KW_EQU) { pass true; }
-    if (kw == KW_MAP) { pass s.opt.format == OutFormat.Bin; }
+    if (kw == KW_MAP) { pass raw is_flat(s.opt.format); }
     pass (kw >= KW_SECTION && kw <= KW_COMMON) || kw == KW_BITS || kw == KW_ORG || kw == KW_OSABI || kw == KW_DEFAULT || kw == KW_SECTALIGN || kw == KW_CPU ||
          kw == KW_FLOAT || kw == KW_LIST || kw == KW_WARNING || kw == KW_DEBUG || kw == KW_DOLLARHEX || (kw >= KW_PREFIX && kw <= KW_PRAGMA);
 };
@@ -161,7 +162,7 @@ pub func:width_of = int64(int64:kw) pure never fails {
 pub func:enter_keywords = NIL(Session->:s) never fails {
     for (int64:i in 1i64...KEYWORDS + 1i64) { s.names[(raw intern(s, raw keyword_text(i))).i].stmt = i =>! int32; }
     // A directive of the other output format is a name like any other.
-    int64:absent = is (s.opt.format == OutFormat.Bin) : KW_OSABI : KW_ORG;
+    int64:absent = is (raw is_flat(s.opt.format)) : KW_OSABI : KW_ORG;
     s.names[(raw intern(s, raw keyword_text(absent))).i].stmt = KW_NONE =>! int32;
     pass NIL;
 };

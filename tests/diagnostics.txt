@@ -24,8 +24,8 @@ See `npkasm -h` for the options there are.
 nop
 
 === CLI-003
-`-f elf64` writes an object file for a Linux linker, and `-f bin` a flat binary.
---- -f elf32
+`-f elf64` writes an object file for a Linux linker, and `-f bin` a flat binary; `npkasm -h` lists the others.
+--- -f a.out
 nop
 
 === CLI-004
@@ -892,6 +892,11 @@ The other end isn't in this file.
 --- -f elf64 -w+all
 extern other
 dq other - $
+
+=== REL-010
+`elf32` addresses have 32 bits. A wider field gets one all the same, and zeros above it.
+--- -f elf32
+start: dq start
 
 === OUT-001
 The folder isn't there, the disk is full, or you may not write there.

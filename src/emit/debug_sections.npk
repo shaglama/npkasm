@@ -3,7 +3,7 @@
 // Emits .debug_abbrev, .debug_info, .debug_line, .debug_line_str,
 // .debug_str, .debug_aranges, and (when more than one section holds
 // executable instructions) .debug_rnglists as auxiliary sections and
-// fixups for elf64.npk.
+// fixups for elf.npk.
 
 mod:debug_sections;
 
@@ -14,6 +14,7 @@ use "../contracts/session.npk".*;
 use "../contracts/encoder_spec.npk".*;
 use "../contracts/ast.npk".*;
 use "../contracts/diag_catalog.npk".*;
+use "../contracts/formats.npk".*;
 use "../source/intern.npk".*;
 use "../source/pool.npk".*;
 
@@ -161,8 +162,8 @@ func:is_synthetic_file = bool(Session->:s, FileId:f) never fails {
 // Resolves an instruction's Loc to a real source Place according to
 // --debug-macros (call = outermost call site, body = macro body line).
 func:debug_place = Place(Session->:s, Loc:loc) never fails {
-    if (s.opt.debug_macros == 1i64) {
-        Loc:ol = raw written_loc(s, loc);
+    if (s.opt.debug_macros == DEBUG_BODY) {
+        Loc:ol = raw body_loc(s, loc);
         if (ol.v > 0i64) {
             Place:bp = raw place_of(s, ol);
             if (!(raw is_synthetic_file(s, bp.file))) { pass bp; }
@@ -220,21 +221,40 @@ func:add_aux_reloc = NIL(Session->:s, int64:aux_sec, uint64:off, AsmRelocKind:ki
     pass NIL;
 };
 
-pub func:build_debug_sections = NIL(Session->:s, FileId:main_file) never fails {
-    if (!s.opt.debug) { pass NIL; }
+// The address of offset `at` in a section, as wide as the format's addresses.
+func:app_address = NIL(Session->:s, List<uint8>->:b, int64:aux_sec, SecId:sec, int64:at) never fails {
+    bool:wide = (raw pointer_size(s.opt.format)) == 8i64;
+    drop add_aux_reloc(s, aux_sec, (<-b).count =>! uint64, is (wide) : AsmRelocKind.Abs64 : AsmRelocKind.Abs32, sec, 0i64 - 1i64, at);
+    drop app_size(s, b, 0u64);
+    pass NIL;
+};
 
-    // 1. Precompute each statement's end offset in its own section in O(N).
-    List<uint64>:last_off = raw list_init::<uint64>(s.sections.count);
-    for (int64:i in 0i64...s.sections.count) { drop list_push(@last_off, s.sections[i].size); }
-    List<uint64>:next_sec_off = raw list_init::<uint64>(s.stmts.count);
-    for (int64:i in 0i64...s.stmts.count) { drop list_push(@next_sec_off, 0u64); }
-    int64:ri = s.stmts.count - 1i64;
-    while (ri >= 1i64) decreases ri {
-        Stmt:st = s.stmts[ri];
-        next_sec_off[ri] = last_off[st.sec.i];
-        last_off[st.sec.i] = st.offset;
-        ri -= 1i64;
+func:app_size = NIL(Session->:s, List<uint8>->:b, uint64:v) never fails {
+    if ((raw pointer_size(s.opt.format)) == 8i64) { drop app_u64(b, v); } else { drop app_u32(b, v); }
+    pass NIL;
+};
+
+// Where each statement ends in its section, which is where the next one there begins.
+pub func:statement_ends = List<uint64>(Session->:s) never fails {
+    List<uint64>:last = raw list_init::<uint64>(s.sections.count);
+    for (int64:i in 0i64...s.sections.count) { drop list_push(@last, s.sections[i].size); }
+    List<uint64>:ends = raw list_init::<uint64>(s.stmts.count);
+    for (int64:i in 0i64...s.stmts.count) { drop list_push(@ends, 0u64); }
+    int64:i = s.stmts.count - 1i64;
+    while (i >= 1i64) decreases i {
+        Stmt:st = s.stmts[i];
+        ends[i] = last[st.sec.i];
+        last[st.sec.i] = st.offset;
+        i -= 1i64;
     }
+    pass ends;
+};
+
+pub func:build_debug_sections = NIL(Session->:s, FileId:main_file) never fails {
+    uint8:address_size = (raw pointer_size(s.opt.format)) =>! uint8;
+
+    // 1. Each statement's end in its own section.
+    List<uint64>:next_sec_off = raw statement_ends(s);
 
     // 2. Collect executable sections that contain emitted instructions, in
     // ELF first-appearance order.
@@ -341,7 +361,7 @@ pub func:build_debug_sections = NIL(Session->:s, FileId:main_file) never fails {
     drop app_u32(@info, 0u64);              // unit_length (patched below)
     drop app_u16(@info, 5u64);              // version = 5
     drop app_u8(@info, DW_UT_COMPILE);      // unit_type = DW_UT_compile
-    drop app_u8(@info, 8u8);                // address_size = 8
+    drop app_u8(@info, address_size);
     drop add_aux_reloc(s, idx_info, info.count =>! uint64, AsmRelocKind.Abs32, NO_SEC, idx_abbrev, 0i64);
     drop app_u32(@info, 0u64);              // debug_abbrev_offset
     drop app_uleb(@info, 1u64);             // abbrev code 1
@@ -350,8 +370,7 @@ pub func:build_debug_sections = NIL(Session->:s, FileId:main_file) never fails {
     drop app_u32(@info, 0u64);
     if (code_secs.count == 1i64) {
         SecId:cs = code_secs[0i64];
-        drop add_aux_reloc(s, idx_info, info.count =>! uint64, AsmRelocKind.Abs64, cs, 0i64 - 1i64, 0i64);
-        drop app_u64(@info, 0u64);
+        drop app_address(s, @info, idx_info, cs, 0i64);
         drop app_uleb(@info, s.sections[cs.i].size);
     } else if (use_ranges) {
         // Points immediately past the 12-byte DWARF 5 .debug_rnglists header.
@@ -371,7 +390,7 @@ pub func:build_debug_sections = NIL(Session->:s, FileId:main_file) never fails {
     List<uint8>:line = raw list_init::<uint8>(256i64);
     drop app_u32(@line, 0u64);              // unit_length (patched below)
     drop app_u16(@line, 5u64);              // version = 5
-    drop app_u8(@line, 8u8);                // address_size = 8
+    drop app_u8(@line, address_size);
     drop app_u8(@line, 0u8);                // segment_selector_size = 0
     int64:hdr_len_at = line.count;
     drop app_u32(@line, 0u64);              // header_length (patched below)
@@ -418,12 +437,11 @@ pub func:build_debug_sections = NIL(Session->:s, FileId:main_file) never fails {
         int64:last_file = 0i64 - 1i64;
         int64:last_line = 0i64 - 1i64;
 
-        // DW_LNE_set_address (extended opcode: 0, len=9, op=2, u64 addr)
+        // DW_LNE_set_address (extended opcode: 0, its length, op=2, the address)
         drop app_u8(@line, 0u8);
-        drop app_uleb(@line, 9u64);
+        drop app_uleb(@line, (address_size =>! uint64) + 1u64);
         drop app_u8(@line, DW_LNE_SET_ADDRESS);
-        drop add_aux_reloc(s, idx_line, line.count =>! uint64, AsmRelocKind.Abs64, cs, 0i64 - 1i64, 0i64);
-        drop app_u64(@line, 0u64);
+        drop app_address(s, @line, idx_line, cs, 0i64);
 
         for (int64:si in 1i64...s.stmts.count) {
             Stmt:st = s.stmts[si];
@@ -492,18 +510,17 @@ pub func:build_debug_sections = NIL(Session->:s, FileId:main_file) never fails {
     drop app_u16(@aranges, 2u64);           // version = 2
     drop add_aux_reloc(s, idx_aranges, aranges.count =>! uint64, AsmRelocKind.Abs32, NO_SEC, idx_info, 0i64);
     drop app_u32(@aranges, 0u64);           // debug_info_offset
-    drop app_u8(@aranges, 8u8);             // address_size = 8
+    drop app_u8(@aranges, address_size);
     drop app_u8(@aranges, 0u8);             // segment_selector_size = 0
-    // Pad header (12 bytes) to 2 * address_size (16 bytes).
+    // The header has 12 bytes, and the pairs begin at a multiple of their size, 16 or 8.
     for (int64:i in 0i64...4i64) { drop app_u8(@aranges, 0u8); }
     for (int64:ci in 0i64...code_secs.count) {
         SecId:cs = code_secs[ci];
-        drop add_aux_reloc(s, idx_aranges, aranges.count =>! uint64, AsmRelocKind.Abs64, cs, 0i64 - 1i64, 0i64);
-        drop app_u64(@aranges, 0u64);
-        drop app_u64(@aranges, s.sections[cs.i].size);
+        drop app_address(s, @aranges, idx_aranges, cs, 0i64);
+        drop app_size(s, @aranges, s.sections[cs.i].size);
     }
-    drop app_u64(@aranges, 0u64);
-    drop app_u64(@aranges, 0u64);
+    drop app_size(s, @aranges, 0u64);
+    drop app_size(s, @aranges, 0u64);
     drop set_u32(@aranges, 0i64, (aranges.count - 4i64) =>! uint64);
 
     // 9. .debug_rnglists (only when more than one section has code).
@@ -511,14 +528,13 @@ pub func:build_debug_sections = NIL(Session->:s, FileId:main_file) never fails {
     if (use_ranges) {
         drop app_u32(@rnglists, 0u64);      // unit_length (patched below)
         drop app_u16(@rnglists, 5u64);      // version = 5
-        drop app_u8(@rnglists, 8u8);        // address_size = 8
+        drop app_u8(@rnglists, address_size);
         drop app_u8(@rnglists, 0u8);        // segment_selector_size = 0
         drop app_u32(@rnglists, 0u64);      // offset_entry_count = 0
         for (int64:ci in 0i64...code_secs.count) {
             SecId:cs = code_secs[ci];
             drop app_u8(@rnglists, DW_RLE_START_LENGTH);
-            drop add_aux_reloc(s, idx_rnglists, rnglists.count =>! uint64, AsmRelocKind.Abs64, cs, 0i64 - 1i64, 0i64);
-            drop app_u64(@rnglists, 0u64);
+            drop app_address(s, @rnglists, idx_rnglists, cs, 0i64);
             drop app_uleb(@rnglists, s.sections[cs.i].size);
         }
         drop app_u8(@rnglists, DW_RLE_END_OF_LIST);
@@ -527,20 +543,20 @@ pub func:build_debug_sections = NIL(Session->:s, FileId:main_file) never fails {
 
     // 10. Append generated sections in exact index order reserved above.
     drop list_push(@s.aux_sections, AuxSection{
-        name: ".debug_abbrev", sec_type: 1i64, flags: 0u64, align: 1i64, entsize: 0i64, bytes: move(abbrev) });
+        name: ".debug_abbrev", sec_type: 1i64, flags: 0u64, align: 1i64, entsize: 0i64, part: 0i64, bytes: move(abbrev) });
     drop list_push(@s.aux_sections, AuxSection{
-        name: ".debug_info", sec_type: 1i64, flags: 0u64, align: 1i64, entsize: 0i64, bytes: move(info) });
+        name: ".debug_info", sec_type: 1i64, flags: 0u64, align: 1i64, entsize: 0i64, part: 0i64, bytes: move(info) });
     drop list_push(@s.aux_sections, AuxSection{
-        name: ".debug_line", sec_type: 1i64, flags: 0u64, align: 1i64, entsize: 0i64, bytes: move(line) });
+        name: ".debug_line", sec_type: 1i64, flags: 0u64, align: 1i64, entsize: 0i64, part: 0i64, bytes: move(line) });
     drop list_push(@s.aux_sections, AuxSection{
-        name: ".debug_line_str", sec_type: 1i64, flags: 030hexu64, align: 1i64, entsize: 1i64, bytes: move(line_str.bytes) });
+        name: ".debug_line_str", sec_type: 1i64, flags: 030hexu64, align: 1i64, entsize: 1i64, part: 0i64, bytes: move(line_str.bytes) });
     drop list_push(@s.aux_sections, AuxSection{
-        name: ".debug_str", sec_type: 1i64, flags: 030hexu64, align: 1i64, entsize: 1i64, bytes: move(dbg_str.bytes) });
+        name: ".debug_str", sec_type: 1i64, flags: 030hexu64, align: 1i64, entsize: 1i64, part: 0i64, bytes: move(dbg_str.bytes) });
     drop list_push(@s.aux_sections, AuxSection{
-        name: ".debug_aranges", sec_type: 1i64, flags: 0u64, align: 16i64, entsize: 0i64, bytes: move(aranges) });
+        name: ".debug_aranges", sec_type: 1i64, flags: 0u64, align: 16i64, entsize: 0i64, part: 0i64, bytes: move(aranges) });
     if (use_ranges) {
         drop list_push(@s.aux_sections, AuxSection{
-            name: ".debug_rnglists", sec_type: 1i64, flags: 0u64, align: 1i64, entsize: 0i64, bytes: move(rnglists) });
+            name: ".debug_rnglists", sec_type: 1i64, flags: 0u64, align: 1i64, entsize: 0i64, part: 0i64, bytes: move(rnglists) });
     }
     pass NIL;
 };

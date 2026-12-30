@@ -1,11 +1,12 @@
 # The npkasm manual
 
-npkasm assembles x86 code: 64-bit, 32-bit and 16-bit, into ELF64 objects and flat binaries. It reads NASM's language and
+npkasm assembles x86 code: 64-bit, 32-bit and 16-bit, into ELF objects and flat binaries. It reads NASM's language and
 takes NASM's command line, and [NASM's own manual](https://www.nasm.us/doc/) is right about npkasm too, apart from the differences that
 [NASM.md](NASM.md) lists. This page is the short way in: what you need day to day, and what npkasm adds.
 
 - [Running it](#running-it)
 - [Options](#options)
+- [Output formats](#output-formats)
 - [A line of source](#a-line-of-source)
 - [Numbers, strings and expressions](#numbers-strings-and-expressions)
 - [Data](#data)
@@ -49,10 +50,10 @@ behind `=` or as the next word.
 
 | Option | |
 |---|---|
-| `-f bin`, `-f elf64` | The output format |
+| `-f format` | The [output format](#output-formats) |
 | `-o file` | The output |
 | `-l file`, `-L flags` | A [listing](#listings), and more in it |
-| `-g`, `-F dwarf` | [Debug information](#debugging-and-unwinding) |
+| `-g`, `-F format` | [Debug information](#debugging-and-unwinding): `dwarf`, which is what `-g` means, or `stabs` |
 | `-O0`, `-O1`, `-Ox` | [How hard to look for short forms](#choosing-the-size-of-an-instruction); `-Ox` unless you say so |
 | `-I dir` | Another folder to look for `%include`d files in |
 | `-D name=text`, `-U name` | Define or undefine a macro. `-D name` alone makes it empty |
@@ -93,6 +94,20 @@ For a makefile:
 
 With `-o x.o`, `-MD` writes to `x.o.d`; without `-o`, to `x.d`; and `-MF` says another name. `-MP` lets `make` go on when an included file
 has been deleted.
+
+## Output formats
+
+| `-f` | | Begins in | Output's name |
+|---|---|---|---|
+| `bin` | A [flat binary](#flat-binaries): the bytes and nothing else | 16 bits | without an extension |
+| `elf64` | An object for 64-bit Linux, the BSDs and others | 64 bits | `.o` |
+| `elf32`, `elf` | An object for 32-bit programs there | 32 bits | `.o` |
+| `elfx32` | 64-bit code with addresses of 32 bits (the x32 ABI) | 64 bits | `.o` |
+
+Each takes code of any mode after `bits`. `__?OUTPUT_FORMAT?__` is the name that `-f` was given, for `%ifidn`.
+
+In `elf32` and `elfx32` a pointer has 4 bytes: `dd foo` holds one, and `dq foo` is a warning or can't be done. `elf32` keeps the numbers that go with an
+address in the field itself, as the i386's linkers want it. Nothing in the source has to change for that.
 
 ## A line of source
 
@@ -289,6 +304,16 @@ table:  dq 1, 2, 3
 | `mov rax, [rel foo wrt ..gottpoff]` | How far a thread-local variable is from `fs:0`; it may be in a library |
 | `mov rax, [fs:foo wrt ..tpoff]` *(npkasm)* | A thread-local variable of the program itself |
 | `dq foo wrt ..sym` | An address by the symbol's name, rather than by its place in a section |
+| `dd foo - $ wrt ..got` | How far the slot, or with `..plt` the entry, is from here |
+
+32-bit code can't address by `rip`, so it goes by a register that holds the table's address, and by how far things are from that:
+
+| `elf32` only | |
+|---|---|
+| `add ebx, _GLOBAL_OFFSET_TABLE_ + $$ - here wrt ..gotpc` | Makes the table's address of `here`, which a `call here` and a `pop ebx` gave |
+| `mov eax, [ebx+foo wrt ..got]` | Take a symbol's address from the table |
+| `lea eax, [ebx+foo wrt ..gotoff]` | The address of something in this file |
+| `mov eax, [foo wrt ..tlsie]` | How far a thread-local variable is from `gs:0` |
 
 ```nasm
         default rel
@@ -356,8 +381,9 @@ section .text
 
 ## Debugging and unwinding
 
-`-g` writes DWARF 5, so that `gdb` and `lldb` show the source, step through it and know its labels. Instructions that came out of a macro
-belong to the line of the call; `--debug-macros=body` gives them that of the macro's body.
+`-g` writes DWARF 5 into ELF files, so that `gdb` and `lldb` show the source, step through it and know its labels. Instructions that came out of a macro
+belong to the line of the call; `--debug-macros=body` gives them that of the macro's body. Labels in front of data are marked as objects of the size of one
+element. `-F stabs` writes the older STABS instead, with the macro's lines unless `--debug-macros=call` is said.
 
 To let a debugger or a C++ exception get through a function, there has to be a description of its stack. npkasm writes it when the
 function is a [`%proc`](MACROS.md#proc), and checks its stack and registers on the way.

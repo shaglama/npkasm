@@ -1460,7 +1460,7 @@ static a|a:
 org 1 wrt 1
 times 1 wrt 1 nop
 resb 1 wrt 2
-mov ax,1 wrt 2
+~wrt-number[elf32,elf64,elfx32] mov ax,1 wrt 2
 ;; Form feeds and vertical tabs are spaces.
 movax,5
 db1,2 
@@ -1793,7 +1793,7 @@ db %tok(`5;3`)
 %include `a\nb`
 %error `a\nb`
 %warning `a\nb`|db 1
-section `a\nb`
+~quoted-section[elf32,elf64,elfx32] section `a\nb`
 incbin `a\nb`
 %pathsearch p `a\nb`|db 1
 %depend `a\nb`|db 1

@@ -1,0 +1,72 @@
+// The output formats, and what the other parts need to know of each.
+//
+// A format is of a family, and a family has one writer: src/emit has a file
+// for each. What only the writer has to know isn't here.
+
+mod:formats;
+
+#[derive(Copy)]
+pub enum:OutFormat = { Bin; Elf64; Elf32; ElfX32; };
+
+#[derive(Copy)]
+pub enum:Family = { Flat; Elf; };
+
+#[derive(Copy)]
+pub enum:DebugFormat = { NoDebug; Dwarf; Stabs; };
+
+pub fixed int64:FORMATS = 5i64;
+
+// Every name that -f takes. __?OUTPUT_FORMAT?__ says the name as it was given.
+pub func:format_names = string[5]() pure never fails {
+    pass ["bin", "elf32", "elf64", "elfx32", "elf"];
+};
+
+// Finds the format of a name. False: there's none.
+pub func:find_format = bool(string:name, OutFormat->:format) never fails {
+    string[5]:names = raw format_names();
+    OutFormat[5]:formats = [OutFormat.Bin, OutFormat.Elf32, OutFormat.Elf64, OutFormat.ElfX32, OutFormat.Elf32];
+    for (int64:i in 0i64...FORMATS) {
+        if (raw name.eq(names[i])) { <-format = formats[i]; pass true; }
+    }
+    pass false;
+};
+
+pub func:family_of = Family(OutFormat:f) pure never fails {
+    if (f == OutFormat.Bin) { pass Family.Flat; }
+    pass Family.Elf;
+};
+
+// Whether the file is a picture of memory, with nothing left for a linker.
+pub func:is_flat = bool(OutFormat:f) pure never fails { pass (raw family_of(f)) == Family.Flat; };
+
+// The mode the source begins in.
+pub func:first_bits = int64(OutFormat:f) pure never fails {
+    if (f == OutFormat.Bin) { pass 16i64; }
+    pass is (f == OutFormat.Elf32) : 32i64 : 64i64;
+};
+
+// The bytes of an address, as an object file or its debug information holds it.
+pub func:pointer_size = int64(OutFormat:f) pure never fails {
+    pass is (f == OutFormat.Elf64) : 8i64 : 4i64;
+};
+
+// Whether the number that a relocation adds stands in the field itself, and
+// not in the relocation's own entry.
+pub func:adds_in_place = bool(OutFormat:f) pure never fails { pass f == OutFormat.Elf32; };
+
+// The debug format that `name` is in files of a format; "" asks for its
+// usual one, whose name is given back. False: it has none of this name.
+pub func:find_debug = bool(OutFormat:f, string->:name, DebugFormat->:found) never fails {
+    <-found = DebugFormat.NoDebug;
+    bool:unsaid = (<-name).len == 0i64;
+    if ((raw family_of(f)) == Family.Flat) { pass unsaid; }
+    if (unsaid) { <-name = "dwarf"; }
+    if (raw (<-name).eq("dwarf")) { <-found = DebugFormat.Dwarf; pass true; }
+    if (raw (<-name).eq("stabs")) { <-found = DebugFormat.Stabs; pass true; }
+    pass false;
+};
+
+// What the output's name ends in when -o didn't say.
+pub func:extension_of = string(OutFormat:f) pure never fails {
+    pass is (raw is_flat(f)) : "" : ".o";
+};

@@ -1,6 +1,6 @@
 # npkasm next to NASM
 
-npkasm aims to be a drop-in replacement for NASM 3.01 for x86 code in ELF64 objects and flat binaries: the same source, the
+npkasm aims to be a drop-in replacement for NASM 3.01 for x86 code in ELF objects and flat binaries: the same source, the
 same command line, and the same file, byte for byte. This page lists where the two part, and why.
 
 - [How close it is](#how-close-it-is)
@@ -31,6 +31,8 @@ One thing isn't settled: about one in a thousand of the random macro programs st
 parameters call themselves and each other through calls that begin in one macro's text and end in another's. No program that somebody
 wrote has shown it yet; if yours does, please report it.
 
+The same programs go through each output format, not only the one they were written for: `compare.py --as elf32`.
+
 In the tables below, the word in the first column marks the programs in `tests/nasm` that show the difference. To see them:
 
     python3 tests/nasm/compare.py -v | grep '(rolx)'
@@ -40,9 +42,11 @@ program that is marked as a difference. So these tables can't go stale.
 
 ## What NASM has and npkasm hasn't
 
-- **Output formats other than `elf64` and `bin`.** There is no `elf32`, `elfx32`, `win32`, `win64`, `coff`, `macho32`,
-  `macho64`, `obj`, `as86`, `ith`, `srec` or `dbg`. 16-bit and 32-bit code can be assembled into both formats there are.
-- **STABS** debug information (`-F stabs`). `-F dwarf` writes DWARF 5; NASM writes DWARF 2 to 5 depending on its version.
+- **Output formats other than `elf64`, `elf32`, `elfx32` and `bin`.** There is no `win32`, `win64`, `coff`, `macho32`, `macho64`, `obj`,
+  `obj2`, `aout`, `aoutb`, `as86`, `ieee`, `ith`, `srec` or `dbg`.
+
+`-F stabs` writes what NASM writes. `-F dwarf`, which `-g` stands for, doesn't try to: it's DWARF 5 with a line table that knows of macros, and
+NASM's is of an older version.
 
 ## NASM writes something wrong
 
@@ -100,6 +104,7 @@ does what the source says.
 | `type-words` | `global a:foo 5` | Takes any word for a symbol's type, and ignores the rest | An error for a word that means nothing; spaces around the `:` are fine |
 | `tls-type` | `mov rax, [rel foo wrt ..gottpoff]` | Doesn't mark `foo` as thread-local, and `ld` refuses the object: "TLS definition mismatches non-TLS reference" | Marks it |
 | `wrt-number` | `call 0 wrt ..plt` | Writes no relocation | An error: `wrt` needs a symbol |
+| `sym-addend` | `dd foo+2 wrt ..sym` (elf32) | Forgets the 2 | Adds it |
 | `wrt-narrow` | `dw foo wrt ..gotpc` | Writes a 32-bit relocation into two bytes or one | An error |
 | `two-sections` | `delta equ e-$`, used in another section | Writes the relocation as if `$` were in that other section | An error |
 | `nobits-code` | An instruction in `.bss` | Leaves out the bytes, but keeps their relocations, which a linker can't apply | Leaves out both |
@@ -150,9 +155,10 @@ A source that uses one of these doesn't assemble with NASM.
 | `mib-sum` | `bndstx [rdi*8+cell+4], bnd2` | Refuses a sum with a label in it behind a scaled register that stands alone, though it takes the label and the number | Writes it |
 | `bfloat16` | `dw __bfloat16__(1.5)` | Only `__?bfloat16?__` works, though the manual gives both | Both |
 | `wrt-tpoff` | `mov rcx, [e wrt ..tpoff]` | Doesn't know `..tpoff` | An `R_X86_64_TPOFF32`, for thread-local variables of a program |
-| `wrt-here` | `mov eax, &foo wrt ..got`, with `foo` local to the file | An error or a panic | The relocation, to the local symbol |
+| `wrt-here` | `mov eax, &foo wrt ..got`, with `foo` local to the file | An error or a panic, or for `..sym` a relocation to the global symbol before it | The relocation, to the local symbol |
+| `wrt-distance` | `nop`, `dd foo-$ wrt ..got` | Takes it only where a section begins | Takes it anywhere |
 | `weak-directive` | `weak foo`, `[weak foo]` | Has no such directive; it writes `global foo:weak` | The same as `global foo:weak`, or `extern foo:weak` for a symbol that's `extern` |
-| `takes-more` | `a: b: nop`; `%ifdef %1` with nothing for the `%1`; `[zword rbx]` with `-t`; a `notrack` among other prefixes; a prefix without an instruction; `dd __float32__(1)`, without a point; `db -"a"`; a list that ends with another list, `db 2 dup (0, 3 dup (1))`, which its manual allows; `%local` without a context, or without a `%$localsize` in it; `dd x-y` where the distance is settled later | An error | What it says |
+| `takes-more` | `a: b: nop`; `%ifdef %1` with nothing for the `%1`; `[zword rbx]` with `-t`; a `notrack` among other prefixes; a prefix without an instruction; `dd __float32__(1)`, without a point; `db -"a"`; a list that ends with another list, `db 2 dup (0, 3 dup (1))`, which its manual allows; `%local` without a context, or without a `%$localsize` in it; `dd x-y` where the distance is settled later; a layout that NASM gives up looking for | An error | What it says |
 
 ## Command line and files
 
@@ -202,7 +208,7 @@ A source that uses one of these doesn't assemble with NASM.
 - npkasm warns where NASM is silent: when a 64-bit displacement is cut, when an address doesn't fit where a flat binary holds it,
   when a comparison of two numbers 2^63 or more apart gives the wrong sign, and when something at a line's end is ignored.
 - NASM's classes `directive-garbage-eol`, `forward`, `label-redef-late`, `phase`, `pragma-empty`, `pragma-na`,
-  `prefix-badmode-o64`, `prefix-bnd`, `section-alignment-rounded` and `zext-reloc` can be named, but npkasm gives no such warning: what
+  `prefix-badmode-o64`, `prefix-bnd` and `section-alignment-rounded` can be named, but npkasm gives no such warning: what
   they are about is an error, or can't happen.
 
 ## What only npkasm has

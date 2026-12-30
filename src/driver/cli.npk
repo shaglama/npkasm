@@ -10,6 +10,7 @@ use "../../.nitpick/lib/nio.npk".*;
 use "../contracts/loc.npk".*;
 use "../contracts/session.npk".*;
 use "../contracts/diag_catalog.npk".*;
+use "../contracts/formats.npk".*;
 use "../source/diag.npk".*;
 use "../source/deps.npk".*;
 use "../source/limits.npk".*;
@@ -75,12 +76,12 @@ fixed int64:OPTIONS = 72i64;
 func:opt_rows = OptRow[72]() never fails {
     pass [
         OptRow{ name: "", act: ACT_HEADING, takes: 0i64, word: "", help: "Output" },
-        OptRow{ name: "-f", act: ACT_FORMAT, takes: SHORT_ONE, word: "<bin|elf64>", help: "the output format (default bin, a flat binary)" },
+        OptRow{ name: "-f", act: ACT_FORMAT, takes: SHORT_ONE, word: "<format>", help: "the output format: bin (a flat binary, the default), elf64, elf32 (also elf) or elfx32" },
         OptRow{ name: "-o", act: ACT_OUTPUT, takes: SHORT_ONE, word: "<file>", help: "where to write it (default the input's name with .o, or with nothing for bin)" },
         OptRow{ name: "-l", act: ACT_LIST, takes: SHORT_ONE, word: "<file>", help: "write a listing too" },
         OptRow{ name: "-L", act: ACT_LISTFLAGS, takes: SHORT_ONE, word: "<flags>", help: "more in the listing: d sizes in decimal, e expanded lines, f .nolist macros too, F [list -] too, m macro calls, s single-line macros, + all of them" },
-        OptRow{ name: "-g", act: ACT_DEBUG, takes: ATTACHED, word: "[dwarf]", help: "write DWARF 5 debug information" },
-        OptRow{ name: "-F", act: ACT_DEBUG, takes: SHORT_ONE, word: "<dwarf>", help: "the format of -g; there's one" },
+        OptRow{ name: "-g", act: ACT_DEBUG, takes: ATTACHED, word: "[format]", help: "write debug information (default DWARF 5 in ELF files; nothing for a flat binary)" },
+        OptRow{ name: "-F", act: ACT_DEBUG, takes: SHORT_ONE, word: "<format>", help: "the same, in this format: dwarf or stabs" },
         OptRow{ name: "-O", act: ACT_OPTIMIZE, takes: ATTACHED, word: "<0|1|x>[v]", help: "0: long forms unless `short` or `byte` is said; 1: short immediates too; x: the shortest form that holds everywhere (default); v: say how many passes that took" },
         OptRow{ name: "--keep-all", act: ACT_KEEP, takes: 0i64, word: "", help: "leave the files there when one of them can't be finished" },
         OptRow{ name: "--gprefix", act: ACT_AFFIX, takes: LONG_ONE, word: "<text>", help: "put <text> before the names of global and extern symbols (also --prefix)" },
@@ -171,10 +172,10 @@ pub func:help_text = string() never fails {
 
 pub func:default_options = Options() never fails {
     pass Options{
-        format: OutFormat.Bin, input: "", output: "", listing: "",
+        format: OutFormat.Bin, format_name: "bin", input: "", output: "", listing: "",
         debug: false, expand_only: false, no_expansion: false, trace_macro: "",
         abi_check: true, relax_max_passes: 0i64, optimize: 2i64, show_passes: false, rel_default: false, tasm: false,
-        no_eh_frame: false, no_gnu_stack: false, debug_macros: 0i64,
+        no_eh_frame: false, no_gnu_stack: false, debug_format: DebugFormat.NoDebug, debug_name: "", debug_macros: 0i64,
         json_diag: false, messages_to: TO_STDERR, messages: "", vc_places: false, no_line: false, keep_all: false,
         debug_prefix_was: "", debug_prefix_now: "",
         gprefix: "", gpostfix: "", lprefix: "", lpostfix: "",
@@ -304,9 +305,20 @@ func:environment_words = NIL(List<string>->:words) never fails {
 
 // --- what the options do ------------------------------------------------------------
 
+func:in_lower_case = string(string:t) never fails {
+    string:out = "";
+    for (int64:i in 0i64...t.len) {
+        string:one = (string_slice(t, i, i + 1i64) ?| "") + "";
+        uint8:c = t.ptr[i];
+        if (c >= 65u8 && c <= 90u8) { int64:k = (c - 65u8) => int64; one = (string_slice("abcdefghijklmnopqrstuvwxyz", k, k + 1i64) ?| "") + ""; }
+        out = out + one;
+    }
+    pass out;
+};
+
 func:do_format = bool(Session->:s, string:value) never fails {
-    if (raw value.eq("elf64")) { s.opt.format = OutFormat.Elf64; pass true; }
-    if (raw value.eq("bin")) { s.opt.format = OutFormat.Bin; pass true; }
+    string:name = raw in_lower_case(value);
+    if (raw find_format(name, @s.opt.format)) { s.opt.format_name = move(name); pass true; }
     drop fatal(s, NO_LOC, CLI_FORMAT, value);
     pass false;
 };
@@ -382,7 +394,7 @@ func:apply_row = bool(Session->:s, OptRow[72]->:rows, int64:at, string:value) ne
         (ACT_LIST) { s.opt.listing = value + ""; },
         (ACT_LISTFLAGS) { drop list_flags(s, value); },
         (ACT_DEBUG) {
-            if (value.len > 0i64 && !(raw value.eq("dwarf"))) { pass raw wrong(s, "npkasm writes dwarf, and no other debug format: " + value); }
+            if (value.len > 0i64) { s.opt.debug_name = raw in_lower_case(value); }
             s.opt.debug = true;
         },
         (ACT_EXPAND) { s.opt.expand_only = true; },
@@ -406,7 +418,7 @@ func:apply_row = bool(Session->:s, OptRow[72]->:rows, int64:at, string:value) ne
         (ACT_DBGMAC) {
             bool:body = raw value.eq("body");
             if (!body && !(raw value.eq("call"))) { pass raw wrong(s, "--debug-macros wants call or body"); }
-            s.opt.debug_macros = is (body) : 1i64 : 0i64;
+            s.opt.debug_macros = is (body) : DEBUG_BODY : DEBUG_CALL;
         },
         (ACT_PREFIXMAP) { pass raw do_prefix_map(s, value); },
         (ACT_JSON) { s.opt.json_diag = true; },
@@ -496,6 +508,11 @@ pub func:parse_cli = int64(Session->:s, cstring[]:argv) never fails {
         }
         if (!(raw apply_row(s, @rows, at, value))) { pass CLI_WRONG; }
     }
+    // -F can come before -f, so what it asks for is looked up now.
+    if (!(raw find_debug(s.opt.format, @s.opt.debug_name, @s.opt.debug_format))) {
+        discard(raw wrong(s, s.opt.format_name + " files have no debug information in this format: " + s.opt.debug_name));
+        pass CLI_WRONG;
+    }
     pass CLI_GO;
 };
 
@@ -515,7 +532,7 @@ pub func:default_output = string(string:input, OutFormat:format) never fails {
         if (input.ptr[k] == 46u8) { dot = k; break; }
     }
     string:stem = (string_slice(input, 0i64, dot) ?| "") + "";
-    if (format != OutFormat.Bin) { stem = stem + ".o"; }
+    stem = stem + raw extension_of(format);
     // Never over the input.
     if (raw stem.eq(input)) { pass NO_NAME + ""; }
     pass stem;

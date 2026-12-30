@@ -102,6 +102,7 @@ NASM has the class; [NASM.md](NASM.md) lists the few of NASM's that npkasm never
 | `user` | on | [MAC-022](#npkasm-mac-022) |
 | `warn-stack-empty` | on | [SYN-018](#npkasm-syn-018) |
 | `zeroing` | on | [SYN-007](#npkasm-syn-007) |
+| `zext-reloc` | on | [REL-010](#npkasm-rel-010) |
 
 ## Defects
 
@@ -139,11 +140,11 @@ nop
 
 ### NPKASM-CLI-003
 
-**npkasm writes elf64 and bin, and no other format** (error)
+**npkasm writes bin, elf64, elf32 and elfx32, and no other format** (error)
 
-`-f elf64` writes an object file for a Linux linker, and `-f bin` a flat binary.
+`-f elf64` writes an object file for a Linux linker, and `-f bin` a flat binary; `npkasm -h` lists the others.
 
-With `-f elf32`:
+With `-f a.out`:
 
 ```nasm
 nop
@@ -1880,6 +1881,18 @@ With `-f elf64 -w+all`:
 ```nasm
 extern other
 dq other - $
+```
+
+### NPKASM-REL-010
+
+**this format has addresses of 32 bits, so the upper half of this one is zero** (warning `zext-reloc`)
+
+`elf32` addresses have 32 bits. A wider field gets one all the same, and zeros above it.
+
+With `-f elf32`:
+
+```nasm
+start: dq start
 ```
 
 ## Output

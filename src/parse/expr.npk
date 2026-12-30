@@ -14,6 +14,7 @@ mod:expr;
 use "../contracts/handles.npk".*;
 use "../contracts/loc.npk".*;
 use "../contracts/session.npk".*;
+use "../contracts/formats.npk".*;
 use "../contracts/tokens.npk".*;
 use "../contracts/encoder_spec.npk".*;
 use "../contracts/ast.npk".*;
@@ -849,9 +850,9 @@ pub func:parse_number = bool(Session->:s, List<Tok>->:toks, int64->:pos, int64:s
 
 // Which of the words behind `wrt` this is, or -1. Here letter case counts.
 pub func:wrt_word = int64(Session->:s, Tok:t) never fails {
-    string[7]:names = ["..got", "..plt", "..gotpc", "..gotoff", "..sym", "..gottpoff", "..tpoff"];
+    string[8]:names = ["..got", "..plt", "..gotpc", "..gotoff", "..sym", "..gottpoff", "..tpoff", "..tlsie"];
     string:said = raw tok_text(s, t);
-    for (int64:i in 0i64...7i64) { if (raw said.eq(names[i])) { pass i; } }
+    for (int64:i in 0i64...8i64) { if (raw said.eq(names[i])) { pass i; } }
     pass 0i64 - 1i64;
 };
 
@@ -862,8 +863,8 @@ pub func:parse_wrt = WrtKind(Session->:s, List<Tok>->:toks, int64->:pos, int64:s
     <-pos += 1i64;
     Tok:what = raw peek(toks, <-pos, stop);
     if ((<-pos) < stop) { <-pos += 1i64; }
-    if (s.opt.format == OutFormat.Bin) { drop err(s, t.loc, OUT_NOT_IN_BIN, "wrt"); pass WrtKind.None; }
-    WrtKind[7]:kinds = [WrtKind.Got, WrtKind.Plt, WrtKind.GotPc, WrtKind.GotOff, WrtKind.Sym, WrtKind.GotTpOff, WrtKind.TpOff];
+    if (raw is_flat(s.opt.format)) { drop err(s, t.loc, OUT_NOT_IN_BIN, "wrt"); pass WrtKind.None; }
+    WrtKind[8]:kinds = [WrtKind.Got, WrtKind.Plt, WrtKind.GotPc, WrtKind.GotOff, WrtKind.Sym, WrtKind.GotTpOff, WrtKind.TpOff, WrtKind.TlsIe];
     int64:i = raw wrt_word(s, what);
     if (i >= 0i64) { pass kinds[i]; }
     drop err(s, what.loc, REL_REFUSED, raw tok_text(s, what));

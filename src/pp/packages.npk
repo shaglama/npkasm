@@ -66,7 +66,7 @@ func:package_text = string(int64:i) never fails {
         pass "%define ilog2(x) (__?ilog2e?__(x))\n%define ilog2e(x) (__?ilog2e?__(x))\n%define ilog2w(x) (__?ilog2w?__(x))\n%define ilog2f(x) (__?ilog2f?__(x))\n%define ilog2c(x) (__?ilog2c?__(x))\n%define ilog2fw(x) (__?ilog2w?__(x))\n%define ilog2cw(x) (__?ilog2w?__(x) * 0 + __?ilog2c?__(x))\n";
     }
     if (i == 3i64) {
-        pass "[default rel]\n%idefine ptr __?masm_ptr?__\n%idefine offset\n%idefine tbyte tword\n%idefine flat __?masm_flat?__\n%idefine st(n) st %+ n\n%imacro proc 0-1+.nolist\n%00:\n%endmacro\n%imacro endp 0-1+.nolist\n%ifdef %00\n%endif\n%endmacro\n%imacro segment 0-1+.nolist\n[segment %00 %1]\n%endmacro\n%imacro ends 0-1+.nolist\n%ifdef %00\n%endif\n%endmacro\n%imacro end 0-1+.nolist\n%endmacro\n";
+        pass "[default rel]\n%idefine ptr __?masm_ptr?__\n%idefine offset\n%idefine tbyte tword\n%idefine flat __?masm_flat?__\n%idefine st(n) st %+ n\n%imacro proc 0-1+.nolist\n%ifnempty %00\n%00:\n%endif\n%endmacro\n%imacro endp 0-1+.nolist\n%ifdef %00\n%endif\n%endmacro\n%imacro segment 0-1+.nolist\n[segment %00 %1]\n%endmacro\n%imacro ends 0-1+.nolist\n%ifdef %00\n%endif\n%endmacro\n%imacro end 0-1+.nolist\n%endmacro\n";
     }
     if (i == 5i64) {
         // A, B and C are 0xAA, 0xCC and 0xF0 in the last operand of these.
