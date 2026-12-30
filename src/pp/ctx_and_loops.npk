@@ -37,6 +37,13 @@ pub func:conds_active = bool(Session->:s) never fails {
     pass s.conds.count == 0i64 || s.conds[s.conds.count - 1i64].active;
 };
 
+// Whether a line of the %if family matters for its first word alone: an %if
+// in a part that's left out, and an %elif behind the branch that was taken.
+pub func:is_idle = bool(Session->:s, int64:word) never fails {
+    if (word < PW_IF || (raw conds_active(s))) { pass false; }
+    pass word < PW_ELIF || !(raw parent_active(s)) || s.conds[s.conds.count - 1i64].taken;
+};
+
 func:parent_active = bool(Session->:s) never fails {
     pass s.conds.count <= 1i64 || s.conds[s.conds.count - 2i64].active;
 };
@@ -126,7 +133,14 @@ func:all_names = bool(Session->:s, List<Tok>->:toks, bool:variables) never fails
 // `spaced` says that a space stands behind them, and `called` that it's a
 // function that asks, as %isdef( ) does.
 pub func:test_holds = bool(Session->:s, int64:code, List<Tok>->:toks, Loc:loc, bool:spaced, bool:called) never fails {
-    if (code % 2i64 != 0i64) { pass !(raw test_holds(s, code - 1i64, toks, loc, spaced, called)); }
+    List<Tok>:args = raw take_toks(s);
+    bool:yes = raw test_with(s, code - code % 2i64, toks, loc, spaced, called, @args);
+    drop give_toks(s, move(args));
+    pass yes == (code % 2i64 == 0i64);
+};
+
+// The same for a test without an n, `args` being an empty list to use.
+func:test_with = bool(Session->:s, int64:code, List<Tok>->:toks, Loc:loc, bool:spaced, bool:called, List<Tok>->:args) never fails {
     int64:test = code / 2i64;
     if (test == TEST_DEF) { pass raw any_defined(s, toks); }
     if (test == TEST_DEFALIAS) {
@@ -146,19 +160,18 @@ pub func:test_holds = bool(Session->:s, int64:code, List<Tok>->:toks, Loc:loc, b
         }
         pass false;
     }
-    List<Tok>:args = raw list_init::<Tok>(16i64);
     if (test == TEST_ENV) {
         // It's %!HOME's name that's asked about, and not what it holds.
         for (int64:i in 0i64...(<-toks).count) {
             Tok:t = (<-toks)[i];
-            if (t.kind == TokKind.PpName) { drop list_push(@args, t); } else { drop expand_tokens(s, toks, i, 1i64, @args, false); }
+            if (t.kind == TokKind.PpName) { drop list_push(args, t); } else { drop expand_tokens(s, toks, i, 1i64, args, false); }
         }
-    } else { drop expand_tokens(s, toks, 0i64, (<-toks).count, @args, spaced); }
-    int64:n = args.count;
+    } else { drop expand_tokens(s, toks, 0i64, (<-toks).count, args, spaced); }
+    int64:n = (<-args).count;
     if (test == TEST_ENV) {
-        if (!(raw all_names(s, @args, true))) { pass false; }
+        if (!(raw all_names(s, args, true))) { pass false; }
         for (int64:i in 0i64...n) {
-            Tok:t = args[i];
+            Tok:t = (<-args)[i];
             if (!(raw is_clean(s, t))) { pass false; }
             int64:skip = is (t.kind == TokKind.PpName && s.text[t.text_off] == 33u8) : 1i64 : 0i64;
             int64:at = 0i64;
@@ -171,7 +184,7 @@ pub func:test_holds = bool(Session->:s, int64:code, List<Tok>->:toks, Loc:loc, b
     }
     if (test == TEST_DIRECTIVE) {
         if (n == 0i64) { pass false; }
-        Tok:t = args[0i64];
+        Tok:t = (<-args)[0i64];
         if (t.kind != TokKind.PpName) { pass raw is_directive(s, t); }
         int64:word = raw tok_word(s, t);
         pass word != PW_NONE && !(raw unknown_test(word));
@@ -182,61 +195,68 @@ pub func:test_holds = bool(Session->:s, int64:code, List<Tok>->:toks, Loc:loc, b
         // behind it neither side is like any other. A second comma counts
         // only when both sides are the same up to there, as in NASM.
         int64:comma = 0i64;
-        while (comma < n && args[comma].kind != TokKind.Comma) decreases n - comma { comma += 1i64; }
+        while (comma < n && (<-args)[comma].kind != TokKind.Comma) decreases n - comma { comma += 1i64; }
         if (comma >= n) {
             drop err(s, loc, MAC_SYNTAX, "%ifidn wants two things with a comma between");
             pass false;
         }
         int64:same = 0i64;
-        while (same < comma && comma + 1i64 + same < n && args[comma + 1i64 + same].kind != TokKind.Comma &&
-               raw same_tokens(s, @args, same, 1i64, comma + 1i64 + same, 1i64, test == TEST_IDNI)) decreases comma - same { same += 1i64; }
+        while (same < comma && comma + 1i64 + same < n && (<-args)[comma + 1i64 + same].kind != TokKind.Comma &&
+               raw same_tokens(s, args, same, 1i64, comma + 1i64 + same, 1i64, test == TEST_IDNI)) decreases comma - same { same += 1i64; }
         int64:next = comma + 1i64 + same;
-        bool:open = is (comma > 0i64) : args[comma].space_before : !called;
-        if (next < n && args[next].kind == TokKind.Comma && (same < comma || (open && !args[next].space_before))) {
+        bool:open = is (comma > 0i64) : (<-args)[comma].space_before : !called;
+        if (next < n && (<-args)[next].kind == TokKind.Comma && (same < comma || (open && !(<-args)[next].space_before))) {
             drop err(s, loc, MAC_SYNTAX, "%ifidn wants one comma, and here's another");
             pass false;
         }
-        if (args[comma].space_before || s.space_after) { pass false; }
+        if ((<-args)[comma].space_before || s.space_after) { pass false; }
         if (comma == 0i64) { pass called && n == 1i64; }
-        pass raw same_tokens(s, @args, 0i64, comma, comma + 1i64, n - comma - 1i64, test == TEST_IDNI);
+        pass raw same_tokens(s, args, 0i64, comma, comma + 1i64, n - comma - 1i64, test == TEST_IDNI);
     }
     // These three look at what comes first.
     if (test == TEST_NUM) {
         int64:at = 0i64;
-        while (at < n && (args[at].kind == TokKind.Minus || args[at].kind == TokKind.Plus)) decreases n - at { at += 1i64; }
-        pass at < n && (args[at].kind == TokKind.Number || (args[at].kind == TokKind.BadNum && !(raw is_bcd(s, args[at]))));
+        while (at < n && ((<-args)[at].kind == TokKind.Minus || (<-args)[at].kind == TokKind.Plus)) decreases n - at { at += 1i64; }
+        pass at < n && ((<-args)[at].kind == TokKind.Number || ((<-args)[at].kind == TokKind.BadNum && !(raw is_bcd(s, (<-args)[at]))));
     }
-    if (test == TEST_STR) { pass n > 0i64 && args[0i64].kind == TokKind.Str; }
-    if (test == TEST_ID) { pass n > 0i64 && (args[0i64].kind == TokKind.Ident || args[0i64].kind == TokKind.Reg); }
+    if (test == TEST_STR) { pass n > 0i64 && (<-args)[0i64].kind == TokKind.Str; }
+    if (test == TEST_ID) { pass n > 0i64 && ((<-args)[0i64].kind == TokKind.Ident || (<-args)[0i64].kind == TokKind.Reg); }
     if (test == TEST_TOKEN) { pass n == 1i64; }
     if (test == TEST_EMPTY) { pass n == 0i64; }
-    if ((test == TEST_USABLE || test == TEST_USING) && (n == 0i64 || (args[0i64].kind != TokKind.Ident && args[0i64].kind != TokKind.Str))) {
+    if ((test == TEST_USABLE || test == TEST_USING) && (n == 0i64 || ((<-args)[0i64].kind != TokKind.Ident && (<-args)[0i64].kind != TokKind.Str))) {
         drop err(s, loc, MAC_SYNTAX, "a package's name was wanted here");
         pass false;
     }
-    if ((test == TEST_USABLE || test == TEST_USING || (test == TEST_FILE && n > 0i64 && args[0i64].kind == TokKind.Str)) && n > 1i64) {
-        drop err(s, args[1i64].loc, MAC_TRAILING, "");
+    if ((test == TEST_USABLE || test == TEST_USING || (test == TEST_FILE && n > 0i64 && (<-args)[0i64].kind == TokKind.Str)) && n > 1i64) {
+        drop err(s, (<-args)[1i64].loc, MAC_TRAILING, "");
         n = 1i64;
     }
-    if (test == TEST_USABLE) { pass n >= 1i64 && (raw package_of(s, args[0i64])) >= 0i64; }
+    if (test == TEST_USABLE) { pass n >= 1i64 && (raw package_of(s, (<-args)[0i64])) >= 0i64; }
     if (test == TEST_USING) {
-        int64:pk = is (n >= 1i64) : raw package_of(s, args[0i64]) : 0i64 - 1i64;
+        int64:pk = is (n >= 1i64) : raw package_of(s, (<-args)[0i64]) : 0i64 - 1i64;
         pass pk >= 0i64 && (s.packages & (1i64 << pk)) != 0i64;
     }
     if (test == TEST_FILE) {
-        if (n == 0i64 || args[0i64].kind != TokKind.Str) { drop err(s, loc, MAC_SYNTAX, "%iffile wants a file name in quotes"); pass false; }
-        if (!(raw is_clean(s, args[0i64]))) { pass false; }
+        if (n == 0i64 || (<-args)[0i64].kind != TokKind.Str) { drop err(s, loc, MAC_SYNTAX, "%iffile wants a file name in quotes"); pass false; }
+        if (!(raw is_clean(s, (<-args)[0i64]))) { pass false; }
         string:content = "";
         string:opened = "";
-        pass raw find_and_read(s, NO_STR, raw tok_text(s, args[0i64]), @content, @opened);
+        pass raw find_and_read(s, NO_STR, raw tok_text(s, (<-args)[0i64]), @content, @opened);
     }
     // %if itself.
-    pass (raw eval_rest(s, @args, loc, false)) != 0u64;
+    pass (raw eval_rest(s, args, loc, false)) != 0u64;
 };
 
 // The line from `from` on, without its Newline, as a list of its own.
 pub func:rest_of = List<Tok>(PpState->:pp, int64:from) never fails {
     List<Tok>:out = raw list_init::<Tok>(16i64);
+    for (int64:i in from...pp.line.count - 1i64) { drop list_push(@out, pp.line[i]); }
+    pass move(out);
+};
+
+// The same in a list that has to go back, with `give_toks`.
+func:rest_taken = List<Tok>(Session->:s, PpState->:pp, int64:from) never fails {
+    List<Tok>:out = raw take_toks(s);
     for (int64:i in from...pp.line.count - 1i64) { drop list_push(@out, pp.line[i]); }
     pass move(out);
 };
@@ -258,13 +278,14 @@ pub func:do_cond = NIL(Session->:s, PpState->:pp, int64:word) never fails {
         bool:live = raw conds_active(s);
         if (live) {
             drop splice_line(s, @pp.line, @pp.work);
-            List<Tok>:toks = raw rest_of(pp, 1i64);
+            List<Tok>:toks = raw rest_taken(s, pp, 1i64);
             if (raw unknown_test(word)) {
                 // None of its branches is the right one.
                 drop err(s, loc, MAC_DIRECTIVE, raw tok_text(s, pp.line[0i64]));
                 live = false;
             } else if (raw report_outside(s, @toks)) { live = false; }
             else { keep = raw test_holds(s, word - PW_IF, @toks, loc, pp.line[pp.line.count - 1i64].space_before, false); }
+            drop give_toks(s, move(toks));
         }
         drop list_push(@s.conds, CondFrame{ active: keep, taken: keep || !live, had_else: false, include_depth: s.include_depth, loc: loc });
         pass NIL;
@@ -293,12 +314,13 @@ pub func:do_cond = NIL(Session->:s, PpState->:pp, int64:word) never fails {
         // The line was read while its branch was dead: finish reading it.
         s.conds[top].active = true;
         drop splice_line(s, @pp.line, @pp.work);
-        List<Tok>:toks = raw rest_of(pp, 1i64);
+        List<Tok>:toks = raw rest_taken(s, pp, 1i64);
         if (raw unknown_test(word)) {
             drop err(s, loc, MAC_DIRECTIVE, raw tok_text(s, pp.line[0i64]));
             s.conds[top].taken = true;
         } else if (raw report_outside(s, @toks)) { s.conds[top].taken = true; }
         else { keep = raw test_holds(s, word - PW_ELIF, @toks, loc, pp.line[pp.line.count - 1i64].space_before, false); }
+        drop give_toks(s, move(toks));
     }
     s.conds[top].active = keep;
     if (keep) { s.conds[top].taken = true; }

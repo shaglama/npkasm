@@ -417,6 +417,12 @@ pub fixed int64:AUX_STABSTR = 2i64;
 #[derive(Copy)]
 pub struct:OldPlace = { bool:known; bool:plain; uint64:value; SecId:sec; };
 
+// What the preprocessor asked of layout when `stmt` was the next statement,
+// and what it was told: the source only has to be read again when a later
+// pass has another answer.
+#[derive(Copy)]
+pub struct:Ask = { int64:stmt; SecId:sec; ExprId:e; Value:answer; };
+
 // Something to warn of, if the line it's on turns out to be read at all.
 #[derive(Copy)]
 pub struct:LexNote = { int64:code; Loc:loc; };
@@ -430,6 +436,7 @@ pub struct:Session = {
     NioW:err;
     NioW:out;
     int64:errors;
+    int64:unsaid;               // messages that `silent` has kept back
     int64:warnings;
     bool:stopped;               // too many errors, or one nothing can follow
     bool:broken_output;         // a message couldn't be written
@@ -454,6 +461,11 @@ pub struct:Session = {
     List<uint64>:early_sizes;   // each section's size as far as it's laid out,
     int64:early_next;           // which is up to this statement
     bool:told;                  // it was told something
+    List<Ask>:asks;             // each time it was
+    bool:asked;                 // it has been since this was last false
+    bool:always_read;           // it was told something that isn't there
+    bool:answers_hold;          // the pass under way has found no other answers so far
+    int64:passes_left;          // how many more there can be, whoever makes them
     List<OldPlace>:olds;        // by name; from the last reading of the source, if there was one
     List<OldPlace>:places;      // by symbol; what this one says to the next
     bool:counts_below;          // a `times`, `dup` or resb goes by names from further down
@@ -533,6 +545,7 @@ pub struct:Session = {
     List<int64>:sym_pieces;     // and that each symbol is in, and each statement, under subsections_via_symbols
     List<int64>:stmt_pieces;
     bool:gave_up;               // the quick way through an expression led nowhere
+    List<List<Tok>>:spare;      // token lists nobody uses just now, with the room they've grown to
     List<RegTerm>:reg_terms;    // the registers of the address being parsed
     List<ExprId>:hint_sums;     // the sums in it that lose the hint unless they come to 0
     bool:hint_waits;            // whether such sums are noted there, or lose it at once
@@ -619,14 +632,14 @@ pub struct:Session = {
 pub func:new_session = Session(move Options:opt) never fails {
     Session:s = Session{
         opt: move(opt), err: raw nio_stderr(), out: raw nio_stdout(),
-        errors: 0i64, warnings: 0i64, stopped: false, broken_output: false,
+        errors: 0i64, unsaid: 0i64, warnings: 0i64, stopped: false, broken_output: false,
         defect: false, silent: false,
         clock_read: false, clock: 0i64, clock_shift: 0i64, no_aliases: false, real_names: raw list_init::<StrId>(1i64),
         no_dollar_hex: false,
         warn_sets: raw list_init::<uint8>(32i64), warn_set: 0i64, warn_stack: raw list_init::<int64>(4i64),
         warn_marks: raw list_init::<WarnMark>(4i64), warn_cursor: 0i64,
         early_sizes: raw list_init::<uint64>(8i64), early_next: 1i64,
-        told: false, olds: raw list_init::<OldPlace>(1i64), places: raw list_init::<OldPlace>(1i64),
+        told: false, asks: raw list_init::<Ask>(1i64), asked: false, always_read: false, answers_hold: true, passes_left: 0i64, olds: raw list_init::<OldPlace>(1i64), places: raw list_init::<OldPlace>(1i64),
         counts_below: false, placing: false, equ_now: raw list_init::<Value>(1i64), as_is: false, reshaped: 0i64,
         unsettled: false, last_reading: false, holding: false, held: raw list_init::<uint8>(64i64), let_out: 0i64, heard: 0i64,
         message_bytes: raw list_init::<uint8>(1i64), deps: raw list_init::<StrId>(4i64), expanded: raw list_init::<uint8>(64i64),
@@ -661,7 +674,7 @@ pub func:new_session = Session(move Options:opt) never fails {
         sections: raw list_init::<Section>(8i64),
         cpu: CPU_ANY + CPU_FLAGS, decos: raw list_init::<Deco>(8i64), eval_moves: false, gave_up: false,
         piece: 0i64, sym_pieces: raw list_init::<int64>(0i64), stmt_pieces: raw list_init::<int64>(0i64),
-        reg_terms: raw list_init::<RegTerm>(8i64), hint_sums: raw list_init::<ExprId>(2i64), hint_waits: false, order_sums: raw list_init::<ExprId>(2i64), hint: HINT_NONE, hint_reg: NO_REG, nesting: 0i64,
+        spare: raw list_init::<List<Tok>>(8i64), reg_terms: raw list_init::<RegTerm>(8i64), hint_sums: raw list_init::<ExprId>(2i64), hint_waits: false, order_sums: raw list_init::<ExprId>(2i64), hint: HINT_NONE, hint_reg: NO_REG, nesting: 0i64,
         agains: raw list_init::<Again>(4i64),
         stmts: raw list_init::<Stmt>(1024i64),
         insns: raw list_init::<StoredInsn>(1024i64),

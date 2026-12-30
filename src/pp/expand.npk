@@ -30,6 +30,20 @@ use "./expr_eval.npk".*;
 use "./functions.npk".*;
 use "./listed.npk".*;
 
+// An empty list for tokens, and what to do with it afterwards. A long list
+// has its room from the system and gives it back there; these keep theirs,
+// for the macros' lines ask for lists all the time.
+pub func:take_toks = List<Tok>(Session->:s) never fails {
+    if (s.spare.count == 0i64) { pass raw list_init::<Tok>(32i64); }
+    pass raw list_pop(@s.spare);
+};
+
+pub func:give_toks = NIL(Session->:s, move List<Tok>:done) never fails {
+    drop list_clear(@done);
+    drop list_push(@s.spare, move(done));
+    pass NIL;
+};
+
 // --- tokens as text ---------------------------------------------------------------
 
 pub func:is_wordy = bool(TokKind:k) never fails {
@@ -261,9 +275,25 @@ pub func:tok_id = StrId(Session->:s, Tok:t) never fails {
     pass raw intern_at(s, t.text_off, t.text_len);
 };
 
+// A number that isn't negative, as decimal digits onto the end of the pool.
+pub func:push_decimal = NIL(Session->:s, int64:n) never fails {
+    int64:tens = 1i64;
+    while (n / tens >= 10i64) decreases n / tens { tens = tens * 10i64; }
+    while (tens > 0i64) decreases tens {
+        drop list_push(@s.text, (n / tens % 10i64 + 48i64) =>! uint8);
+        tens = tens / 10i64;
+    }
+    pass NIL;
+};
+
 // ..@<n>.<name>: what a %%name or a %$name is called in the symbol table.
 pub func:serial_name = StrId(Session->:s, int64:serial, int64:off, int64:len) never fails {
-    int64:at = raw add_text(s, `..@&{serial}.`);
+    int64:at = s.text.count;
+    drop list_push(@s.text, 46u8);
+    drop list_push(@s.text, 46u8);
+    drop list_push(@s.text, 64u8);
+    drop push_decimal(s, serial);
+    drop list_push(@s.text, 46u8);
     for (int64:i in 0i64...len) { drop list_push(@s.text, s.text[off + i]); }
     StrId:id = raw intern_at(s, at, s.text.count - at);
     if (s.names[id.i].at != at) { drop list_truncate(@s.text, at); }
@@ -604,7 +634,7 @@ pub func:do_define = NIL(Session->:s, List<Tok>->:toks, bool:eager, bool:ci) nev
         body_at = raw parse_params(s, toks, body_at + 1i64, ntoks, @d);
         if (body_at < 0i64) { pass NIL; }
     }
-    List<Tok>:body = raw list_init::<Tok>(16i64);
+    List<Tok>:body = raw take_toks(s);
     for (int64:i in body_at...ntoks) {
         Tok:bt = (<-toks)[i];
         if (d.params_count > 0i64 && (bt.kind == TokKind.Ident || bt.kind == TokKind.Reg)) {
@@ -623,7 +653,7 @@ pub func:do_define = NIL(Session->:s, List<Tok>->:toks, bool:eager, bool:ci) nev
     if (eager) {
         // A space that something left in front counts; the one behind the
         // macro's name doesn't.
-        List<Tok>:now = raw list_init::<Tok>(16i64);
+        List<Tok>:now = raw take_toks(s);
         if (body.count > 0i64) { body[0i64].space_before = false; }
         drop list_push(@now, raw trace(d.loc, TRACE_SPACE));
         drop expand_tokens(s, @body, 0i64, body.count, @now, false);
@@ -633,10 +663,12 @@ pub func:do_define = NIL(Session->:s, List<Tok>->:toks, bool:eager, bool:ci) nev
         }
         if (s.space_after || (spaced && now.count > 0i64) || (body.count > 0i64 && now.count == 0i64)) { drop list_push(@now, raw trace(d.loc, TRACE_SPACE)); }
         drop enter_single(s, d, @now);
+        drop give_toks(s, move(now));
     } else {
         if (spaced && body.count > 0i64) { drop list_push(@body, raw trace(d.loc, TRACE_SPACE)); }
         drop enter_single(s, d, @body);
     }
+    drop give_toks(s, move(body));
     pass NIL;
 };
 
@@ -984,7 +1016,7 @@ pub func:call_single = NIL(Session->:s, MacroId:mid, Tok:t, List<Tok>->:src, Lis
     }
     // The arguments as their parameters ask for them. With a ! one is just
     // as written.
-    List<Tok>:bare = raw list_init::<Tok>(16i64);
+    List<Tok>:bare = raw take_toks(s);
     List<bool>:ends = raw list_init::<bool>(4i64);
     bool:space = false;
     for (int64:a in 0i64...nargs) {
@@ -1008,7 +1040,7 @@ pub func:call_single = NIL(Session->:s, MacroId:mid, Tok:t, List<Tok>->:src, Lis
     // The body with the arguments in it. The macro is off already while they
     // are expanded for a parameter that wants that.
     s.macros[mid.i].active = true;
-    List<Tok>:sub = raw list_init::<Tok>(16i64);
+    List<Tok>:sub = raw take_toks(s);
     for (int64:k in 0i64...d.body_count) {
         Tok:b = s.macro_tokens[d.body_first + k];
         if (b.kind == TokKind.Param && b.num >= 1u64 && (b.num =>! int64) <= d.params_count) {
@@ -1037,6 +1069,8 @@ pub func:call_single = NIL(Session->:s, MacroId:mid, Tok:t, List<Tok>->:src, Lis
     }
     s.macros[mid.i].active = false;
     drop expand_result(s, mid, @sub, 0i64, sub.count, dst, t, within);
+    drop give_toks(s, move(sub));
+    drop give_toks(s, move(bare));
     pass NIL;
 };
 
@@ -1140,7 +1174,7 @@ func:push_arg = NIL(Session->:s, List<Tok>->:src, int64:from, int64:len, bool:sp
         for (int64:j in 0i64...len) { drop list_push(sub, (<-src)[from + j]); }
         open = spaced;
     } else {
-        List<Tok>:now = raw list_init::<Tok>(8i64);
+        List<Tok>:now = raw take_toks(s);
         drop expand_tokens(s, src, from, len, @now, spaced);
         bool:led = now.count > 0i64 && now[0i64].space_before;
         bool:ends = s.space_after;
@@ -1164,6 +1198,7 @@ func:push_arg = NIL(Session->:s, List<Tok>->:src, int64:from, int64:len, bool:sp
             for (int64:j in 0i64...now.count) { drop list_push(sub, now[j]); }
             open = ends;
         }
+        drop give_toks(s, move(now));
     }
     if ((<-sub).count > start) {
         Tok:t = (<-sub)[start];
@@ -1184,6 +1219,7 @@ pub func:eval_rest = uint64(Session->:s, List<Tok>->:toks, Loc:loc, bool:strict)
     if (n == 0i64) { drop err(s, loc, MAC_SYNTAX, "an expression was wanted here"); pass 0u64; }
     drop list_push(toks, raw end_tok(loc));
     int64:exprs = s.exprs.count;
+    int64:asks = s.asks.count;
     int64:pos = 0i64;
     s.pp_expr = true;
     ExprId:e = raw parse_expr(s, toks, @pos, n, 0i64);
@@ -1196,7 +1232,7 @@ pub func:eval_rest = uint64(Session->:s, List<Tok>->:toks, Loc:loc, bool:strict)
         if (got.class == ValueClass.Abs) { v = got.bits; }
         else { drop err(s, loc, EXP_CLASSES, "a number was wanted here"); }
     }
-    drop list_truncate(@s.exprs, exprs);
+    if (s.asks.count == asks) { drop list_truncate(@s.exprs, exprs); }
     drop list_truncate(toks, n);
     pass v;
 };
@@ -1304,9 +1340,9 @@ pub func:expand_back = NIL(Session->:s, List<Tok>->:src, int64:first, int64:coun
         lead += 1i64;
     }
     if (lead == count) { pass NIL; }
-    List<Tok>:tail = raw list_init::<Tok>(count - lead + 8i64);      // what's done, the last token first
-    List<Tok>:call = raw list_init::<Tok>(8i64);
-    List<Tok>:made = raw list_init::<Tok>(8i64);
+    List<Tok>:tail = raw take_toks(s);      // what's done, the last token first
+    List<Tok>:call = raw take_toks(s);
+    List<Tok>:made = raw take_toks(s);
     bool:nothing = false;       // the argument being gone through has come to nothing so far
     bool:open = false;          // there's a space at the very end
     bool:parted = false;        // ... or was, between a %+ and what came to nothing
@@ -1390,6 +1426,9 @@ pub func:expand_back = NIL(Session->:s, List<Tok>->:src, int64:first, int64:coun
         if (t.kind != TokKind.Trace) { drop list_push(dst, t); }
     }
     if (open) { drop list_push(dst, raw trace(NO_LOC, TRACE_SPACE)); }
+    drop give_toks(s, move(made));
+    drop give_toks(s, move(call));
+    drop give_toks(s, move(tail));
     pass NIL;
 };
 
@@ -1427,7 +1466,7 @@ func:paste = bool(Session->:s, List<Tok>->:line, int64:floor) never fails {
         drop list_truncate(line, at);
         pass true;
     }
-    List<Tok>:out = raw list_init::<Tok>(n - at);
+    List<Tok>:out = raw take_toks(s);
     for (int64:k in at...n) { drop list_push(@out, (<-line)[k]); }
     drop list_truncate(line, at);
     bool:names = false;
@@ -1464,6 +1503,7 @@ func:paste = bool(Session->:s, List<Tok>->:line, int64:floor) never fails {
             drop list_push(line, raw joined_word(s, left, right));
         } else { drop read_again(s, line, left, right); }
     }
+    drop give_toks(s, move(out));
     pass names;
 };
 
@@ -1479,7 +1519,7 @@ pub func:settle = NIL(Session->:s, List<Tok>->:line) never fails {
         at += 1i64;
     }
     if (at >= n) { pass NIL; }
-    List<Tok>:out = raw list_init::<Tok>(n - at);
+    List<Tok>:out = raw take_toks(s);
     for (int64:k in at...n) { drop list_push(@out, (<-line)[k]); }
     drop list_truncate(line, at);
     for (int64:k in 0i64...out.count) {
@@ -1490,6 +1530,7 @@ pub func:settle = NIL(Session->:s, List<Tok>->:line) never fails {
             drop list_push(line, raw joined_word(s, last, out[k]));
         } else { drop read_again(s, line, last, out[k]); }
     }
+    drop give_toks(s, move(out));
     pass NIL;
 };
 
@@ -1533,10 +1574,13 @@ pub func:expand_tokens = NIL(Session->:s, List<Tok>->:src, int64:first, int64:co
     bool:space = raw ends_joining(dst, floor, spaced || s.space_after);
     int64:left = ROUNDS;
     int64:done = 0i64;
+    if (!(raw paste(s, dst, floor))) { s.space_after = space; pass NIL; }
     // What %+ made is read again, and can hold a %+ of its own.
-    while (left > 0i64 && raw paste(s, dst, floor)) decreases left {
+    List<Tok>:again = raw take_toks(s);
+    bool:more = true;
+    while (left > 0i64 && more) decreases left {
         left -= 1i64;
-        List<Tok>:again = raw list_init::<Tok>(16i64);
+        drop list_clear(@again);
         for (int64:k in floor...(<-dst).count) { drop list_push(@again, (<-dst)[k]); }
         done += again.count;
         if (left == 0i64 || done > TOKENS_AGAIN || s.text.count - texts > TEXT_AT_ONCE) {
@@ -1548,7 +1592,9 @@ pub func:expand_tokens = NIL(Session->:s, List<Tok>->:src, int64:first, int64:co
         drop expand_into(s, @again, 0i64, again.count, dst);
         space = raw ends_joining(dst, floor, space || s.space_after);
         if (raw same_places(@again, dst, floor)) { break; }     // there was nothing in it
+        more = raw paste(s, dst, floor);
     }
+    drop give_toks(s, move(again));
     s.space_after = space;
     pass NIL;
 };

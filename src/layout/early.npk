@@ -30,6 +30,7 @@ use "./relax.npk".*;
 // The preprocessor is told where something is.
 pub func:tell_place = NIL(Session->:s) never fails {
     s.told = true;
+    s.asked = true;
     s.holding = true;
     pass NIL;
 };

@@ -233,8 +233,16 @@ pub func:next_line = bool(Session->:s, PpState->:pp) never fails {
         pp.frames[top].cursor = last;
         s.list_here = s.listing_on && !fr.quiet;
         if (s.list_here) { drop list_body_line(s, top, s.macro_tokens[last - 1i64].loc); }
-        if (!(raw conds_active(s)) && (raw tok_word(s, s.macro_tokens[fr.cursor])) < PW_ELSE &&
-            !(s.opt.tasm && raw needs_no_percent(s, s.macro_tokens[fr.cursor]))) { continue; }
+        int64:word = is (raw conds_active(s)) : PW_NONE : raw tok_word(s, s.macro_tokens[fr.cursor]);
+        if (!(raw conds_active(s)) && word < PW_ELSE && !(s.opt.tasm && raw needs_no_percent(s, s.macro_tokens[fr.cursor]))) { continue; }
+        if (raw is_idle(s, word)) {
+            // What stands behind it isn't read.
+            Tok:first = s.macro_tokens[fr.cursor];
+            drop list_push(@pp.line, first);
+            Tok:end_tok = s.macro_tokens[last - 1i64];
+            drop list_push(@pp.line, end_tok);
+            pass true;
+        }
         s.tokens_made += last - fr.cursor;
         if (fr.call >= 0i64) { drop read_with_params(s, pp, fr.call, fr.cursor, last); }
         else { for (int64:k in fr.cursor...last) { drop list_push(@pp.line, s.macro_tokens[k]); } }
@@ -1082,9 +1090,12 @@ func:do_assign = NIL(Session->:s, PpState->:pp, bool:ci) never fails {
         drop err(s, loc, MAC_SYNTAX, "%assign wants a name and a number");
         pass NIL;
     }
-    List<Tok>:value = raw expanded_rest(s, pp, 2i64);
+    List<Tok>:value = raw take_toks(s);
+    int64:count = pp.line.count - 3i64;
+    if (count > 0i64) { drop expand_tokens(s, @pp.line, 2i64, count, @value, false); }
     int64:errors = s.errors;
     uint64:v = raw eval_rest(s, @value, loc, false);
+    drop give_toks(s, move(value));
     if (s.errors != errors) { pass NIL; }
     drop set_number(s, raw define_name(s, pp.line[1i64]), ci, v, pp.line[1i64].loc);
     pass NIL;
@@ -1511,6 +1522,30 @@ func:define_builtins = NIL(Session->:s) never fails {
 
 // Assembles the files in order: the driver puts the command line's
 // defines first, then preincludes, then the main file.
+// Whether nothing but its first two words' places can be asked for once a
+// line is done: a test, an %assign, a %rotate.
+func:leaves_no_places = bool(Session->:s, PpState->:pp) never fails {
+    if (pp.line[0i64].kind != TokKind.PpName || s.opt.listing.len > 0i64) { pass false; }
+    int64:word = raw tok_word(s, pp.line[0i64]);
+    pass word >= PW_IF || word == PW_ELSE || word == PW_ENDIF || word == PW_ASSIGN || word == PW_IASSIGN || word == PW_ROTATE;
+};
+
+// Takes such a line's places back: there were `exps` expansions and `origins`
+// tokens' places before it. The line itself is the first one, when it came
+// out of a macro. There can be millions of these.
+func:forget_places = NIL(Session->:s, int64:exps, int64:origins) never fails {
+    int64:keep = exps;
+    int64:places = origins;
+    if (s.exps.count > exps && s.exps[exps].body.v != NO_LOC.v) {
+        keep += 1i64;
+        if (s.exps[exps].count > 2i64) { s.exps[exps].count = 2i64; }
+        places += s.exps[exps].count;
+    }
+    if (s.exps.count > keep) { drop list_truncate(@s.exps, keep); }
+    if (s.exp_origins.count > places) { drop list_truncate(@s.exp_origins, places); }
+    pass NIL;
+};
+
 pub func:assemble = NIL(Session->:s, List<FileId>->:files) never fails {
     drop define_builtins(s);
     for (int64:f in 0i64...(<-files).count) {
@@ -1524,7 +1559,15 @@ pub func:assemble = NIL(Session->:s, List<FileId>->:files) never fails {
             arg_first: raw list_init::<int64>(16i64), arg_count: raw list_init::<int64>(16i64), spaced: false };
         s.include_depth = 0i64;
         drop read_from(s, @pp, (<-files)[f], false);
-        while (!s.stopped && raw next_line(s, @pp)) unbounded { drop process_line(s, @pp); }
+        while (!s.stopped) unbounded {      // each turn reads a line
+            int64:exps = s.exps.count;
+            int64:origins = s.exp_origins.count;
+            int64:said = s.diag_records.count;
+            if (!(raw next_line(s, @pp))) { break; }
+            bool:passes = raw leaves_no_places(s, @pp);
+            drop process_line(s, @pp);
+            if (passes && said == s.diag_records.count) { drop forget_places(s, exps, origins); }
+        }
     }
     s.listing_on = false;
     if (s.in_proc.i != 0i64) {

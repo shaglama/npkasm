@@ -313,7 +313,9 @@ func:place = int64(Session->:s, List<int64>->:lengths, uint8:how) never fails {
         s.sections[i].size = 0u64;
     }
     s.placing = true;
+    int64:asked = 0i64;
     for (int64:i in 1i64...s.stmts.count) {
+        if (asked < s.asks.count && !(raw still_so(s, @asked, i))) { s.answers_hold = false; }
         Stmt:st = s.stmts[i];
         s.piece = raw piece_of(s, i);
         uint64:cur = s.sections[st.sec.i].size;
@@ -338,6 +340,7 @@ func:place = int64(Session->:s, List<int64>->:lengths, uint8:how) never fails {
         }
         s.sections[st.sec.i].size = cur + size;
     }
+    if (asked < s.asks.count && !(raw still_so(s, @asked, s.stmts.count))) { s.answers_hold = false; }
     s.placing = false;
     s.piece = 0i64;
     for (int64:i in 0i64...s.sections.count) { if (s.sections[i].size != sizes[i]) { moved += 1i64; } }
@@ -403,16 +406,23 @@ pub func:layout = NIL(Session->:s) never fails {
     s.piece = 0i64;
     if (!s.told) { for (int64:i in 0i64...s.syms.count) { s.syms[i].known = false; } }
     if (s.told) {
-        // One more pass, to see whether anything moves. If it does, what the
-        // preprocessor was told doesn't hold, and the next pass has to
-        // begin with reading the source.
-        for (int64:i in 0i64...s.syms.count) { drop list_push(@s.places, raw place_now(s, SymId{ i: i })); }
+        // One more pass, to see whether anything moves, and so on while
+        // something does. When it makes what the preprocessor was told
+        // untrue, the next pass has to begin with reading the source.
         for (int64:i in 0i64...s.sections.count) { s.sections[i].size = s.early_sizes[i]; }
-        int64:moved = raw place(s, @lengths, 0u8);
+        int64:moved = 1i64;
+        while (moved > 0i64) decreases s.passes_left {
+            drop list_clear(@s.places);
+            for (int64:i in 0i64...s.syms.count) { drop list_push(@s.places, raw place_now(s, SymId{ i: i })); }
+            s.answers_hold = true;
+            moved = raw place(s, @lengths, 0u8);
+            if (s.stopped) { s.silent = false; pass NIL; }
+            s.passes_left -= 1i64;
+            if (moved > 0i64 && (s.always_read || s.by_symbols || !s.answers_hold || s.passes_left <= 0i64)) { break; }
+        }
         s.silent = false;
-        if (s.stopped) { pass NIL; }
         if (moved > 0i64) {
-            if (!s.last_reading) { s.unsettled = true; pass NIL; }
+            if (s.passes_left > 0i64) { s.unsettled = true; pass NIL; }
             drop err(s, NO_LOC, LAY_UNSETTLED, "");
         }
         drop check_symbols(s);

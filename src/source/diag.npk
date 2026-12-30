@@ -149,7 +149,7 @@ func:say = NIL(Session->:s, DiagSeverity:severity, Loc:loc, int64:code, string:d
 };
 
 pub func:err = NIL(Session->:s, Loc:loc, int64:code, string:detail) never fails {
-    if (s.stopped || s.silent) { pass NIL; }
+    if (s.stopped || s.silent) { s.unsaid += 1i64; pass NIL; }
     DiagSeverity:severity = raw diag_severity(code);
     if (severity == DiagSeverity.Note) { drop say(s, severity, loc, code, detail); pass NIL; }
     if (severity == DiagSeverity.Warning) {
