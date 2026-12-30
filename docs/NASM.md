@@ -1,7 +1,8 @@
 # npkasm next to NASM
 
-npkasm aims to be a drop-in replacement for NASM 3.01 for x86 code in flat binaries and in the objects of Linux, Windows, macOS, DOS, OS/2 and older Unix systems: the same source, the
-same command line, and the same file, byte for byte. This page lists where the two part, and why.
+npkasm targets NASM 3.01 for x86 flat binaries and object files. This page describes known differences in the
+source language, command line, diagnostics and output. For build instructions and examples, start with the
+[README](../README.md).
 
 - [How close it is](#how-close-it-is)
 - [What NASM has and npkasm hasn't](#what-nasm-has-and-npkasm-hasnt)
@@ -15,34 +16,34 @@ same command line, and the same file, byte for byte. This page lists where the t
 
 ## How close it is
 
-The rule is that npkasm does what NASM does. A difference stays only when NASM's way gives a program that doesn't do what
-its source says, when NASM crashes, or when npkasm can take more than NASM without changing what NASM takes.
+The tests compare the files produced by both assemblers and check known differences explicitly. For ELF
+comparisons they turn off npkasm's automatic `.note.GNU-stack`. They also account for COFF timestamps and
+differences in the text of diagnostics. Debug information has separate checks because the DWARF versions differ.
 
-**Real projects** come out the same, byte for byte: every file that NASM takes of FFmpeg, dav1d, x264, SVT-AV1, libvpx, openh264, libjpeg-turbo,
-BoringSSL, Intel's isa-l, isa-l_crypto and ipsec-mb, Syslinux, the FreeDOS kernel and MikeOS. That's code for all processors from the 8086 to those with
-AVX-512, and much of it is made by the macros of `x86inc.asm`. The objects are the same, and so are the listings but for the words of the messages. So is
-libaom for Linux; of its files for Windows, 13 differ by `coff-text`, below.
-
-Five suites compare the two tools with each other, and look at the whole output and at the warnings:
+The real-project suite uses pinned versions of FFmpeg, dav1d, x264, SVT-AV1, libvpx, OpenH264, libjpeg-turbo,
+BoringSSL, ISA-L, ISA-L_crypto, Intel IPsec MB, Syslinux, the FreeDOS kernel and MikeOS. It tests selected
+sources and output formats. Files both tools reject, such as fragments meant for inclusion, are counted separately.
 
 | Suite | What it compares |
 |---|---|
 | [tests/nasm](../tests/nasm) | Thousands of small programs, one behaviour each: the preprocessor, data, sections, symbols, addresses, layout |
-| [tests/real.py](../tests/real.py) | Those projects, each at a commit of its own: 1,336 files, or with `--all` every one |
+| [tests/real.py](../tests/real.py) | Objects, listings and warnings from the 14 projects above. `--all` adds slower cases and formats |
+| [tests/command_line.py](../tests/command_line.py) | Options, filenames, make dependencies and file handling |
 | [tests/diff_nasm.py](../tests/diff_nasm.py) | Random instructions in 16, 32 and 64-bit code, from every row of the instruction table, and random programs |
 | [tests/diff_macros.py](../tests/diff_macros.py) | Random programs for the preprocessor: joined words, macros in macros, contexts, strings, calls with too few arguments and loose braces |
 | [tests/at17_list.py](../tests/at17_list.py) | Listings, line by line, with each set of `-L` flags |
 
-If a program of yours comes out differently, and the difference isn't in the tables below, please report it.
+If you find an unlisted difference, please [report it](https://github.com/shaglama/npkasm/issues) with
+the smallest source that reproduces it, both version strings, the command lines and the observed outputs.
 
-The same programs go through each output format, not only the one they were written for: `compare.py --as elf32`.
+To try the small programs in another format, run `python3 tests/nasm/compare.py --as elf32`.
 
 In the tables below, the word in the first column marks the programs in `tests/nasm` that show the difference. To see them:
 
     python3 tests/nasm/compare.py -v | grep '(rolx)'
 
 The suite fails when a word has no program, when a program uses a word that isn't here, and when the two tools agree on a
-program that is marked as a difference. So these tables can't go stale.
+program that is marked as a difference.
 
 ## What NASM has and npkasm hasn't
 
@@ -50,8 +51,9 @@ program that is marked as a difference. So these tables can't go stale.
   `mov ax, seg a`, forgets how big a common symbol is, and leaves out the distance of a short jump to another file. There is nothing there to be compatible with.
 - **The output format `dbg`**, a trace of what goes on inside NASM. It shows the numbers of NASM's own tables, which no other program has.
 
-`-F stabs`, `-F cv8` for Windows and `-F borland` for `obj` and `obj2` write what NASM writes, but for the assembler's name. `-F dwarf`, which `-g` stands for, doesn't try to: it's DWARF 5 with a line table that knows of macros, and
-NASM's is of an older version. With `--debug-macros=body` each address belongs to the line that NASM gives it.
+`-F stabs`, `-F cv8` for Windows and `-F borland` for `obj` and `obj2` target NASM's records, apart from the
+assembler's name and the cases listed below. The default for ELF and Mach-O with `-g` is DWARF 5.
+NASM uses an older version. Use `--debug-macros=body` for NASM-style line numbers inside macros.
 
 ## NASM writes something wrong
 
@@ -218,26 +220,28 @@ A source that uses one of these doesn't assemble with NASM.
 
 ## Command line and files
 
-- **Exit code.** NASM ends with 1 for every failure. npkasm ends with 1 when the source has errors, 2 when the command line is
-  wrong or a file can't be read or written, and 3 for a defect in npkasm itself.
-- **`.note.GNU-stack`.** npkasm adds this empty section to an ELF object. Without it a linker makes the program's stack
-  executable, or warns. `--no-gnu-stack` leaves it out, and then the file is NASM's, byte for byte. An object that
-  has the section already is left as it is.
-- **After errors** the output of an earlier run is deleted, as NASM does it, so that nothing goes on with it. `--keep-all` leaves it there.
-- **The source** is never written over. NASM refuses only an `-o` or `-l` spelled as the source is: `-o ./a.asm a.asm` destroys it.
+- **Exit codes.** npkasm returns 1 for source errors, 2 for command-line errors, an unreadable main input or a
+  failure writing output, and 3 for an internal failure. See [Running it](MANUAL.md#running-it).
+- **`.note.GNU-stack`.** npkasm adds an empty section to ELF objects unless the source supplies one.
+  `--no-gnu-stack` disables the automatic section. How a missing section affects the resulting program depends on the linker.
+- **After errors** npkasm normally removes stale output. `--keep-all` disables that cleanup.
+- **File aliases.** npkasm refuses to write over an input, including an include, binary input or response file
+  it has read. This covers symbolic links and hard links to regular files. Two outputs must also be distinct.
 - **`-E`** says which lines come from `--before`, `-D` and `-P`; NASM counts them to line 0 of the source. It keeps `align`, `struc` and `%use smartalign`, which NASM
   replaces with what its macros make of them. And it follows `bits`, `default`, `float` and `section`, so that `%if __BITS__ == 64` goes the way it goes without `-E`; in
-  NASM `__BITS__` is 0 then. What it prints assembles to the same bytes as the source, with both tools.
-- **Include files** are looked for as NASM does it: from the current folder, then in each `-I` folder. If the file is in none of
-  them, npkasm also looks next to the file that asks for it.
+  NASM `__BITS__` is 0 then. [tests/nasm/printed.py](../tests/nasm/printed.py) checks round trips through `-E`.
+- **Include files and `incbin`** are sought in the current directory, then in each `-I` directory. If none of
+  these contains the file, npkasm also looks beside the file that asks for it. This applies to
+  [dependency scans](MANUAL.md#dependencies) too. `%iffile` and `%isfile` test the path as given.
 - **Limits.** `--limit-*` and `%pragma limit` have NASM's names, and `--limit-macro-levels` (10000), `--limit-mmacros` (100000) and
   `--limit-rep` (1000000) its numbers. npkasm adds `--limit-include-depth` (64), `--limit-source-bytes` (1 GiB),
-  `--limit-output-bytes` (2 GiB) and `--limit-errors` (100). `--limit-macro-tokens` is 268435456 rather than 10000000.
+  `--limit-output-bytes` (2³¹−1 bytes) and `--limit-errors` (100). `--limit-macro-tokens` defaults to 268435456.
   `--limit-eval`, `--limit-lines` and `--limit-stalled-passes` do nothing, because npkasm has no such limits. A number that can't be
   read is an error, as in `--limit-rep=zz`. `%rep`s inside each other may come to 16777216 turns together, or to `--limit-rep` if
   that's more; macros of one line can stand 4000 deep in each other's arguments, and those of one line may go over 16777216
   tokens together; a call has at most 4 million tokens as arguments.
-- **Sizes.** A section or a file of 2 GiB or more is an error.
+- **Sizes.** The output limit applies to each section and to the complete output file including headers,
+  debug information and any conversion to Intel Hex or S-records. A section or file of 2 GiB or more is always an error.
 - **`[map]`.** The report has NASM's words, columns and numbers. NASM writes without end when `[map symbols]` meets a section
   name of more than 65 characters; npkasm writes the name and goes on.
 - **A disk that's full**, or a folder that can't be written to, is an error for every file npkasm writes: the output, the listing, the

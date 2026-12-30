@@ -167,7 +167,7 @@ nop
 
 **the output would have the source's own name, and gets another** (warning `other`)
 
-Without `-o`, the output is named after the source without its ending. A source without one would be overwritten, so the output is `nasm.out`.
+The [default output name](MANUAL.md#output-formats) would match the source, for example with `-f bin plain` or `-f elf64 input.o`. npkasm uses `nasm.out` instead. Pick a distinct path with `-o`.
 
 ```nasm
 nop

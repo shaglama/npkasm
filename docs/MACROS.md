@@ -1,8 +1,8 @@
-# The clear guide to npkasm's macros
+# A guide to npkasm macros
 
-npkasm has NASM's macro language, down to its corner cases, and [chapter 5 of NASM's manual](https://www.nasm.us/doc/nasm05.html) is the
-reference for both. This guide is about the part that a reference leaves out: when things happen, in what order, and why a macro does
-something else than it seems to say. Then it shows what npkasm adds, and ends with twelve recipes.
+This guide explains when macros expand, how to inspect the results and how to use npkasm's extensions.
+It ends with twelve working examples. For the full NASM syntax see [chapter 5 of NASM's manual](https://www.nasm.us/doc/nasm05.html)
+and the [compatibility notes](NASM.md).
 
 - [Two times](#two-times)
 - [Macros of one line](#macros-of-one-line)
@@ -21,7 +21,7 @@ something else than it seems to say. Then it shows what npkasm adds, and ends wi
 - [`%proc`](#proc) *(npkasm)*
 - [The cookbook](#the-cookbook)
 
-*(npkasm)* marks what NASM doesn't have. The rest assembles to the same bytes with both.
+*(npkasm)* marks extensions. [The example tests](../tests/doc_examples.py) compare the other assembly blocks with NASM.
 
 ## Two times
 
@@ -208,7 +208,7 @@ Arguments are separated by commas. Spaces around them go, and braces hold one wi
 | `%iftoken text` | It's a single word |
 | `%ifctx name` | The top [context](#contexts) has that name |
 | `%ifenv name` | The environment has that variable; `%!name` is what's in it |
-| `%iffile "name"` | There's such a file to include |
+| `%iffile "name"` | The path exists as given, without an include search |
 | `%ifdirective name` | The assembler has such a directive |
 | `%ifusable name`, `%ifusing name` | A [package](#files-and-packages) is there, or is in use |
 
@@ -304,8 +304,23 @@ Functions stand in the middle of a line, and can stand in each other:
 
 ## Files and packages
 
-`%include "file"` reads another file in its place, from the current folder or one named with `-I`. To let it be included twice without harm, put it between
-`%ifndef file_inc`, `%define file_inc` and `%endif`.
+`%include "file"` reads another source file at this point. For a relative name, npkasm looks in the working
+directory, then in the `-I` directories in order, then beside the file containing the directive. That last
+step is an npkasm extension. `incbin` uses the same search for binary data. Use `%require "file"` to read a
+file once, or use a guard around its contents with `%ifndef file_inc`, `%define file_inc` and `%endif`.
+
+- `%iffile "name"` and `%isfile("name")` test the path as given. A directory also counts.
+- `%pathsearch("name")` searches the working directory and `-I` directories. It returns the original name on a miss.
+- `%realpath("name")` returns the absolute path of an existing file, resolving symbolic links.
+- `%depend` adds a name to the [make dependencies](MANUAL.md#dependencies) without reading the file.
+  The function form also returns the name, so you can use it in an expression.
+
+```nasm bin
+%depend "generated.h"
+db %depend("asset.bin"), 0
+```
+
+Both names appear in the dependency rule. The binary contains the string `asset.bin` followed by a zero byte.
 
 `%use name` reads a package that comes with the assembler:
 
@@ -331,7 +346,7 @@ Functions stand in the middle of a line, and can stand in each other:
 | `__?NASM_VERSION_ID?__`, `__?NASM_MAJOR?__` ... | 3.01, the version whose language this is |
 
 `%line n file` changes what `__?LINE?__` and the messages say, for sources that a program writes. `%clear` forgets macros, `%aliases off` ignores those of `%defalias`, and
-`%pragma limit rep 5000` and the like set [limits](MANUAL.md#limits). `%require "file"` is an `%include` that does nothing the second time.
+`%pragma limit rep 5000` and the like set [limits](MANUAL.md#limits).
 
 ## Finding out what a macro does
 
@@ -342,8 +357,9 @@ Functions stand in the middle of a line, and can stand in each other:
       emits `push 3 + two`
     [end trace push2]
 
-An error inside a macro names the line in the body, and then each call that led there. `%error`, `%warning` and `%note` are yours to use in the same way, and `%fatal` stops
-at once.
+For an error inside a macro the main location is the outermost call. With [`--json-diag`](MANUAL.md#warnings-and-errors),
+`macroTrace` records the call and body locations from the innermost expansion out. You can issue your own
+`%error`, `%warning` and `%note` messages. `%fatal` stops preprocessing.
 
 ## Traps
 
@@ -407,7 +423,8 @@ reader: in the body it's still `%1` and `%2`.
 
 ## `%proc`
 
-*(npkasm)* A function between `%proc` and `%endproc` is followed along all its branches while it's assembled:
+*(npkasm)* Use `%proc` and `%endproc` for System V AMD64 functions. You write the instructions, including
+the prologue and epilogue. The assembler checks the paths through the function and can emit unwind information.
 
 ```nasm npkasm
         extern mix
@@ -423,19 +440,26 @@ reader: in the body it's still `%1` and `%2`.
 %endproc
 ```
 
-It makes `hash_buf` a global symbol with a function's type and size, and checks that
+`hash_buf` becomes a global function symbol. The return address accounts for 8 bytes at entry. The two pushes
+add 16 bytes and `sub rsp, 8` brings the depth to 32, a multiple of 16 at `call mix`. The instructions after
+the call undo those changes. `saves` lists the callee-saved registers the function saves. The optional
+`locals N` annotation records a byte count. It doesn't allocate space or check how much you reserved.
 
-- the stack is at a multiple of 16 bytes at each `call` ([ABI-001](DIAGNOSTICS.md#npkasm-abi-001)); `%callalign n` in front of a call says another number,
-- `rbx`, `rbp` and `r12` to `r15` are what they were at each `ret` or jump to another function ([ABI-002](DIAGNOSTICS.md#npkasm-abi-002)),
-- the stack is as deep at a label whichever way one gets there, and empty at the end.
+- At each call the checker tests the frame depth against 16 bytes ([ABI-001](DIAGNOSTICS.md#npkasm-abi-001)).
+  Put `%callalign 32` immediately before a call to check for a multiple of 32 instead. The byte count must be positive.
+- At returns and tail calls, `rsp`, `rbx`, `rbp` and `r12` through `r15` must be restored
+  ([ABI-002](DIAGNOSTICS.md#npkasm-abi-002)).
+- Before an indirect jump, list the possible targets with `%jumps_to .left, .right`. The checker follows both
+  paths, treats jumps out of the procedure as tail calls and reports unknown targets ([ABI-006](DIAGNOSTICS.md#npkasm-abi-006)).
 
-`saves` lists the registers that the function puts on the stack. After a jump through a register or a table, `%jumps_to a, b` says where it can go. What goes wrong is a warning; `--abi-check=error`
-makes it an error, and `--abi-check=off` stops the checking.
+`--abi-check=warn` is the default. Use `--abi-check=error` to fail the build on warnings or `--abi-check=off` to
+silence the findings. If the checker loses track of the frame address, it cannot describe the stack for
+unwinding. That is an error even in warning mode.
 
-For each `%proc` there's also unwind information in `.eh_frame`, for each of its instructions: a debugger can walk up the stack from anywhere, and a C++ exception can pass through.
-`%proc name nounwind` or `--no-eh-frame` leaves it out.
-
-`%proc` follows `push`, `pop`, `call`, `ret`, `leave`, and what adds to `rsp` or `rbp`. It doesn't know what else is in a register, or whether memory below `rsp` is in use.
+For `elf64` and `elfx32` the assembler writes `.eh_frame` so a debugger can walk the stack and a C++ exception can
+pass through the function. Use `%proc name nounwind` to omit the record for one function or `--no-eh-frame`
+to omit the section. The checker tracks common stack and frame-pointer operations. It cannot infer the values
+of arbitrary registers or detect every use of the red zone below `rsp`.
 
 ## The cookbook
 
