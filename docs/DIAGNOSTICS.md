@@ -1898,9 +1898,9 @@ dq other - $
 
 ### NPKASM-REL-010
 
-**this format has addresses of 32 bits, so the upper half of this one is zero** (warning `zext-reloc`)
+**an address has fewer bits than this in this format, so the upper ones are zero** (warning `zext-reloc`)
 
-`elf32` addresses have 32 bits. A wider field gets one all the same, and zeros above it.
+`elf32` addresses have 32 bits, and where a segment begins has 16 in `obj`. A wider field gets one all the same, and zeros above it.
 
 With `-f elf32`:
 
