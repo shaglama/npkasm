@@ -1911,7 +1911,7 @@ nop
 
 ### NPKASM-OUT-002
 
-**this has no place in a flat binary** (error)
+**the output format has no place for this** (error)
 
 A flat binary has no symbols and no relocations: every address has to be known.
 

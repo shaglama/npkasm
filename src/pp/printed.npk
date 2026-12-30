@@ -60,7 +60,7 @@ pub func:print_line = NIL(Session->:s, List<Tok>->:line) never fails {
     // Directives have their brackets, as NASM's have once its macros of
     // those names are done with them.
     int64:kw = raw keyword(s, (<-line)[0i64]);
-    bool:bare = kw >= KW_SECTION && kw < KW_ALIGNMODE && kw != KW_ALIGN && kw != KW_ALIGNB &&
+    bool:bare = (kw >= KW_SECTION && kw < KW_ALIGNMODE || kw >= KW_SAFESEH) && kw != KW_ALIGN && kw != KW_ALIGNB &&
                 (n < 2i64 || (<-line)[1i64].kind != TokKind.Colon);
     if (bare) { drop list_push(@s.expanded, 91u8); }
     else if ((<-line)[0i64].space_before) { drop list_push(@s.expanded, 32u8); }

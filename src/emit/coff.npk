@@ -1,0 +1,308 @@
+// The writer of COFF objects: win64 and win32 for Microsoft's linkers, and
+// coff for DJGPP's, which counts distances from another place and knows less
+// of sections. The file is NASM's: the header, a header for each section,
+// then each section's bytes with its relocations right behind, and the
+// symbols. The addends stand in the fields.
+//
+// NASM writes the time into the header unless it's told `--reproducible`;
+// npkasm always leaves it 0.
+
+mod:coff;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../contracts/formats.npk".*;
+use "../source/intern.npk".*;
+use "../source/diag.npk".*;
+use "../parse/stmt.npk".*;
+use "./debug_sections.npk".*;
+use "./bytes.npk".*;
+use "./objects.npk".*;
+
+fixed int64:HEAD = 20i64;               // the file's header,
+fixed int64:SECTION_HEAD = 40i64;       // a section's,
+fixed int64:RELOC = 10i64;              // a relocation,
+fixed int64:SYMBOL = 18i64;             // and a symbol or what's added to one
+
+fixed uint64:CLASS_EXTERNAL = 2u64;
+fixed uint64:CLASS_STATIC   = 3u64;
+fixed uint64:CLASS_FILE     = 103u64;
+fixed uint64:SEC_ABSOLUTE   = 0FFFFhexu64;
+fixed uint64:SEC_DEBUG      = 0FFFEhexu64;
+fixed uint64:TYPE_FUNCTION  = 020hexu64;
+
+fixed uint64:SXDATA       = 0200hexu64;         // a section's traits
+fixed uint64:MORE_RELOCS  = 01000000hexu64;     // the count doesn't fit, and stands in the first relocation
+
+func:reloc_type = uint64(OutFormat:format, AsmRelocKind:k) never fails {
+    if (format == OutFormat.Win64) {
+        pick (k) {
+            (AsmRelocKind.Abs64)      { pass 1u64; },
+            (AsmRelocKind.Abs32)      { pass 2u64; },
+            (AsmRelocKind.Abs32S)     { pass 2u64; },
+            (AsmRelocKind.ImageRel32) { pass 3u64; },
+            (AsmRelocKind.Pc32)       { pass 4u64; },
+            (AsmRelocKind.SecIdx16)   { pass 10u64; },
+            (AsmRelocKind.SecRel32)   { pass 11u64; },
+            (*)                       { pass 0u64; }
+        }
+    }
+    pick (k) {
+        (AsmRelocKind.Abs32)      { pass 6u64; },
+        (AsmRelocKind.Abs32S)     { pass 6u64; },
+        (AsmRelocKind.ImageRel32) { pass 7u64; },
+        (AsmRelocKind.SecIdx16)   { pass 10u64; },
+        (AsmRelocKind.SecRel32)   { pass 11u64; },
+        (AsmRelocKind.Pc32)       { pass 20u64; },
+        (*)                       { pass 0u64; }
+    }
+};
+
+// The checksum of a COMDAT section's bytes: a CRC-32 that begins with 0 and isn't inverted at the end.
+func:checksum = uint64(List<uint8>->:bytes) never fails {
+    uint32:sum = 0u32;
+    for (int64:i in 0i64...(<-bytes).count) {
+        sum = sum ^ ((<-bytes)[i] => uint32);
+        for (int64:k in 0i64...8i64) {
+            discard(k);
+            sum = is ((sum & 1u32) != 0u32) : (sum >> 1u32) ^ 0EDB88320hexu32 : sum >> 1u32;
+        }
+    }
+    pass sum => uint64;
+};
+
+// A name of up to 8 bytes, or where in the strings a longer one is. Those of sections say that in digits.
+func:put_name = NIL(List<uint8>->:out, List<uint8>->:strings, string:name, bool:section) never fails {
+    if (name.len <= 8i64) {
+        drop app_text(out, name);
+        drop app_zeros(out, 8i64 - name.len);
+        pass NIL;
+    }
+    int64:at = (<-strings).count;
+    drop app_text(strings, name);
+    drop app_u8(strings, 0u8);
+    if (!section) {
+        drop app_u32(out, 0u64);
+        drop app_u32(out, at =>! uint64);
+        pass NIL;
+    }
+    string:digits = `&{at}`;
+    drop app_u8(out, 47u8);
+    for (int64:i in 0i64...7i64 - digits.len) { drop app_u8(out, 48u8); discard(i); }
+    drop app_text(out, digits);
+    pass NIL;
+};
+
+func:put_symbol = NIL(List<uint8>->:out, List<uint8>->:strings, string:name, uint64:value, uint64:section,
+                      uint64:typ, uint64:class, uint8:more) never fails {
+    drop put_name(out, strings, name, false);
+    drop app_u32(out, value);
+    drop app_u16(out, section);
+    drop app_u16(out, typ);
+    drop app_u8(out, class =>! uint8);
+    drop app_u8(out, more);
+    pass NIL;
+};
+
+// A section as the file has it: one of the source's, or a made one.
+#[derive(Copy)]
+struct:Part = { int64:sec; int64:aux; int64:relocs; int64:symbol; };
+
+func:traits_of = uint64(Session->:s, int64:sec) never fails {
+    uint64:t = s.sections[sec].traits;
+    if (t == SXDATA) { pass t; }        // the linker reads it, and it goes nowhere
+    // DJGPP's sections only say it when the source does.
+    if (s.opt.format == OutFormat.Coff && !s.sections[sec].asked_align) { pass t; }
+    int64:align = s.sections[sec].align;
+    uint64:code = 1u64;
+    while (align > 1i64 && code < 14u64) decreases align { align = align / 2i64; code += 1u64; }
+    pass t | (code << 20u64);
+};
+
+// Which section, counted from 1, has the COMDAT symbol that an associative one goes with.
+func:companion = uint64(Session->:s, List<int64>->:written, int64:sec) never fails {
+    if (s.sections[sec].comdat != PICK_ASSOCIATIVE) { pass 0u64; }
+    for (int64:k in 0i64...(<-written).count) {
+        int64:i = (<-written)[k];
+        if (s.sections[i].comdat != 0i64 && s.sections[i].comdat != PICK_ASSOCIATIVE && s.sections[i].comdat_name.i == s.sections[sec].comdat_name.i) {
+            pass (s.aux_sections.count + k + 1i64) =>! uint64;
+        }
+    }
+    drop err(s, s.sections[sec].loc, SYN_UNDEFINED, raw name_of(s, s.syms[s.sections[sec].comdat_name.i].name) + ", the section this one goes with");
+    pass 0u64;
+};
+
+pub func:emit_coff = NIL(Session->:s, FileId:main_file) never fails {
+    List<int64>:written = raw written_sections(s);
+    int64:own_symbols = s.sym_order.count;
+    for (int64:k in 0i64...written.count) {
+        if (s.sections[written[k]].comdat != 0i64) { drop define_comdat(s, SecId{ i: written[k] }, NO_SYM); }
+    }
+    FixupOrder:order = raw fixup_order(s);
+    List<Part>:parts = raw list_init::<Part>(written.count + s.aux_sections.count);
+    List<int64>:number = raw list_init::<int64>(s.sections.count);      // a section's in the file, from 1
+    for (int64:i in 0i64...s.sections.count) { drop list_push(@number, 0i64); discard(i); }
+    // Debug information comes first, as in NASM.
+    for (int64:a in 0i64...s.aux_sections.count) {
+        int64:n = 0i64;
+        for (int64:k in 0i64...s.aux_fixups.count) { if (s.aux_fixups[k].aux_sec == a) { n += 1i64; } }
+        drop list_push(@parts, Part{ sec: 0i64, aux: a, relocs: n, symbol: 0i64 });
+    }
+    for (int64:k in 0i64...written.count) {
+        int64:i = written[k];
+        drop list_push(@parts, Part{ sec: i, aux: 0i64 - 1i64, relocs: order.to[i] - order.from[i], symbol: 0i64 });
+        number[i] = parts.count;
+    }
+    if (parts.count > 65279i64) { drop err(s, NO_LOC, OUT_SECTIONS, ""); pass NIL; }
+
+    // The symbols: the file, the sections, one that stands for no section, and the source's.
+    List<uint8>:strings = raw list_init::<uint8>(256i64);
+    drop app_u32(@strings, 0u64);
+    List<uint8>:heads = raw list_init::<uint8>(parts.count * SECTION_HEAD);
+    List<uint8>:table = raw list_init::<uint8>(1024i64);
+    int64:count = 2i64;
+    drop put_symbol(@table, @strings, ".file", 0u64, SEC_DEBUG, 0u64, CLASS_FILE, 1u8);
+    string:path = is (s.opt.reproducible) : "" : raw apply_debug_prefix_map(s, raw name_of(s, s.files[main_file.i].path));
+    for (int64:i in 0i64...SYMBOL) { drop app_u8(@table, is (i < path.len) : path.ptr[i] : 0u8); }
+    for (int64:k in 0i64...parts.count) { parts[k].symbol = count + 2i64 * k; }
+    int64:sections_at = table.count;
+    count += 2i64 * parts.count;
+    drop app_zeros(@table, 2i64 * SYMBOL * parts.count);    // written once the names' places in the strings are settled
+    drop put_symbol(@table, @strings, ".absolut", 0u64, SEC_ABSOLUTE, 0u64, CLASS_STATIC, 0u8);
+    int64:nowhere = count;              // what a relocation to a plain address names
+    count += 1i64;
+    List<int64>:index = raw list_init::<int64>(s.syms.count);
+    for (int64:i in 0i64...s.syms.count) { drop list_push(@index, 0i64); discard(i); }
+
+    // Section headers come first in the file, and so do their names in the strings.
+    uint64:next = (HEAD + SECTION_HEAD * parts.count) =>! uint64;
+    for (int64:k in 0i64...parts.count) {
+        Part:p = parts[k];
+        bool:made = p.aux >= 0i64;
+        string:name = is (made) : s.aux_sections[p.aux].name + "" : raw name_of(s, s.sections[p.sec].name);
+        bool:empty = !made && s.sections[p.sec].sec_type == 8i64;
+        uint64:size = is (made) : s.aux_sections[p.aux].bytes.count =>! uint64 : s.sections[p.sec].size;
+        uint64:traits = is (made) : s.aux_sections[p.aux].flags : raw traits_of(s, p.sec);
+        bool:many = p.relocs > 65535i64;
+        if (many) { traits = traits | MORE_RELOCS; }
+        drop put_name(@heads, @strings, name, true);
+        drop app_u64(@heads, 0u64);
+        drop app_u32(@heads, size);
+        drop app_u32(@heads, is (empty) : 0u64 : next);
+        if (!empty) { next = next + size; }
+        drop app_u32(@heads, is (empty) : 0u64 : next);
+        drop app_u32(@heads, 0u64);
+        drop app_u16(@heads, is (many) : 65535u64 : p.relocs =>! uint64);
+        drop app_u16(@heads, 0u64);
+        drop app_u32(@heads, traits);
+        if (!empty) { next = next + ((p.relocs + (is (many) : 1i64 : 0i64)) * RELOC) =>! uint64; }
+        if (next > 2147483647u64) { drop fatal(s, NO_LOC, LAY_TOO_BIG, ""); pass NIL; }
+    }
+
+    bool:feat = false;
+    for (int64:k in 0i64...s.sym_order.count + 1i64) {
+        // Behind the source's own symbols comes a word on exception handlers: that those there are
+        // stand in .sxdata. Then come the COMDAT symbols of sections without a label.
+        if (k == own_symbols && s.opt.format == OutFormat.Win32 && !feat) {
+            drop put_symbol(@table, @strings, "@feat.00", 1u64, SEC_ABSOLUTE, 0u64, CLASS_STATIC, 0u8);
+            count += 1i64;
+        }
+        if (k == s.sym_order.count) { break; }
+        SymId:id = s.sym_order[k];
+        AsmSym:sym = s.syms[id.i];
+        SymPlace:p = raw symbol_place(s, id);
+        uint64:section = 0u64;
+        pick (p.at) {
+            (Whereabouts.Nowhere)   { continue; },
+            (Whereabouts.Outside)   { },
+            (Whereabouts.Common)    { p.value = sym.value; },
+            (Whereabouts.InSection) { section = number[p.sec.i] =>! uint64; },
+            (Whereabouts.Number)    { section = SEC_ABSOLUTE; }
+        }
+        string:name = raw full_name(s, sym);
+        if (raw name.eq("@feat.00")) { feat = true; }
+        index[id.i] = count;
+        drop put_symbol(@table, @strings, name, p.value, section, is (sym.typ == 2u8) : TYPE_FUNCTION : 0u64,
+                        is (sym.bind != 0u8 || p.at == Whereabouts.Outside) : CLASS_EXTERNAL : CLASS_STATIC, 0u8);
+        count += 1i64;
+    }
+    if (s.errors != 0i64) { pass NIL; }
+
+    drop fill_addends(s);
+    // A field that asks for a symbol's index gets it here, and no relocation.
+    for (int64:i in 0i64...s.index_fields.count) {
+        IndexField:f = s.index_fields[i];
+        drop set_u32(@s.sections[f.sec.i].bytes, f.off =>! int64, index[f.sym.i] =>! uint64);
+    }
+
+    // The section symbols, each with more about its section behind it.
+    List<uint8>:about = raw list_init::<uint8>(2i64 * SYMBOL * parts.count);
+    for (int64:k in 0i64...parts.count) {
+        Part:p = parts[k];
+        bool:made = p.aux >= 0i64;
+        string:name = is (made) : s.aux_sections[p.aux].name + "" : raw name_of(s, s.sections[p.sec].name);
+        int64:pick_code = is (made) : 0i64 : s.sections[p.sec].comdat;
+        // NASM cuts a long name here, where nobody looks for it.
+        drop put_symbol(@about, @strings, string_slice(name, 0i64, is (name.len > 8i64) : 8i64 : name.len) ?| "", 0u64,
+                        (k + 1i64) =>! uint64, 0u64, CLASS_STATIC, 1u8);
+        drop app_u32(@about, is (made) : s.aux_sections[p.aux].bytes.count =>! uint64 : s.sections[p.sec].size);
+        drop app_u16(@about, is (p.relocs > 65535i64) : 65535u64 : p.relocs =>! uint64);
+        drop app_u16(@about, 0u64);
+        drop app_u32(@about, is (pick_code != 0i64) : raw checksum(@s.sections[p.sec].bytes) : 0u64);
+        drop app_u16(@about, is (pick_code != 0i64) : raw companion(s, @written, p.sec) : 0u64);
+        drop app_u8(@about, pick_code =>! uint8);
+        drop app_zeros(@about, 3i64);
+    }
+    for (int64:i in 0i64...about.count) { table[sections_at + i] = about[i]; }
+    if (s.errors != 0i64) { pass NIL; }
+
+    // The file.
+    drop list_clear(@s.out_bytes);
+    drop app_u16(@s.out_bytes, is (s.opt.format == OutFormat.Win64) : 08664hexu64 : 014Chexu64);
+    drop app_u16(@s.out_bytes, parts.count =>! uint64);
+    drop app_u32(@s.out_bytes, 0u64);
+    drop app_u32(@s.out_bytes, next);
+    drop app_u32(@s.out_bytes, count =>! uint64);
+    drop app_u16(@s.out_bytes, 0u64);
+    // DJGPP's flags: for a 32-bit little-endian machine, and without line numbers.
+    drop app_u16(@s.out_bytes, is (s.opt.format == OutFormat.Coff) : 0104hexu64 : 0u64);
+    drop app_all(@s.out_bytes, @heads);
+    for (int64:k in 0i64...parts.count) {
+        Part:p = parts[k];
+        if (p.aux >= 0i64) { drop app_all(@s.out_bytes, @s.aux_sections[p.aux].bytes); }
+        else {
+            if (s.sections[p.sec].sec_type == 8i64) { continue; }
+            drop app_all(@s.out_bytes, @s.sections[p.sec].bytes);
+        }
+        if (p.relocs > 65535i64) {
+            drop app_u32(@s.out_bytes, (p.relocs + 1i64) =>! uint64);
+            drop app_zeros(@s.out_bytes, 6i64);
+        }
+        if (p.aux >= 0i64) {
+            for (int64:i in 0i64...s.aux_fixups.count) {
+                AuxFixup:f = s.aux_fixups[i];
+                if (f.aux_sec != p.aux) { continue; }
+                int64:target = is (f.sym.i != 0i64) : index[f.sym.i] : parts[number[f.sym_sec.i] - 1i64].symbol;
+                drop app_u32(@s.out_bytes, f.off);
+                drop app_u32(@s.out_bytes, target =>! uint64);
+                drop app_u16(@s.out_bytes, raw reloc_type(s.opt.format, f.kind));
+            }
+            continue;
+        }
+        for (int64:i in order.from[p.sec]...order.to[p.sec]) {
+            Fixup:f = s.fixups[order.sorted[i]];
+            int64:target = is (f.sym.i != 0i64) : index[f.sym.i] : (is (f.sym_sec.i != 0i64) : parts[number[f.sym_sec.i] - 1i64].symbol : nowhere);
+            drop app_u32(@s.out_bytes, f.off);
+            drop app_u32(@s.out_bytes, target =>! uint64);
+            drop app_u16(@s.out_bytes, raw reloc_type(s.opt.format, f.kind));
+        }
+    }
+    drop app_all(@s.out_bytes, @table);
+    drop set_u32(@strings, 0i64, strings.count =>! uint64);
+    drop app_all(@s.out_bytes, @strings);
+    pass NIL;
+};

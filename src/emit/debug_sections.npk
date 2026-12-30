@@ -17,6 +17,7 @@ use "../contracts/diag_catalog.npk".*;
 use "../contracts/formats.npk".*;
 use "../source/intern.npk".*;
 use "../source/pool.npk".*;
+use "./bytes.npk".*;
 
 // DWARF 5 constants.
 fixed uint64:DW_TAG_COMPILE_UNIT = 011hexu64;
@@ -64,68 +65,6 @@ struct:StrPool = {
     List<uint8>:bytes;
     List<string>:items;
     List<int64>:offs;
-};
-
-func:app_u8 = NIL(List<uint8>->:b, uint8:v) never fails {
-    drop list_push(b, v);
-    pass NIL;
-};
-
-func:app_u16 = NIL(List<uint8>->:b, uint64:v) never fails {
-    drop app_u8(b, v =>! uint8);
-    drop app_u8(b, (v >> 8u64) =>! uint8);
-    pass NIL;
-};
-
-func:app_u32 = NIL(List<uint8>->:b, uint64:v) never fails {
-    for (int64:i in 0i64...4i64) {
-        drop app_u8(b, (v >> ((i * 8i64) =>! uint64)) =>! uint8);
-    }
-    pass NIL;
-};
-
-func:app_u64 = NIL(List<uint8>->:b, uint64:v) never fails {
-    for (int64:i in 0i64...8i64) {
-        drop app_u8(b, (v >> ((i * 8i64) =>! uint64)) =>! uint8);
-    }
-    pass NIL;
-};
-
-func:set_u32 = NIL(List<uint8>->:b, int64:at, uint64:v) never fails {
-    for (int64:i in 0i64...4i64) {
-        (<-b)[at + i] = (v >> ((i * 8i64) =>! uint64)) =>! uint8;
-    }
-    pass NIL;
-};
-
-func:app_uleb = NIL(List<uint8>->:b, uint64:v) never fails {
-    uint64:x = v;
-    int64:guard = 10i64;
-    while (guard > 0i64) decreases guard {
-        guard -= 1i64;
-        uint8:byte = (x & 07Fhexu64) =>! uint8;
-        x = x >> 7u64;
-        if (x != 0u64) { byte = byte | 080hexu8; }
-        drop app_u8(b, byte);
-        if (x == 0u64) { break; }
-    }
-    pass NIL;
-};
-
-func:app_sleb = NIL(List<uint8>->:b, int64:v) never fails {
-    int64:x = v;
-    int64:guard = 10i64;
-    while (guard > 0i64) decreases guard {
-        guard -= 1i64;
-        uint8:byte = (x & 07Fhexi64) =>! uint8;
-        x = x >> 7i64;
-        bool:sign = (byte & 040hexu8) != 0u8;
-        bool:done = (x == 0i64 && !sign) || (x == (0i64 - 1i64) && sign);
-        if (!done) { byte = byte | 080hexu8; }
-        drop app_u8(b, byte);
-        if (done) { break; }
-    }
-    pass NIL;
 };
 
 func:pool_add = int64(StrPool->:p, string:text) never fails {
@@ -216,7 +155,7 @@ func:emit_abbrev_attr = NIL(List<uint8>->:b, uint64:attr, uint64:form) never fai
 func:add_aux_reloc = NIL(Session->:s, int64:aux_sec, uint64:off, AsmRelocKind:kind,
                          SecId:sym_sec, int64:target_aux, int64:addend) never fails {
     drop list_push(@s.aux_fixups, AuxFixup{
-        aux_sec: aux_sec, off: off, kind: kind, sym_sec: sym_sec,
+        aux_sec: aux_sec, off: off, kind: kind, sym_sec: sym_sec, sym: NO_SYM,
         target_aux: target_aux, addend: addend });
     pass NIL;
 };

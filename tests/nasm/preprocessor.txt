@@ -1369,7 +1369,7 @@ db %tok(`a\x0a`),1|a:
 %define f(x) x|db f(1,2)
 %define f(x) x|db f()
 %define f(x,y) x|db f(1)
-%define f(x) x|db f|f:
+~coff-narrow[win64] %define f(x) x|db f|f:
 %idefine F(x) 2|%define f(x) x|db f(1),F(1)
 %idefine F 2|%define f 1|db f,F
 %define f 1|%idefine F 2|db f,F
@@ -1460,7 +1460,7 @@ static a|a:
 org 1 wrt 1
 times 1 wrt 1 nop
 resb 1 wrt 2
-~wrt-number[elf32,elf64,elfx32] mov ax,1 wrt 2
+~wrt-number[elf32,elf64,elfx32,win64] mov ax,1 wrt 2
 ;; Form feeds and vertical tabs are spaces.
 movax,5
 db1,2 
@@ -1722,7 +1722,7 @@ extern foo|call $foo
 ;lines bin
 ;; %[ ] in the bodies of macros.
 %define x 1|%define foo %[x]|%define x 2|db foo
-%define x 1|%define foo a%[x]|%define x 2|a1: db 1|a2: db 2|dw foo
+~coff-narrow[win64] %define x 1|%define foo a%[x]|%define x 2|a1: db 1|a2: db 2|dw foo
 %define x 1|%xdefine foo %[x]|%define x 2|db foo
 %define x 1|%define foo(b) b+%[x]|%define x 2|db foo(1)
 %define foo(b) %[b]|db foo(1)
@@ -1793,7 +1793,7 @@ db %tok(`5;3`)
 %include `a\nb`
 %error `a\nb`
 %warning `a\nb`|db 1
-~quoted-section[elf32,elf64,elfx32] section `a\nb`
+~quoted-section[elf32,elf64,elfx32,coff,win32,win64] section `a\nb`
 incbin `a\nb`
 %pathsearch p `a\nb`|db 1
 %depend `a\nb`|db 1

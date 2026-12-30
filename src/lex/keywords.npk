@@ -109,10 +109,13 @@ pub fixed int64:KW_WRT     = 96i64;
 pub fixed int64:KW_SEG     = 97i64;
 pub fixed int64:KW_DUP     = 98i64;
 pub fixed int64:KW_PTR     = 99i64;     // what %use masm makes of ptr
-fixed int64:KEYWORDS = 99i64;
+// The directives that only some output formats have.
+pub fixed int64:KW_SAFESEH = 100i64;
+pub fixed int64:KW_EXPORT  = 101i64;
+fixed int64:KEYWORDS = 101i64;
 
 func:keyword_text = string(int64:i) never fails {
-    string[99]:words = [
+    string[101]:words = [
         "db", "dw", "dd", "dq", "dt", "do", "dy", "dz",
         "resb", "resw", "resd", "resq", "rest", "reso", "resy", "resz", "incbin", "times",
         "lock", "rep", "repe", "repz", "repne", "repnz", "xacquire", "xrelease", "bnd", "nobnd", "notrack", "wait",
@@ -124,7 +127,8 @@ func:keyword_text = string(int64:i) never fails {
         "list", "warning", "map", "debug", "dollarhex", "prefix", "gprefix", "suffix", "postfix",
         "gsuffix", "gpostfix", "lprefix", "lsuffix", "lpostfix", "pragma",
         "equ", "byte", "word", "dword", "qword", "tword", "oword", "yword", "zword",
-        "strict", "short", "near", "far", "to", "rel", "abs", "nosplit", "wrt", "seg", "dup", "__?masm_ptr?__" ];
+        "strict", "short", "near", "far", "to", "rel", "abs", "nosplit", "wrt", "seg", "dup", "__?masm_ptr?__",
+        "safeseh", "export" ];
     pass words[i - 1i64] + "";
 };
 
@@ -156,14 +160,20 @@ pub func:width_of = int64(int64:kw) pure never fails {
     pass is (which < 4i64) : 1i64 << which : 16i64 << (which - 5i64);
 };
 
+func:forget_keyword = NIL(Session->:s, int64:kw) never fails {
+    s.names[(raw intern(s, raw keyword_text(kw))).i].stmt = KW_NONE =>! int32;
+    pass NIL;
+};
+
 // Makes names of the keywords, which know what they are. So no other name has
 // to be compared with them. This comes before anything is read: later on, the
 // end of the pool can be text that's only there for a moment.
 pub func:enter_keywords = NIL(Session->:s) never fails {
     for (int64:i in 1i64...KEYWORDS + 1i64) { s.names[(raw intern(s, raw keyword_text(i))).i].stmt = i =>! int32; }
-    // A directive of the other output format is a name like any other.
-    int64:absent = is (raw is_flat(s.opt.format)) : KW_OSABI : KW_ORG;
-    s.names[(raw intern(s, raw keyword_text(absent))).i].stmt = KW_NONE =>! int32;
+    // A directive of another output format is a name like any other.
+    if (!(raw is_flat(s.opt.format))) { drop forget_keyword(s, KW_ORG); }
+    if (!(raw is_elf(s.opt.format))) { drop forget_keyword(s, KW_OSABI); }
+    if (!(raw is_coff(s.opt.format))) { drop forget_keyword(s, KW_SAFESEH); drop forget_keyword(s, KW_EXPORT); }
     pass NIL;
 };
 

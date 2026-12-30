@@ -130,23 +130,23 @@ section e start= 16|nop
 section e start=8+8|nop
 section e start=8 + 8|nop
 section e start=(16)|nop
-section e start=16 vstart=32|dw $|nop
-^section e start=16,vstart=32|dw $|nop
-section e vstart=32|dw $|nop
-^section e vstart=32,start=16|dw $|nop
-section e vstart = 32|dw $|nop
-section e vstart=32+1|dw $|nop
-section e vstart=0x20|dw $|nop
-section e vstart=n|dw $|n equ 5|nop
+~coff-narrow[win64] section e start=16 vstart=32|dw $|nop
+^~coff-narrow[win64] section e start=16,vstart=32|dw $|nop
+~coff-narrow[win64] section e vstart=32|dw $|nop
+^~coff-narrow[win64] section e vstart=32,start=16|dw $|nop
+~coff-narrow[win64] section e vstart = 32|dw $|nop
+~coff-narrow[win64] section e vstart=32+1|dw $|nop
+~coff-narrow[win64] section e vstart=0x20|dw $|nop
+~coff-narrow[win64] section e vstart=n|dw $|n equ 5|nop
 section e follows=.data|nop
 section e follows .text|nop
 section e follows = .data|db 1|section .data|db 2|nop
 section e follows=.data|db 1|section .data|db 2|nop
-section e vfollows=.data|dw $|section .data|db 2|nop
-section e vfollows=.data align=8|dw $|section .data|db 2|nop
-section e valign=8|dw $|nop
-section e valign=8 start=4|dw $|nop
-section e align=16 valign=8|dw $|nop
+~coff-narrow[win64] section e vfollows=.data|dw $|section .data|db 2|nop
+~coff-narrow[win64] section e vfollows=.data align=8|dw $|section .data|db 2|nop
+~coff-narrow[win64] section e valign=8|dw $|nop
+~coff-narrow[win64] section e valign=8 start=4|dw $|nop
+~coff-narrow[win64] section e align=16 valign=8|dw $|nop
 section e nobits|nop
 section e progbits|nop
 section e write|nop
@@ -160,7 +160,7 @@ section .bss progbits|nop
 section .bss align=8|nop
 section .data align=8 nobits|nop
 section .text start=0x10|nop
-section .text vstart=0x10|dw $|nop
+~coff-narrow[win64] section .text vstart=0x10|dw $|nop
 section .text align=16|nop
 section ,x|nop
 section a,b start=16|nop
@@ -172,18 +172,18 @@ section e align 8|nop
 section e align=12|nop
 section e valign=12|nop
 section e valign=8|nop
-section e valign=8 start=16|dw $|nop
-section e valign=8 start=20|dw $|nop
-section e align=1 valign=8|dw $|nop
-section e align=1 valign=8|db 1|section f align=1|db 2|section g align=1 valign=16|dw $|nop
-section e align=4 valign=8|dw $|section f|dw $|nop
-section e align=4 valign=8 vstart=3|dw $|nop
-section e start=4|dw $|nop
-section e start=4 vfollows=.text|dw $|nop
-section e vfollows=.data|dw $|section .data|dw $|nop
-section e vfollows=.data align=1|dw $|section .data align=1|dw $|nop
-section e vfollows=.data align=1|dw $|section .data|dw $|nop
-section e follows=.data vfollows=.text|dw $|section .data|dw $|section .text|dw $,$,$|nop
+~coff-narrow[win64] section e valign=8 start=16|dw $|nop
+~coff-narrow[win64] section e valign=8 start=20|dw $|nop
+~coff-narrow[win64] section e align=1 valign=8|dw $|nop
+~coff-narrow[win64] section e align=1 valign=8|db 1|section f align=1|db 2|section g align=1 valign=16|dw $|nop
+~coff-narrow[win64] section e align=4 valign=8|dw $|section f|dw $|nop
+~coff-narrow[win64] section e align=4 valign=8 vstart=3|dw $|nop
+~coff-narrow[win64] section e start=4|dw $|nop
+~coff-narrow[win64] section e start=4 vfollows=.text|dw $|nop
+~coff-narrow[win64] section e vfollows=.data|dw $|section .data|dw $|nop
+~coff-narrow[win64] section e vfollows=.data align=1|dw $|section .data align=1|dw $|nop
+~coff-narrow[win64] section e vfollows=.data align=1|dw $|section .data|dw $|nop
+~coff-narrow[win64] section e follows=.data vfollows=.text|dw $|section .data|dw $|section .text|dw $,$,$|nop
 section e start=1 start=1|nop
 section e vstart=1 vstart=2|nop
 section e vstart=1 vfollows=.text|nop
@@ -217,99 +217,99 @@ section e nobits,|nop
 section e nobits start=5|nop
 section e "start=5"|nop
 ~odd-place section e start=-1|nop
-section e vstart=-1|dw $|nop
+~coff-narrow[win64] section e vstart=-1|dw $|nop
 section e start=m|m equ 5|nop
 section e start=$|nop
 section e start=lab|lab:|nop
-section f vstart=100|db 1|section e valign=8|dw $|nop
-section f vstart=100|db 1|section e valign=8 start=16|dw $|nop
-section f start=8 vstart=100|db 1|section e valign=8 start=2|dw $|nop
-section f start=8 vstart=100|db 1|section e start=2|dw $|nop
-section e start=16 valign=8|dw $|section f valign=8|dw $|nop
-section e start=16 valign=8|dw $|section f start=8 valign=16|dw $|section g valign=2|dw $|nop
-section e align=1|db 1|section f align=1|dw $|nop
-section e align=1|db 1|section f align=1 valign=1|dw $|nop
-section .text vstart=0x100|db 1|section .data|dw $|nop
-section .text vstart=0x100|db 1|section .data valign=4|dw $|nop
-section .text vstart=0x100|db 1|section .data align=16|dw $|nop
-section .text vstart=0x100|db 1|section .data follows=.text|dw $|nop
-section .text vstart=0x100|db 1|section .data follows=.text valign=16|dw $|nop
-section .text vstart=0x100|db 1|section .data valign=16|dw $|section e vfollows=.text|dw $|nop
-section .text vstart=0x100|db 1|section e nobits valign=16|x: resb 1|section .data|dw x|nop
-section .text vstart=0x100|db 1|section e nobits|x: resb 1|section .data|dw x|nop
-section .text vstart=0x100|db 1|section e nobits align=16|x: resb 1|section .data|dw x|nop
-section .text vstart=0x100|db 1|section e nobits vfollows=.text|x: resb 1|section .data|dw x|nop
-section .text vstart=0x100|db 1|section e nobits vfollows=.text align=1|x: resb 1|section .data|dw x|nop
-section .text vstart=0x100|db 1|section e nobits follows=.text|x: resb 1|section .data|dw x|nop
-section .text vstart=0x100|db 1|section e nobits start=7|x: resb 1|section .data|dw x|nop
-section .text vstart=0x100|db 1|section e nobits start=7|x: resb 1|section f nobits|y: resb 1|section .data|dw x,y|nop
-section .text vstart=0x100|db 1|section e nobits start=7|x: resb 1|section f nobits valign=8|y: resb 1|section .data|dw x,y|nop
-section .text vstart=0x100|db 1|section e align=1 vfollows=.text|dw $|nop
-section .text vstart=0x100|db 1|section e align=16 vfollows=.text|dw $|nop
-section .text vstart=0x100|db 1|section e align=16 valign=2 vfollows=.text|dw $|nop
-section .text vstart=0x100|db 1|section e valign=2 vfollows=.text|dw $|nop
-section .text vstart=0x100|db 1|section e valign=16 vfollows=.text|dw $|nop
-section .text vstart=0x103|db 1|section e vfollows=.text|dw $|nop
+~coff-narrow[win64] section f vstart=100|db 1|section e valign=8|dw $|nop
+~coff-narrow[win64] section f vstart=100|db 1|section e valign=8 start=16|dw $|nop
+~coff-narrow[win64] section f start=8 vstart=100|db 1|section e valign=8 start=2|dw $|nop
+~coff-narrow[win64] section f start=8 vstart=100|db 1|section e start=2|dw $|nop
+~coff-narrow[win64] section e start=16 valign=8|dw $|section f valign=8|dw $|nop
+~coff-narrow[win64] section e start=16 valign=8|dw $|section f start=8 valign=16|dw $|section g valign=2|dw $|nop
+~coff-narrow[win64] section e align=1|db 1|section f align=1|dw $|nop
+~coff-narrow[win64] section e align=1|db 1|section f align=1 valign=1|dw $|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section .data|dw $|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section .data valign=4|dw $|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section .data align=16|dw $|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section .data follows=.text|dw $|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section .data follows=.text valign=16|dw $|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section .data valign=16|dw $|section e vfollows=.text|dw $|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section e nobits valign=16|x: resb 1|section .data|dw x|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section e nobits|x: resb 1|section .data|dw x|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section e nobits align=16|x: resb 1|section .data|dw x|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section e nobits vfollows=.text|x: resb 1|section .data|dw x|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section e nobits vfollows=.text align=1|x: resb 1|section .data|dw x|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section e nobits follows=.text|x: resb 1|section .data|dw x|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section e nobits start=7|x: resb 1|section .data|dw x|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section e nobits start=7|x: resb 1|section f nobits|y: resb 1|section .data|dw x,y|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section e nobits start=7|x: resb 1|section f nobits valign=8|y: resb 1|section .data|dw x,y|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section e align=1 vfollows=.text|dw $|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section e align=16 vfollows=.text|dw $|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section e align=16 valign=2 vfollows=.text|dw $|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section e valign=2 vfollows=.text|dw $|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section e valign=16 vfollows=.text|dw $|nop
+~coff-narrow[win64] section .text vstart=0x103|db 1|section e vfollows=.text|dw $|nop
 section .text align=16 valign=16 vstart=0x100|db 1|nop
 section .text valign=16 vstart=0x101|db 1|nop
 section .text vstart=0x101|db 1|section .text valign=16|nop
 section .text vstart=0x101 align=16|db 1|nop
 section .text start=3 align=2|db 1|nop
-section .text start=3 align=2 valign=2|dw $|nop
-section .text align=2 start=4 valign=8|dw $|nop
-section .data vfollows=.bss|dw $|section .bss|resb 3|nop
-section .data vfollows=.bss|dw $|section .bss vstart=0x200|resb 3|nop
-section .bss vfollows=.data|x: resb 3|section .data|dw x|nop
-section .bss vfollows=.text|x: resb 3|section .data|dw x|nop
-section .bss align=16 valign=32|x: resb 3|section .data|dw x|nop
-section .bss valign=32|x: resb 3|section .data|dw x|nop
-section .data valign=32|dw $|section .text|db 1|nop
+~coff-narrow[win64] section .text start=3 align=2 valign=2|dw $|nop
+~coff-narrow[win64] section .text align=2 start=4 valign=8|dw $|nop
+~coff-narrow[win64] section .data vfollows=.bss|dw $|section .bss|resb 3|nop
+~coff-narrow[win64] section .data vfollows=.bss|dw $|section .bss vstart=0x200|resb 3|nop
+~coff-narrow[win64] section .bss vfollows=.data|x: resb 3|section .data|dw x|nop
+~coff-narrow[win64] section .bss vfollows=.text|x: resb 3|section .data|dw x|nop
+~coff-narrow[win64] section .bss align=16 valign=32|x: resb 3|section .data|dw x|nop
+~coff-narrow[win64] section .bss valign=32|x: resb 3|section .data|dw x|nop
+~coff-narrow[win64] section .data valign=32|dw $|section .text|db 1|nop
 section org 5|nop
-section .text vstart=0x100|db 1|section .data|dw x|section e nobits|x: resb 1|nop
-section .text vstart=0x100|db 1|section e nobits|x: resb 1|section .data|dw x|times 300 db 0|nop
-section .text|db 1|section .data vstart=0x100|dw x|section e nobits|x: resb 1|nop
-section .text|db 1|section .data vstart=0x100|dw x|section f|db 3|section e nobits|x: resb 1|nop
-section .text|db 1|section .data|dw x|section f vstart=0x100|db 3|section e nobits|x: resb 1|nop
-section .text|db 1|section .data|dw x|section f vstart=0x100|db 3|section e nobits|x: resb 1|section .data|db 4|nop
-section .text vstart=0x100|db 1|section e nobits|x: resb 1|section .data vstart=0x200|dw x|nop
-section .text vstart=0x300|db 1|section e nobits|x: resb 1|section .data vstart=0x200|dw x|nop
-section .text vstart=0x300|db 1|section .data vstart=0x200|dw x|section e nobits|x: resb 1|nop
-section .text|db 1|section e nobits|x: resb 1|section .data|dw x|nop
-section .text|db 1|section e nobits align=1|x: resb 1|section .data|dw x|nop
-section .text|db 1|section .bss|x: resb 1|section .data|dw x|nop
-section .text|db 1|section .bss|x: resb 1|section .data vstart=0x100|dw x|nop
-section .text vstart=0x100|db 1|section .bss|x: resb 1|section .data|dw x|nop
-section .data vstart=0x100|dw x|section .bss|x: resb 1|nop
-section .text vstart=0x100|db 1|section .data|dw x,y|section .bss|x: resb 1|section b2 nobits|y: resb 1|nop
-section .data|dw x,y|section .bss|x: resb 1|section b2 nobits valign=16|y: resb 1|nop
-section .data|dw x,y|section .bss vstart=0x100|x: resb 1|section b2 nobits|y: resb 1|nop
-section .data|dw x,y|section .bss start=0x100|x: resb 1|section b2 nobits|y: resb 1|nop
-section .data|dw x,y|section .bss start=0x100|x: resb 1|section b2 nobits vfollows=.data|y: resb 1|nop
-section .data|dw x,y|section .bss|x: resb 1|section b2 nobits follows=.data|y: resb 1|nop
-section .data|dw x,y|section .bss|x: resb 1|section b2 nobits follows=.data align=16|y: resb 1|nop
-section .data|dw x,y|section .bss follows=b2|x: resb 1|section b2 nobits|y: resb 1|nop
-section .data|dw x,y|section .bss|x: resb 1|section b2 nobits start=3|y: resb 1|nop
-section .text|db 1|section .bss|x: resb 1|section b2 nobits|y: resb 1|section .data|dw x,y|nop
-section .text|db 1|section b2 nobits|y: resb 1|section .bss|x: resb 1|section .data|dw x,y|nop
-section .text|db 1|section b2 nobits|y: resb 1|section b3 nobits|x: resb 1|section .data|dw x,y|nop
-section .text|db 1|section b2 nobits|y: resb 1|section .data|dw 1|section b3 nobits|x: resb 1|section .data|dw x,y|nop
-section .text|db 1|section b2 nobits|y: resb 1|section .bss|x: resb 1|section b3 nobits|z: resb 1|section .data|dw x,y,z|nop
-section .text|db 1|section b2 nobits|y: resb 1|section b3 nobits|z: resb 1|section .bss|x: resb 1|section .data|dw x,y,z|nop
-section .data|db 1|section b2 nobits|y: resb 1|section .bss|x: resb 1|section .text|dw x,y|nop
-section .data|db 1|section b2 nobits|y: resb 1|section .bss|x: resb 1|section .rodata|dw x,y|nop
-section .text|db 1|section .bss|x: resb 1|section .rodata|dw x|section .data|db 1|nop
-section .text|db 1|section .bss|x: resb 1|section f|dw x|section g vstart=0x100|db 1|nop
-section .text|db 1|section .bss|x: resb 1|section g vstart=0x100|db 1|section f|dw x|nop
-section .text|db 1|section g vstart=0x100 follows=f|db 1|section f|dw x|section .bss|x: resb 1|nop
-section .text|db 1|section g vstart=0x100 follows=f|db 1|section f|dw x|section b nobits|x: resb 1|nop
-section .text|db 1|section g vstart=0x100 start=0x20|db 1|section f|dw x|section b nobits|x: resb 1|nop
-section .text|db 1|section g vstart=0x100 start=0x20|db 1|section f|dw x|section .bss|x: resb 1|nop
-section .text|db 1|section f|dw x|section g vstart=0x100 start=0x20|db 1|section .bss|x: resb 1|nop
-section .text|dw x|section .data vstart=0x100|db 1|section .bss align=16|x: resb 1|nop
-section .text|dw x|section .data vstart=0x100|db 1|section .bss valign=16|x: resb 1|nop
-section .text|dw x|section .data vstart=0x100|db 1|section .bss vfollows=.text|x: resb 1|nop
-section .text|dw x|section .data vstart=0x100|db 1|section .bss follows=.text|x: resb 1|nop
-section .text vstart=0x300|dw x|section .data vstart=0x100|db 1|section .bss follows=.text|x: resb 1|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section .data|dw x|section e nobits|x: resb 1|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section e nobits|x: resb 1|section .data|dw x|times 300 db 0|nop
+~coff-narrow[win64] section .text|db 1|section .data vstart=0x100|dw x|section e nobits|x: resb 1|nop
+~coff-narrow[win64] section .text|db 1|section .data vstart=0x100|dw x|section f|db 3|section e nobits|x: resb 1|nop
+~coff-narrow[win64] section .text|db 1|section .data|dw x|section f vstart=0x100|db 3|section e nobits|x: resb 1|nop
+~coff-narrow[win64] section .text|db 1|section .data|dw x|section f vstart=0x100|db 3|section e nobits|x: resb 1|section .data|db 4|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section e nobits|x: resb 1|section .data vstart=0x200|dw x|nop
+~coff-narrow[win64] section .text vstart=0x300|db 1|section e nobits|x: resb 1|section .data vstart=0x200|dw x|nop
+~coff-narrow[win64] section .text vstart=0x300|db 1|section .data vstart=0x200|dw x|section e nobits|x: resb 1|nop
+~coff-narrow[win64] section .text|db 1|section e nobits|x: resb 1|section .data|dw x|nop
+~coff-narrow[win64] section .text|db 1|section e nobits align=1|x: resb 1|section .data|dw x|nop
+~coff-narrow[win64] section .text|db 1|section .bss|x: resb 1|section .data|dw x|nop
+~coff-narrow[win64] section .text|db 1|section .bss|x: resb 1|section .data vstart=0x100|dw x|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section .bss|x: resb 1|section .data|dw x|nop
+~coff-narrow[win64] section .data vstart=0x100|dw x|section .bss|x: resb 1|nop
+~coff-narrow[win64] section .text vstart=0x100|db 1|section .data|dw x,y|section .bss|x: resb 1|section b2 nobits|y: resb 1|nop
+~coff-narrow[win64] section .data|dw x,y|section .bss|x: resb 1|section b2 nobits valign=16|y: resb 1|nop
+~coff-narrow[win64] section .data|dw x,y|section .bss vstart=0x100|x: resb 1|section b2 nobits|y: resb 1|nop
+~coff-narrow[win64] section .data|dw x,y|section .bss start=0x100|x: resb 1|section b2 nobits|y: resb 1|nop
+~coff-narrow[win64] section .data|dw x,y|section .bss start=0x100|x: resb 1|section b2 nobits vfollows=.data|y: resb 1|nop
+~coff-narrow[win64] section .data|dw x,y|section .bss|x: resb 1|section b2 nobits follows=.data|y: resb 1|nop
+~coff-narrow[win64] section .data|dw x,y|section .bss|x: resb 1|section b2 nobits follows=.data align=16|y: resb 1|nop
+~coff-narrow[win64] section .data|dw x,y|section .bss follows=b2|x: resb 1|section b2 nobits|y: resb 1|nop
+~coff-narrow[win64] section .data|dw x,y|section .bss|x: resb 1|section b2 nobits start=3|y: resb 1|nop
+~coff-narrow[win64] section .text|db 1|section .bss|x: resb 1|section b2 nobits|y: resb 1|section .data|dw x,y|nop
+~coff-narrow[win64] section .text|db 1|section b2 nobits|y: resb 1|section .bss|x: resb 1|section .data|dw x,y|nop
+~coff-narrow[win64] section .text|db 1|section b2 nobits|y: resb 1|section b3 nobits|x: resb 1|section .data|dw x,y|nop
+~coff-narrow[win64] section .text|db 1|section b2 nobits|y: resb 1|section .data|dw 1|section b3 nobits|x: resb 1|section .data|dw x,y|nop
+~coff-narrow[win64] section .text|db 1|section b2 nobits|y: resb 1|section .bss|x: resb 1|section b3 nobits|z: resb 1|section .data|dw x,y,z|nop
+~coff-narrow[win64] section .text|db 1|section b2 nobits|y: resb 1|section b3 nobits|z: resb 1|section .bss|x: resb 1|section .data|dw x,y,z|nop
+~coff-narrow[win64] section .data|db 1|section b2 nobits|y: resb 1|section .bss|x: resb 1|section .text|dw x,y|nop
+~coff-narrow[win64] section .data|db 1|section b2 nobits|y: resb 1|section .bss|x: resb 1|section .rodata|dw x,y|nop
+~coff-narrow[win64] section .text|db 1|section .bss|x: resb 1|section .rodata|dw x|section .data|db 1|nop
+~coff-narrow[win64] section .text|db 1|section .bss|x: resb 1|section f|dw x|section g vstart=0x100|db 1|nop
+~coff-narrow[win64] section .text|db 1|section .bss|x: resb 1|section g vstart=0x100|db 1|section f|dw x|nop
+~coff-narrow[win64] section .text|db 1|section g vstart=0x100 follows=f|db 1|section f|dw x|section .bss|x: resb 1|nop
+~coff-narrow[win64] section .text|db 1|section g vstart=0x100 follows=f|db 1|section f|dw x|section b nobits|x: resb 1|nop
+~coff-narrow[win64] section .text|db 1|section g vstart=0x100 start=0x20|db 1|section f|dw x|section b nobits|x: resb 1|nop
+~coff-narrow[win64] section .text|db 1|section g vstart=0x100 start=0x20|db 1|section f|dw x|section .bss|x: resb 1|nop
+~coff-narrow[win64] section .text|db 1|section f|dw x|section g vstart=0x100 start=0x20|db 1|section .bss|x: resb 1|nop
+~coff-narrow[win64] section .text|dw x|section .data vstart=0x100|db 1|section .bss align=16|x: resb 1|nop
+~coff-narrow[win64] section .text|dw x|section .data vstart=0x100|db 1|section .bss valign=16|x: resb 1|nop
+~coff-narrow[win64] section .text|dw x|section .data vstart=0x100|db 1|section .bss vfollows=.text|x: resb 1|nop
+~coff-narrow[win64] section .text|dw x|section .data vstart=0x100|db 1|section .bss follows=.text|x: resb 1|nop
+~coff-narrow[win64] section .text vstart=0x300|dw x|section .data vstart=0x100|db 1|section .bss follows=.text|x: resb 1|nop
 section .text|dw x,section..bss.start,section..bss.vstart|section .data vstart=0x100|db 1|section .bss|x: resb 1|nop
 section .text|dw x,section..bss.start,section..bss.vstart|section .data vstart=0x100|db 1|section .bss vstart=0x400|x: resb 1|nop
 section .text|dw x,section..bss.start,section..bss.vstart|section .data|db 1|section .bss start=0x400|x: resb 1|nop
@@ -324,15 +324,15 @@ section .text|dw x,section..bss.start,section..bss.vstart|section .data|db 1|sec
 section .text|dw x,y,section..bss.start,section..bss.vstart|section .data|db 1|section .bss vstart=5|y: resb 1|section b nobits|x: resb 1|nop
 section .text|dw x,section..data.start,section..data.vstart|section .data vstart=0x100|x: db 1|nop
 section .text|dw x,section..data.start,section..data.vstart|section .data vfollows=.text start=0x10|x: db 1|nop
-section e nobits|x: resb 1|section .text vstart=0x100|dw x|nop
-section e nobits|x: resb 1|section .data vstart=0x100|dw x|nop
-section e nobits|x: resb 1|section .data|dw x|section .text vstart=0x300|db 1|nop
-section .data|dw x|section .text vstart=0x300|db 1|section e nobits|x: resb 1|nop
-section .data|dw x|section e nobits|x: resb 1|section .text vstart=0x300|db 1|nop
-section .data vstart=0x100|dw x|section e nobits|x: resb 1|section .text vstart=0x300|db 1|nop
-section .bss|x: resb 1|section .data vstart=0x100|dw x|section .text vstart=0x300|db 1|nop
-section .bss|x: resb 1|section .text vstart=0x300|dw x|nop
-section .bss|x: resb 1|section b nobits|y: resb 1|section .text vstart=0x300|dw x,y|nop
+~coff-narrow[win64] section e nobits|x: resb 1|section .text vstart=0x100|dw x|nop
+~coff-narrow[win64] section e nobits|x: resb 1|section .data vstart=0x100|dw x|nop
+~coff-narrow[win64] section e nobits|x: resb 1|section .data|dw x|section .text vstart=0x300|db 1|nop
+~coff-narrow[win64] section .data|dw x|section .text vstart=0x300|db 1|section e nobits|x: resb 1|nop
+~coff-narrow[win64] section .data|dw x|section e nobits|x: resb 1|section .text vstart=0x300|db 1|nop
+~coff-narrow[win64] section .data vstart=0x100|dw x|section e nobits|x: resb 1|section .text vstart=0x300|db 1|nop
+~coff-narrow[win64] section .bss|x: resb 1|section .data vstart=0x100|dw x|section .text vstart=0x300|db 1|nop
+~coff-narrow[win64] section .bss|x: resb 1|section .text vstart=0x300|dw x|nop
+~coff-narrow[win64] section .bss|x: resb 1|section b nobits|y: resb 1|section .text vstart=0x300|dw x,y|nop
 section .text|[org 3]|dw x|section .data valign=8|x: dw $|nop
 section .text valign=8|[org 3]|dw $,x|section .data valign=8|x: dw $|nop
 section .text valign=8|[org 3]|dw $,x|section .data valign=16|x: dw $|nop
@@ -343,9 +343,9 @@ section .text|[org 3]|dw $,x|section .data|x: dw $|nop
 section .text|[org 3]|dw $,x,section..text.start,section..text.vstart|section .data|x: dw $|nop
 section .text start=4 valign=8|[org 3]|dw $|nop
 section .text start=16 valign=32|[org 8]|dw $|nop
-section .text start=16 valign=8|dw $,x|section .data valign=32|x: dw $|nop
-section .text start=16|dw $,x|section .data valign=32|x: dw $|nop
-section .text start=16|dw $,x|section .data start=64|x: dw $|nop
+~coff-narrow[win64] section .text start=16 valign=8|dw $,x|section .data valign=32|x: dw $|nop
+~coff-narrow[win64] section .text start=16|dw $,x|section .data valign=32|x: dw $|nop
+~coff-narrow[win64] section .text start=16|dw $,x|section .data start=64|x: dw $|nop
 section .text|[org 0x100]|dw x|section .bss|x: resb 1|nop
 section .text|[org 0x101]|dw x|section .bss|x: resb 1|nop
 section .text|[org 0x101]|dw x|section e nobits|x: resb 1|nop
@@ -354,14 +354,14 @@ section .text|[org 0x101]|dw x|section e nobits vstart=0x200|x: resb 1|nop
 section .text|[org 0x101]|dw x|section .data start=0x120|x: dw $|nop
 section .text|[org 0x101]|dw x|section .data vfollows=.text|x: dw $|nop
 section .text|[org 0x101]|dw x,y|section .data follows=.bss|x: dw $|section .bss|y: resb 1|nop
-section .text|dw x,y|section f nobits follows=.data|x: resb 1|section .data|dw 1|section .bss|y: resb 1|nop
-section .text|dw x,y|section f nobits vfollows=.data|x: resb 1|section .data vstart=0x100|dw 1|section .bss|y: resb 1|nop
-section .text|dw x,y|section f nobits vfollows=g|x: resb 1|section g nobits vfollows=.data|y: resb 3|section .data vstart=0x100|dw 1|nop
-section .text|dw x|section f vfollows=g|x: db 1|section g vfollows=f|db 1|nop
-section .text|dw x|section f vfollows=f|x: db 1|nop
-section .text|dw x|section f vfollows=g|x: db 1|nop
-section .text|dw x|section f vfollows=g|x: db 1|section g vfollows=h|db 2|section h vstart=0x55|db 3|nop
-section .text|dw x|section f nobits|x: resb 1|section f vstart=4|section .text|dw $|nop
+~coff-narrow[win64] section .text|dw x,y|section f nobits follows=.data|x: resb 1|section .data|dw 1|section .bss|y: resb 1|nop
+~coff-narrow[win64] section .text|dw x,y|section f nobits vfollows=.data|x: resb 1|section .data vstart=0x100|dw 1|section .bss|y: resb 1|nop
+~coff-narrow[win64] section .text|dw x,y|section f nobits vfollows=g|x: resb 1|section g nobits vfollows=.data|y: resb 3|section .data vstart=0x100|dw 1|nop
+~coff-narrow[win64] section .text|dw x|section f vfollows=g|x: db 1|section g vfollows=f|db 1|nop
+~coff-narrow[win64] section .text|dw x|section f vfollows=f|x: db 1|nop
+~coff-narrow[win64] section .text|dw x|section f vfollows=g|x: db 1|nop
+~coff-narrow[win64] section .text|dw x|section f vfollows=g|x: db 1|section g vfollows=h|db 2|section h vstart=0x55|db 3|nop
+~coff-narrow[win64] section .text|dw x|section f nobits|x: resb 1|section f vstart=4|section .text|dw $|nop
 org 0x100|section .text|db 1|section .bss|x: resb 3|section .y nobits|y: resb 5|section .a vstart=0x1000|a: db 1|section .b vfollows=.a|b: db 2|section .c|c: db 3 ;; x y a b c section..bss.start section..y.vstart section..a.start section..a.vstart section..b.start section..b.vstart section..c.vstart
 org 0x100|section .text|db 1|section .bss vstart=0x4000|x: resb 3|section .y nobits|y: resb 5 ;; x y section..bss.start section..y.start section..y.vstart
 org 0x100|section .text|db 1|section .bss|x: resb 3|section .y nobits vfollows=.text|y: resb 5 ;; x y section..y.start
@@ -674,18 +674,18 @@ section e word * 2|nop
 section e nomerge|nop
 section e nostrings|nop
 section e merge nomerge|nop
-section e align=0x10|nop
-section e align=10h|nop
-section e align=0b100|nop
+~takes-more[coff,win32,win64] section e align=0x10|nop
+~takes-more[coff,win32,win64] section e align=10h|nop
+~takes-more[coff,win32,win64] section e align=0b100|nop
 ^section e align=4k|nop
 section e align=-4|nop
 ^section e align=+4|nop
 section e align=1_0|nop
 ^section e align='a'|nop
 ^section e align='8'|nop
-section e align=8h|nop
+~takes-more[coff,win32,win64] section e align=8h|nop
 ^section e align=16,4|nop
-^section e align==8|nop
+^~takes-more[coff,win32,win64] section e align==8|nop
 section e align= |nop
 section e align = 8 write|nop
 section e align=4096|nop
@@ -862,10 +862,10 @@ section e dd:3|nop
 ;; A section's name in quotes.
 ;lines bin -w+all
 ;; Relocations a flat binary settles itself
-x: call x|mov eax,x|dd x-$|dw x|section .data|call x|y: dd y|dd x
+~branch-number[win64] ~coff-distance[win64] x: call x|mov eax,x|dd x-$|dw x|section .data|call x|y: dd y|dd x
 org 0x100|x: dw x|mov ax,x|mov ax,[x]|jmp 5|call 0x500|dd 5|mov si,x+4|push word x
 %pragma bin zork|%pragma elf64 zork
-a equ x|x: dw a|absolute 0x40|q: resb 1|section .text|mov ax,[q]|dw q
+~coff-narrow[win64] a equ x|x: dw a|absolute 0x40|q: resb 1|section .text|mov ax,[q]|dw q
 ;lines bin,elf64
 ;; names with a dollar sign
 section $foo|db 1
@@ -899,7 +899,7 @@ section .b start=5 follows=.$c|db 2|section .$c|db 3
 ;lines bin
 ;; names with a dollar sign
 section .text$x|nop
-^~quoted-section[elf32,elf64,elfx32] section .a"b"|db 1
+^~quoted-section[elf32,elf64,elfx32,coff,win32,win64] section .a"b"|db 1
 ;lines elf64
 ;; names with a dollar sign
 ~quoted-section section .a"b"|db 1

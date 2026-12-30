@@ -190,7 +190,7 @@ db 0d
 db 0o
 db 0q
 db 0t
-db $
+~coff-narrow[win64] db $
 db 0
 dd 0x.p0
 mov eax,0x
@@ -265,7 +265,7 @@ mov eax,%1
 %line 1 "a
 section h,$
 section .h $
-^[elf32] section .bss|cell resq 8|dq cell
+^[elf32,coff,win32] section .bss|cell resq 8|dq cell
 ;lines elf64
 and r8,9,
 push rax,

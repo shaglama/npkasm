@@ -53,6 +53,7 @@ fixed int64:ACT_AFFIX = 31i64;
 fixed int64:ACT_DEPS = 32i64;
 fixed int64:ACT_TASM = 33i64;
 fixed int64:ACT_INFO = 35i64;
+fixed int64:ACT_REPRO = 37i64;
 fixed int64:ACT_HEADING = 34i64;        // no option, but a line of --help
 
 // How a row takes its value.
@@ -76,12 +77,12 @@ fixed int64:OPTIONS = 72i64;
 func:opt_rows = OptRow[72]() never fails {
     pass [
         OptRow{ name: "", act: ACT_HEADING, takes: 0i64, word: "", help: "Output" },
-        OptRow{ name: "-f", act: ACT_FORMAT, takes: SHORT_ONE, word: "<format>", help: "the output format: bin (a flat binary, the default), elf64, elf32 (also elf), elfx32, ith (Intel Hex) or srec (S-records)" },
+        OptRow{ name: "-f", act: ACT_FORMAT, takes: SHORT_ONE, word: "<format>", help: "the output format: bin (a flat binary, the default), elf64, elf32 (also elf), elfx32, win64, win32 (also win), coff (DJGPP), ith (Intel Hex) or srec (S-records)" },
         OptRow{ name: "-o", act: ACT_OUTPUT, takes: SHORT_ONE, word: "<file>", help: "where to write it (default the input's name with .o, or with nothing for bin)" },
         OptRow{ name: "-l", act: ACT_LIST, takes: SHORT_ONE, word: "<file>", help: "write a listing too" },
         OptRow{ name: "-L", act: ACT_LISTFLAGS, takes: SHORT_ONE, word: "<flags>", help: "more in the listing: d sizes in decimal, e expanded lines, f .nolist macros too, F [list -] too, m macro calls, s single-line macros, + all of them" },
-        OptRow{ name: "-g", act: ACT_DEBUG, takes: ATTACHED, word: "[format]", help: "write debug information (default DWARF 5 in ELF files; nothing for a flat binary)" },
-        OptRow{ name: "-F", act: ACT_DEBUG, takes: SHORT_ONE, word: "<format>", help: "the same, in this format: dwarf or stabs" },
+        OptRow{ name: "-g", act: ACT_DEBUG, takes: ATTACHED, word: "[format]", help: "write debug information: DWARF 5 in ELF files, CodeView for Windows, and nothing for a flat binary" },
+        OptRow{ name: "-F", act: ACT_DEBUG, takes: SHORT_ONE, word: "<format>", help: "the same, in this format: dwarf or stabs in ELF files, cv8 for Windows" },
         OptRow{ name: "-O", act: ACT_OPTIMIZE, takes: ATTACHED, word: "<0|1|x>[v]", help: "0: long forms unless `short` or `byte` is said; 1: short immediates too; x: the shortest form that holds everywhere (default); v: say how many passes that took" },
         OptRow{ name: "--keep-all", act: ACT_KEEP, takes: 0i64, word: "", help: "leave the files there when one of them can't be finished" },
         OptRow{ name: "--gprefix", act: ACT_AFFIX, takes: LONG_ONE, word: "<text>", help: "put <text> before the names of global and extern symbols (also --prefix)" },
@@ -97,7 +98,7 @@ func:opt_rows = OptRow[72]() never fails {
         OptRow{ name: "--no-gnu-stack", act: ACT_NOSTACK, takes: 0i64, word: "", help: "add no .note.GNU-stack: then the linker makes the stack executable" },
         OptRow{ name: "--debug-macros", act: ACT_DBGMAC, takes: LONG_ONE, word: "<call|body>", help: "whose line a macro's instructions have in -g (default call)" },
         OptRow{ name: "--debug-prefix-map", act: ACT_PREFIXMAP, takes: LONG_ONE, word: "<old>=<new>", help: "change how paths begin in -g and in the object's file name" },
-        OptRow{ name: "--reproducible", act: ACT_NONE, takes: 0i64, word: "", help: "always so: the output depends on the input alone" },
+        OptRow{ name: "--reproducible", act: ACT_REPRO, takes: 0i64, word: "", help: "leave the source's name out of a COFF file; there's never a time in one, so all else depends on the input alone" },
 
         OptRow{ name: "", act: ACT_HEADING, takes: 0i64, word: "", help: "Source" },
         OptRow{ name: "-I", act: ACT_INCDIR, takes: SHORT_ONE, word: "<dir>", help: "look for included files here too (also -i)" },
@@ -176,7 +177,7 @@ pub func:default_options = Options() never fails {
         debug: false, expand_only: false, no_expansion: false, trace_macro: "",
         abi_check: true, relax_max_passes: 0i64, optimize: 2i64, show_passes: false, rel_default: false, tasm: false,
         no_eh_frame: false, no_gnu_stack: false, debug_format: DebugFormat.NoDebug, debug_name: "", debug_macros: 0i64,
-        json_diag: false, messages_to: TO_STDERR, messages: "", vc_places: false, no_line: false, keep_all: false,
+        json_diag: false, messages_to: TO_STDERR, messages: "", vc_places: false, no_line: false, keep_all: false, reproducible: false,
         debug_prefix_was: "", debug_prefix_now: "",
         gprefix: "", gpostfix: "", lprefix: "", lpostfix: "",
         deps_only: false, deps_too: false, deps_missing: false, deps_phony: false, deps_file: "", deps_target: "",
@@ -432,6 +433,7 @@ func:apply_row = bool(Session->:s, OptRow[72]->:rows, int64:at, string:value) ne
         },
         (ACT_INFO) { s.opt.show_passes = !(raw value.eq("=0")); },
         (ACT_KEEP) { s.opt.keep_all = true; },
+        (ACT_REPRO) { s.opt.reproducible = true; },
         (ACT_NOLINE) { s.opt.no_line = true; },
         (ACT_AFFIX) { pass raw do_affix_option(s, name, value); },
         (ACT_DEPS) { pass raw do_deps(s, name, value); },

@@ -153,7 +153,7 @@ bits 32|mov ecx,[0x100000000]
 bits 32|mov ecx,[-0x80000001]
 bits 32|mov ecx,[ebx-0xffffffff]
 a: add eax, b-a|times 124 db 0|b:
-~takes-more[elf64,elfx32] a: vmovaps zmm0, [rbx+b-a]|times 54 db 0|b:
+~takes-more[elf64,elfx32,win64] a: vmovaps zmm0, [rbx+b-a]|times 54 db 0|b:
 a: mov eax, [ebp+b-a]|times 122 db 0|b:
 a: mov eax, [ebp+b-c]|c:|b:
 a: shl eax, b-c|nop|c: nop|b:
@@ -287,7 +287,7 @@ bits 64|org 0x100|nop|x: |mov rax,[5-x]
 bits 64|org 0x100|nop|x: |mov eax,5-x|mov rax,5-x|mov ax,5-x|push 5-x|imul eax,eax,5-x
 absolute 5|x: resb 1|section .text|dd -x
 bits 16|o32 loope word $, ecx
-~branch-number[elf64,elfx32] bits 16|o32 loope word 5, ecx
+~branch-number[elf64,elfx32] ~coff-distance[coff,win32,win64] bits 16|o32 loope word 5, ecx
 bits 16|o32 loop word $, ecx
 bits 16|o32 loop word $, cx
 bits 16|o32 loop word $
@@ -316,28 +316,28 @@ bits 32|l0:|mov eax,[ebx+l0-127]
 bits 32|l0:|mov eax,l0-127
 bits 32|l0:|push l0-127
 bits 32|l0:|dd l0-127
-bits 32|l0:|dw l0-127
-bits 32|l0:|db l0-127
-^bits 32|l0:|db l0-129
-bits 32|l0:|db l0+255
-^bits 32|l0:|db l0+256
-bits 32|l0:|dw l0+65535
-^bits 32|l0:|dw l0+65536
-bits 32|l0:|dw l0-32768
-^bits 32|l0:|dw l0-32769
-^bits 32|l0:|dw l0-65536
+~coff-narrow[win64] bits 32|l0:|dw l0-127
+~coff-narrow[win64] bits 32|l0:|db l0-127
+^~coff-narrow[win64] bits 32|l0:|db l0-129
+~coff-narrow[win64] bits 32|l0:|db l0+255
+^~coff-narrow[win64] bits 32|l0:|db l0+256
+~coff-narrow[win64] bits 32|l0:|dw l0+65535
+^~coff-narrow[win64] bits 32|l0:|dw l0+65536
+~coff-narrow[win64] bits 32|l0:|dw l0-32768
+^~coff-narrow[win64] bits 32|l0:|dw l0-32769
+^~coff-narrow[win64] bits 32|l0:|dw l0-65536
 ^bits 32|l0:|dd l0-0x80000001
 bits 32|l0:|dd l0+0xffffffff
 ^bits 32|l0:|dd l0+0x100000000
-bits 16|l0:|mov ax,[l0-127]
-bits 16|l0:|mov ax,[l0+65535]
-^bits 16|l0:|mov ax,[l0+65536]
-bits 16|l0:|mov ax,[bx+l0-127]
-bits 16|l0:|mov ax,l0-127
-^bits 16|l0:|mov ax,l0+65536
-bits 16|l0:|mov al,l0-127
-^bits 16|l0:|mov al,l0+256
-^bits 16|l0:|mov ax,[l0-32769]
+~coff-narrow[win64] bits 16|l0:|mov ax,[l0-127]
+~coff-narrow[win64] bits 16|l0:|mov ax,[l0+65535]
+^~coff-narrow[win64] bits 16|l0:|mov ax,[l0+65536]
+~coff-narrow[win64] bits 16|l0:|mov ax,[bx+l0-127]
+~coff-narrow[win64] bits 16|l0:|mov ax,l0-127
+^~coff-narrow[win64] bits 16|l0:|mov ax,l0+65536
+~coff-narrow[win64] bits 16|l0:|mov al,l0-127
+^~coff-narrow[win64] bits 16|l0:|mov al,l0+256
+^~coff-narrow[win64] bits 16|l0:|mov ax,[l0-32769]
 bits 64|l0:|mov eax,[abs l0-127]
 bits 64|l0:|mov eax,[rbx+l0-127]
 bits 64|l0:|mov eax,[rbx+l0+0x7fffffff]
@@ -353,8 +353,8 @@ bits 64|l0:|mov dword [rbx],l0+0x80000000
 ^bits 64|l0:|mov dword [rbx],l0-0x80000001
 ^bits 64|l0:|push l0+0x80000000
 bits 64|l0:|push l0-127
-bits 64|l0:|cmp al,l0+128
-^bits 64|l0:|cmp al,l0+256
+~coff-narrow[win64] bits 64|l0:|cmp al,l0+128
+^~coff-narrow[win64] bits 64|l0:|cmp al,l0+256
 bits 64|l0:|dq l0-127
 ^bits 64|org 0x7c00|l0:|db l0
 ^bits 64|org 0x12345|l0:|dw l0
@@ -368,11 +368,11 @@ bits 64|org -16|l0:|dq l0
 bits 16|org 0x7c00|jmp short $+200
 bits 16|jmp near $+70000
 bits 32|jmp 0x12345678:l|l:
-bits 16|jmp 0x12345:l|l:
+~branch-number[win64] ~coff-narrow[win64] bits 16|jmp 0x12345:l|l:
 bits 16|l:|db a-l|times 300 db 1|a:
 bits 16|section .text|l:|section .data|db a-l|a:
 bits 16|section .text|l:|section .data|times 300 db 0|a:|db a-l
-^bits 16|section .text|l:|section .data|times 300 db 0|a:|db l-$
+^~coff-distance[coff,win32,win64] bits 16|section .text|l:|section .data|times 300 db 0|a:|db l-$
 bits 16|section .text|l:|section .data|times 300 db 0|a:|dw l-$
 ~reach bits 16|section .text|l:|section .data|times 300 db 0|jz short l
 bits 16|section .text|l:|section .data|times 300 db 0|jmp l
@@ -471,7 +471,7 @@ bits 64|l0:|l1: nop|l2:|mov [rbx+f+5-g],al|f: nop|g:
 bits 64|l0:|l1: nop|l2:|add bx,f-g+500|f: nop|g:
 bits 64|l0:|l1: nop|l2:|add bx,f-l0+500|f: nop|g:
 bits 64|l0:|l1: nop|l2:|add bx,f-l0+5|f: nop|g:
-bits 64|l0:|l1: nop|l2:|add bx,f-l0+l2|f: nop|g:
+~coff-narrow[win64] bits 64|l0:|l1: nop|l2:|add bx,f-l0+l2|f: nop|g:
 bits 64|l0:|l1: nop|l2:|push f-g+500|f: nop|g:
 bits 64|l0:|l1: nop|l2:|imul rax,rax,f-g+500|f: nop|g:
 bits 64|l0:|l1: nop|l2:|shl rax,f-g+3|f: nop|g:
@@ -534,7 +534,7 @@ e equ f-g+5|%if e > 3|db 1|%else|db 2|%endif|f:|db 7|g:
 e equ f|%if e == 5|db 1|%else|db 2|%endif|f equ 5
 e equ f|%assign n e|db n|f equ 5
 e equ f|db n|n equ e|f equ g|g equ h|h equ 7
-e equ g|g equ h|h equ i|i equ l|dw e|times 3 nop|l:
+~coff-narrow[win64] e equ g|g equ h|h equ i|i equ l|dw e|times 3 nop|l:
 e equ g|g equ h|h equ i|i equ l-$$|dw e|times 3 nop|l:
 bits 64|e equ g|g equ h|h equ i|i equ l-$$|mov [rbx+e],al|times 3 nop|l:
 bits 64|jmp e|e equ g|g equ h|h equ i|i equ l|times 3 nop|l:
@@ -548,11 +548,11 @@ e equ f|times e+5 nop|f equ 2
 e equ f|%rep e|nop|%endrep|f equ 2
 e equ f+1|%rep e|nop|%endrep|f equ 2
 e equ 3|%rep e|nop|%endrep
-~takes-more[elf64,elfx32] l0:| jmp l4| jl l9| add word [r12+l2-l5], l0-l5|l2:| dd l4-l9|l4:|l5:| times 104 nop| times (l4-l0) & 15 db 0x55|l9:
-~takes-more[elf64,elfx32] l0:| jl l9| add word [r12+l2-l5], 5|l2:| dd 1|l4:|l5:| times (l4-l0) & 15 db 0x55|times 105 nop|l9: nop
-~takes-more[elf64,elfx32] l0:| jl l9| add word [r12+l2-l5], 5|l2:| dd 1|l4:|l5:| times (l4-l0) & 15 db 0x55|times 107 nop|l9: nop
-~takes-more[elf64,elfx32] l0:| jl l9| add word [r12+l2-l5], 5|l2:| dd 1|l4:|l5:| times (l4-l0) & 15 db 0x55|times 109 nop|l9: nop
-~takes-more[elf64,elfx32] l0:| jl l9| add word [r12+l2-l5], 5|l2:| dd 1|l4:|l5:| times (l4-l0) & 15 db 0x55|times 111 nop|l9: nop
+~takes-more[elf64,elfx32,win64] l0:| jmp l4| jl l9| add word [r12+l2-l5], l0-l5|l2:| dd l4-l9|l4:|l5:| times 104 nop| times (l4-l0) & 15 db 0x55|l9:
+~takes-more[elf64,elfx32,win64] l0:| jl l9| add word [r12+l2-l5], 5|l2:| dd 1|l4:|l5:| times (l4-l0) & 15 db 0x55|times 105 nop|l9: nop
+~takes-more[elf64,elfx32,win64] l0:| jl l9| add word [r12+l2-l5], 5|l2:| dd 1|l4:|l5:| times (l4-l0) & 15 db 0x55|times 107 nop|l9: nop
+~takes-more[elf64,elfx32,win64] l0:| jl l9| add word [r12+l2-l5], 5|l2:| dd 1|l4:|l5:| times (l4-l0) & 15 db 0x55|times 109 nop|l9: nop
+~takes-more[elf64,elfx32,win64] l0:| jl l9| add word [r12+l2-l5], 5|l2:| dd 1|l4:|l5:| times (l4-l0) & 15 db 0x55|times 111 nop|l9: nop
 a: add eax, b-c|jmp d|times 122 db 0|d:|c: times 5 db 0|b:
 a: add eax, b-c+200|times 122 db 0|c: times 5 db 0|b:| jmp a
 a: add eax, b-c+200|jmp b|times 117 db 0|c:|b:| dd b-a
@@ -668,12 +668,12 @@ a: mov rax, a-b|b:
 a: imul eax, [rbx+b-a], b-a|times 120 db 0|b:
 b:|mov eax,[rbx+c-b]|times 122 db 0|c:|mov ecx,[rbx+c-b]
 common x a|a equ 4
-bits 16|extern e|o32 loope word e, ecx
-bits 16|extern e|o32 loope e, ecx
-bits 16|extern e|o32 loope word e, cx
-bits 16|extern e|o32 loope word e
-bits 16|extern e|o16 loope word e, ecx
-bits 16|extern e|o32 loope dword e, ecx
+~coff-distance[coff,win32,win64] bits 16|extern e|o32 loope word e, ecx
+~coff-distance[coff,win32,win64] bits 16|extern e|o32 loope e, ecx
+~coff-distance[coff,win32,win64] bits 16|extern e|o32 loope word e, cx
+~coff-distance[coff,win32,win64] bits 16|extern e|o32 loope word e
+~coff-distance[coff,win32,win64] bits 16|extern e|o16 loope word e, ecx
+~coff-distance[coff,win32,win64] bits 16|extern e|o32 loope dword e, ecx
 global l|l:|section .data|db 1
 add word [r12+f-g], 5|f: nop|g:
 add word [r12+f-g], 500|f: nop|g:

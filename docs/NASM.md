@@ -1,6 +1,6 @@
 # npkasm next to NASM
 
-npkasm aims to be a drop-in replacement for NASM 3.01 for x86 code in ELF objects and flat binaries: the same source, the
+npkasm aims to be a drop-in replacement for NASM 3.01 for x86 code in ELF and COFF objects and flat binaries: the same source, the
 same command line, and the same file, byte for byte. This page lists where the two part, and why.
 
 - [How close it is](#how-close-it-is)
@@ -42,10 +42,9 @@ program that is marked as a difference. So these tables can't go stale.
 
 ## What NASM has and npkasm hasn't
 
-- **Output formats other than `elf64`, `elf32`, `elfx32`, `bin`, `ith` and `srec`.** There is no `win32`, `win64`, `coff`, `macho32`, `macho64`,
-  `obj`, `obj2`, `aout`, `aoutb`, `as86`, `ieee` or `dbg`.
+- **Some output formats:** `macho32`, `macho64`, `obj`, `obj2`, `aout`, `aoutb`, `as86`, `ieee` and `dbg`.
 
-`-F stabs` writes what NASM writes. `-F dwarf`, which `-g` stands for, doesn't try to: it's DWARF 5 with a line table that knows of macros, and
+`-F stabs` and, for Windows, `-F cv8` write what NASM writes, but for the assembler's name. `-F dwarf`, which `-g` stands for, doesn't try to: it's DWARF 5 with a line table that knows of macros, and
 NASM's is of an older version.
 
 ## NASM writes something wrong
@@ -109,6 +108,21 @@ does what the source says.
 | `two-sections` | `delta equ e-$`, used in another section | Writes the relocation as if `$` were in that other section | An error |
 | `nobits-code` | An instruction in `.bss` | Leaves out the bytes, but keeps their relocations, which a linker can't apply | Leaves out both |
 
+### COFF objects
+
+These are in `win64`, `win32` and `coff`, unless a format is named.
+
+| Word | Source | NASM 3.01 | npkasm |
+|---|---|---|---|
+| `coff-text` | `main: nop` without a `section` line in front | Says of the symbols in `.text` that another file has them | They're in `.text` |
+| `coff-narrow` | `dw foo`, `mov ax, foo` (win64) | Writes a relocation for four bytes over two or one | An error: COFF has none that small |
+| `coff-distance` | `dq foo-$` (win64), `db foo-$`, `jmp short foo`, with `foo` elsewhere | Writes no bytes for it, and says nothing | An error |
+| `coff-equ` | `b equ foo+5`, then `dd b` or `dd foo`, with `foo` another file's | Asks the linker for a symbol `b`, which nobody has | `foo+5`, and `foo` |
+| `cv8-sections` | Code in another section than `.text`, with `-g` | Counts its lines as if they were in `.text` | A table for each section with code |
+| `coff-seg` | `mov ax, seg foo` (win64) | Writes the symbol's address, in too many bytes | An error: there are no segments |
+| `coff-bss` | `section x bss comdat=2:foo` | Writes the reserved bytes into the file | Leaves them out, as of any `bss` |
+| `coff-comdat` | `extern foo` next to `comdat=2:foo` | Has the symbol in the table twice, once as another file's | Once |
+
 ### Preprocessor
 
 | Word | Source | NASM 3.01 | npkasm |
@@ -136,7 +150,7 @@ What NASM takes here means nothing, or something else than it looks like.
 | `macro-count` | `%macro p 2.g` | Takes 2, and the rest for a default | An error: only `.nolist` can stand right behind the count |
 | `open-brace` | `db 5 %{ 3` | Forgets the brace, with a warning, and takes the rest for a remainder: 2 | The same warning, and an error |
 | `negative-count` | `resb -1` | Reserves nothing | An error |
-| `odd-place` | `section e align=0x8000000000000000` | Ignores the alignment | An error |
+| `odd-place` | `section e align=0x8000000000000000`, `comdat=8:foo` | Ignores the alignment, or writes a selection that doesn't exist | An error |
 | `global-equ` | `b equ x+5`, `global b`, with `x` another file's symbol | Makes `b` a symbol that yet another file must define, so linking fails | An error |
 | `forward-scale` | `mov eax, [ebx+ecx*(b-a)]`, with `a` and `b` below | Takes the scale from a later pass | An error: the value is needed here |
 | `forward-align` | `section .text align=a`, with `a` defined below | Takes some other alignment | An error: the value is needed here |
@@ -158,7 +172,9 @@ A source that uses one of these doesn't assemble with NASM.
 | `wrt-here` | `mov eax, &foo wrt ..got`, with `foo` local to the file | An error or a panic, or for `..sym` a relocation to the global symbol before it | The relocation, to the local symbol |
 | `wrt-distance` | `nop`, `dd foo-$ wrt ..got` | Takes it only where a section begins | Takes it anywhere |
 | `weak-directive` | `weak foo`, `[weak foo]` | Has no such directive; it writes `global foo:weak` | The same as `global foo:weak`, or `extern foo:weak` for a symbol that's `extern` |
-| `takes-more` | `a: b: nop`; `%ifdef %1` with nothing for the `%1`; `[zword rbx]` with `-t`; a `notrack` among other prefixes; a prefix without an instruction; `dd __float32__(1)`, without a point; `db -"a"`; a list that ends with another list, `db 2 dup (0, 3 dup (1))`, which its manual allows; `%local` without a context, or without a `%$localsize` in it; `dd x-y` where the distance is settled later; a layout that NASM gives up looking for | An error | What it says |
+| `cv8-nofile` | `%line 5 nofile.c` in `win32` or `win64`, with `-g` | An error, because it can't work out the file's digest | A file without one |
+| `coff-manual` | `global f:function`, `dd f wrt ..symtab` (win32, win64); `dd f wrt ..imagebase` (win32) | An error, though the first two are in its manual | What the manual says: that `f` is a function, its number in the symbol table, how far it is from the image's start |
+| `takes-more` | `a: b: nop`; `%ifdef %1` with nothing for the `%1`; `[zword rbx]` with `-t`; a `notrack` among other prefixes; a prefix without an instruction; `dd __float32__(1)`, without a point; `db -"a"`; a list that ends with another list, `db 2 dup (0, 3 dup (1))`, which its manual allows; `%local` without a context, or without a `%$localsize` in it; `dd x-y` where the distance is settled later; a layout that NASM gives up looking for; `align=0x10` in a COFF file | An error | What it says |
 
 ## Command line and files
 
@@ -184,6 +200,8 @@ A source that uses one of these doesn't assemble with NASM.
   name of more than 65 characters; npkasm writes the name and goes on.
 - **A disk that's full**, or a folder that can't be written to, is an error for every file npkasm writes: the output, the listing, the
   map, and the dependencies. What was half written is removed.
+- **The time in a COFF file.** NASM writes when the object was made into its header, unless it's told `--reproducible`; npkasm always writes 0. That
+  option also leaves out the source's name, in both.
 - **Reproducible files.** With `SOURCE_DATE_EPOCH` set, the date and time macros take their value from it.
 - **`-t`** (TASM compatibility) does what NASM's manual says of it: `@@name` is a local label, a size in brackets is the operand's, and
   `if`, `ifdef`, `ifndef`, `elif`, `else`, `endif`, `include`, `arg` and `local` need no `%`.
@@ -205,7 +223,7 @@ A source that uses one of these doesn't assemble with NASM.
   `pp-context-open` and `struc-open` for a `%push`, `struc` or `istruc` that never ends, `orphan-local` for a `.local` label before
   any other, and `relax-limit`. [DIAGNOSTICS.md](DIAGNOSTICS.md) lists every class and every message.
 - A `%{` without its `}` is of the class `pp-open-braces`, as NASM's manual says; NASM says `pp-open-brackets`, the class of `%[`.
-- npkasm warns where NASM is silent: when a 64-bit displacement is cut, when an address doesn't fit where a flat binary holds it,
+- npkasm warns where NASM is silent: when a `section` line of a COFF file has a word that means nothing there, when a 64-bit displacement is cut, when an address doesn't fit where a flat binary holds it,
   when a comparison of two numbers 2^63 or more apart gives the wrong sign, and when something at a line's end is ignored.
 - NASM's classes `directive-garbage-eol`, `forward`, `label-redef-late`, `phase`, `pragma-empty`, `pragma-na`,
   `prefix-badmode-o64`, `prefix-bnd` and `section-alignment-rounded` can be named, but npkasm gives no such warning: what

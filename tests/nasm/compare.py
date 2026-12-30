@@ -51,7 +51,8 @@ INCLUDED = []               # whether --included was said
 HANGS = "nasm-hangs"        # NASM isn't run for these: npkasm just has to end properly
 WARNING = re.compile(r"^([^:\n]+:\d+):(?:\d+:)? warning: .*-w\+([a-z0-9-]+)\]", re.M)
 Case = collections.namedtuple("Case", "label source fmt options code warnings")
-FORMATS = {"bin", "elf32", "elf64", "elfx32"}
+FORMATS = {"bin", "elf32", "elf64", "elfx32", "coff", "win32", "win64"}
+COFF = {"coff", "win32", "win64"}
 
 
 def read_object(data):
@@ -85,9 +86,57 @@ def read_object(data):
     return sections, relocs, sorted(s for s in symbols if s[0] and s[1] & 15 not in (3, 4))
 
 
+def read_codeview(data):
+    """The parts of a .debug$S section, without the assembler's name, which is each one's own."""
+    parts, at = [data[:4]], 4
+    while at < len(data):
+        kind, size = struct.unpack_from("<II", data, at)
+        body, at = data[at + 8:at + 8 + size], at + 8 + (size + 3 & ~3)
+        if kind != 0xf1:
+            parts.append((hex(kind), body.hex(" ") if kind != 0xf3 else body))
+            continue
+        p = 0
+        while p < size:
+            length, record = struct.unpack_from("<HH", body, p)
+            rest = body[p + 4:p + 2 + length]
+            parts.append((hex(record), rest[:12] if record == 0x1116 else rest))
+            p += 2 + length
+    return parts
+
+
+def read_coff(data):
+    """A COFF object as ({section: ...}, {section: relocations}, symbols)."""
+    count, table, total = struct.unpack_from("<H", data, 2)[0], *struct.unpack_from("<II", data, 8)
+    strings = data[table + 18 * total:]
+    text = lambda base, at: base[at:base.index(b"\0", at)].decode("latin1")
+    short = lambda b: text(strings, struct.unpack("<I", b[4:])[0]) if b[:4] == bytes(4) else b.rstrip(b"\0").decode("latin1")
+    names, symbols, i = {}, [], 0
+    while i < total:
+        name, value, section, kind, storage, more = struct.unpack_from("<8sIhHBB", data, table + 18 * i)
+        aux = data[table + 18 * (i + 1):table + 18 * (i + 1 + more)]
+        names[i] = short(name)
+        symbols.append((names[i], value, section, kind, storage, b"" if names[i] == ".debug$S" else aux))
+        i += 1 + more
+    sections, relocs = {}, {}
+    for k in range(count):
+        name, _, _, size, raw, rel, _, n, _, flags = struct.unpack_from("<8sIIIIIIHHI", data, 20 + 40 * k)
+        name = f"{k + 1} {name.rstrip(bytes(1)).decode('latin1')}"
+        content = data[raw:raw + size] if raw else size
+        debug = name.endswith(".debug$S")
+        sections[name] = (read_codeview(content) if debug else content.hex(" ") if raw else size, hex(flags))
+        entries = [struct.unpack_from("<IIH", data, rel + 10 * r) for r in range(n)]
+        relocs[name] = [(0 if debug else at, names.get(sym, sym), kind) for at, sym, kind in entries]
+    return sections, relocs, symbols
+
+
 def what_differs(a, b, fmt):
     if a == b:
         return ""
+    if fmt in COFF and a and b:
+        parts = list(zip(("sections", "relocations", "symbols"), read_coff(a), read_coff(b)))
+        found = "".join(f"{what}\n   nasm:   {str(x)[:900]}\n   npkasm: {str(y)[:900]}\n" for what, x, y in parts if x != y)
+        if found or b".debug$S" in a:
+            return found
     if fmt == "bin":
         return f"\n   nasm:   {a.hex(' ')[:600]}\n   npkasm: {b.hex(' ')[:600]}"
     found = ""
@@ -116,7 +165,10 @@ def assemble(tool, fmt, root, options):
         if p.name not in before and p.is_file():
             made[p.name] = p.read_bytes()
             p.unlink()
-    return Run(result[0], result[1], made.pop("t.o", b""), result[2], made)
+    output = made.pop("t.o", b"")
+    if fmt in COFF and tool == NASM:
+        output = output[:4] + bytes(4) + output[8:]     # the time, which npkasm leaves 0
+    return Run(result[0], result[1], output, result[2], made)
 
 
 def noise(source, line, name):
@@ -139,9 +191,13 @@ def difference(source, fmt, options=(), nasm_too=True):
             (root / m[1]).write_text(m[2].replace("\\n", "\n"), encoding="latin1")
         said = re.search(r"^;options (.*)$", source, flags=re.M)
         options = [*EVERY, *options, *(shlex.split(said[1]) if said else [])]
+        if OTHERS and fmt in COFF:
+            options = ["--before", "section .text", *options]       # which NASM would take labels for undefined without
         ours = assemble(NPKASM, fmt, root, ["--no-gnu-stack", *options])
         theirs = assemble(NASM, fmt, root, options) if nasm_too else Run("timeout", "", b"", b"", {})
     messages = f"\n   nasm:   {theirs.messages[:600]}\n   npkasm: {ours.messages[:600]}"
+    if OTHERS and fmt not in COFF and "-g" in options:
+        return "", ""           # DWARF, which isn't NASM's
     if OTHERS and ours.code == 2 and theirs.code == 1:
         return "", ""           # options that this format hasn't got
     if ours.code not in (0, 1):
@@ -153,6 +209,9 @@ def difference(source, fmt, options=(), nasm_too=True):
     n, k = sorted(WARNING.findall(theirs.messages)), sorted(WARNING.findall(ours.messages))
     if EVERY:
         n, k = [w for w in n if not noise(source, *w)], [w for w in k if w[1] not in OWN and not noise(source, *w)]
+    if OTHERS and fmt in COFF:      # npkasm warns of a section's words that COFF doesn't know, and NASM doesn't
+        of_section = lambda w: w[1] == "other" and re.search(r"\b(section|segment)\b", source.split("\n")[int(w[0][6:]) - 1])
+        n, k = [w for w in n if not of_section(w)], [w for w in k if not of_section(w)]
     warned = "" if n == k else f"nasm warns {n}, npkasm {k}"
     found = what_differs(theirs.output, ours.output, fmt)
     for what, a, b in [("standard output", theirs.printed, ours.printed),

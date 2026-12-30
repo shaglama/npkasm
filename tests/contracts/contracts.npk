@@ -77,7 +77,7 @@ func:types_round_trip = bool() never fails {
     Section:sec = Section{ name: StrId{ i: 1i64 }, base: NO_EXPR, named: true, has_attrs: false, order: 0i64, sec_type: 1i64,
                            flags: 06hexu64, align: 16i64, entsize: 0i64, bytes: move(bytes), size: 1u64, start: NO_EXPR,
                            vstart: NO_EXPR, follows: NO_STR, vfollows: NO_STR, valign: 0i64, has_align: false, asked_align: true,
-                           start_of: NO_SEC, loc: t.loc, place: 0u64, address: 0u64 };
+                           traits: 0u64, comdat: 0i64, comdat_name: NO_SYM, start_of: NO_SEC, loc: t.loc, place: 0u64, address: 0u64 };
     if (sec.bytes.count != 1i64 || sec.bytes[0i64] != 090hexu8 || sec.align != 16i64) { pass false; }
     pass true;
 };

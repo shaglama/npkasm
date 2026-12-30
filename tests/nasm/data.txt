@@ -282,7 +282,7 @@ resz
 a equ
 a: equ
 ^dw 1 )
-^a dw 1 )|dw a
+^~coff-narrow[win64] a dw 1 )|dw a
 ~half-line db 1 ) garbage 'x
 db (1
 ~takes-more db 2 dup (1))
@@ -551,7 +551,7 @@ db 2 dup % % 3
 db 2 dup % word 3
 db 2 dup % ?
 db 2 dup x|x equ 3
-dw 2 dup x|x: dw 3 dup 2 dup 7, 5|y:
+~coff-narrow[win64] dw 2 dup x|x: dw 3 dup 2 dup 7, 5|y:
 section .data|dq 2 dup x|x: dq 2 dup x+1, x
 dt 2 dup 33p
 db 2 dup "", 3
