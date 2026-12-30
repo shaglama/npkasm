@@ -59,13 +59,13 @@ func:is_free = bool(Session->:s, Tok:t) never fails {
 
 // The directives that are nothing but one word.
 func:is_wordless = bool(int64:kw) never fails {
-    pass kw == KW_ENDSTRUC || kw == KW_IEND || kw == KW_BY_SYMBOLS || (kw >= KW_USE16 && kw <= KW_USE64);
+    pass kw == KW_ENDSTRUC || kw == KW_IEND || kw == KW_BY_SYMBOLS || kw == KW_UPPERCASE || (kw >= KW_USE16 && kw <= KW_USE64);
 };
 
 // Whether a word is a directive that means something only with words behind
 // it. NASM has these as macros with parameters.
 func:takes_words = bool(int64:kw) never fails {
-    if (kw == KW_INCBIN || kw == KW_STRUC || kw == KW_ISTRUC || kw == KW_AT || (kw >= KW_SAFESEH && kw != KW_BY_SYMBOLS)) { pass true; }
+    if (kw == KW_INCBIN || kw == KW_STRUC || kw == KW_ISTRUC || kw == KW_AT || (kw >= KW_SAFESEH && kw != KW_BY_SYMBOLS && kw != KW_UPPERCASE)) { pass true; }
     pass kw >= KW_SECTION && kw <= KW_OSABI && !(kw >= KW_USE16 && kw <= KW_USE64) && kw != KW_WEAK;
 };
 

@@ -377,6 +377,7 @@ pub enum:AsmRelocKind = {
     RelNone; Abs64; Pc32; Plt32; GotPcRel; Abs32; Abs32S; GotTpOff; TpOff32; Pc64;
     Got32; Abs16; Pc16; Abs8; Pc8; GotOff64; GotPc32; Got64; GotOff32; TlsIe; GotPcRel64;
     Branch32; GotLoad32; Tlv32;          // of Mach-O: to another file's symbol, from the table, and a thread-local one's
+    SegBase16;                           // of OMF: where a segment begins, divided by 16
     ImageRel32; SecRel32; SecIdx16;      // of COFF: from the image's start, from the section's, and its number
 };
 
@@ -433,6 +434,7 @@ pub func:reloc_width = int64(AsmRelocKind:k) pure never fails {
         (AsmRelocKind.Abs16)    { pass 2i64; },
         (AsmRelocKind.Pc16)     { pass 2i64; },
         (AsmRelocKind.SecIdx16) { pass 2i64; },
+        (AsmRelocKind.SegBase16) { pass 2i64; },
         (AsmRelocKind.Abs64)    { pass 8i64; },
         (AsmRelocKind.Pc64)     { pass 8i64; },
         (AsmRelocKind.Got64)    { pass 8i64; },

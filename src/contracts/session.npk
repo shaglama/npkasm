@@ -143,7 +143,7 @@ pub struct:NameEntry = {
 };
 
 #[derive(Copy)]
-pub enum:SymKind = { Undef; LabelSym; EquSym; ExternSym; CommonSym; };
+pub enum:SymKind = { Undef; LabelSym; EquSym; ExternSym; CommonSym; SegSym; };       // a SegSym's `value` is its place in Session.bases
 
 // Binding and visibility hold ELF's own numbers: bind 0 local, 1 global,
 // 2 weak; visibility 0 default, 1 internal, 2 hidden, 3 protected; type
@@ -167,6 +167,7 @@ pub struct:AsmSym = {
     Loc:defined_at;
 };
 
+pub fixed uint8:VIS_NEAR      = 1u8;       // of a common symbol in OMF: it's in the segment that ds has
 pub fixed uint8:VIS_WRONG     = 0FFhexu8;  // a `vis` for something behind the name that the format hasn't got
 
 pub fixed uint8:SAID_GLOBAL   = 1u8;
@@ -587,6 +588,15 @@ pub struct:Session = {
     int64:rodata;               // RODATA_PLAIN when the source has a .rodata, and doesn't call it __DATA,__const
     List<SymId>:kept_alive;     // no_dead_strip
     List<StrId>:exports;        // the names that `export` has told the linker of
+    List<OmfSeg>:omf;           // what OMF has to know of a section, which Section.traits points into; 0 is none
+    List<SegBase>:bases;        // 0 is none
+    List<StrId>:groups;         // and here
+    List<SymId>:group_syms;
+    List<GroupMember>:group_members;
+    int64:group_turns;
+    List<DllName>:dll_names;
+    List<Hole>:holes;
+    bool:uppercase;
     List<uint8>:out_bytes;      // the file being put together
     List<BinPatch>:bin_patches;
     bool:listing_on;
@@ -670,6 +680,8 @@ pub func:new_session = Session(move Options:opt) never fails {
         cfi_ops: raw list_init::<CfiOp>(64i64),
         aux_sections: raw list_init::<AuxSection>(8i64),
         aux_fixups: raw list_init::<AuxFixup>(64i64), index_fields: raw list_init::<IndexField>(1i64), exports: raw list_init::<StrId>(1i64),
+        omf: raw list_init::<OmfSeg>(1i64), bases: raw list_init::<SegBase>(1i64), groups: raw list_init::<StrId>(1i64), group_syms: raw list_init::<SymId>(1i64),
+        group_members: raw list_init::<GroupMember>(1i64), group_turns: 0i64, dll_names: raw list_init::<DllName>(1i64), holes: raw list_init::<Hole>(1i64), uppercase: false,
         build_version: [0u64, 0u64, 0u64, 0u64], by_symbols: false, rodata: 0i64, kept_alive: raw list_init::<SymId>(1i64),
         out_bytes: raw list_init::<uint8>(8192i64),
         bin_patches: raw list_init::<BinPatch>(64i64),

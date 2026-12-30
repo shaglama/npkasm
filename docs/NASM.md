@@ -1,6 +1,6 @@
 # npkasm next to NASM
 
-npkasm aims to be a drop-in replacement for NASM 3.01 for x86 code in flat binaries and in the objects of Linux, Windows, macOS and older Unix systems: the same source, the
+npkasm aims to be a drop-in replacement for NASM 3.01 for x86 code in flat binaries and in the objects of Linux, Windows, macOS, DOS, OS/2 and older Unix systems: the same source, the
 same command line, and the same file, byte for byte. This page lists where the two part, and why.
 
 - [How close it is](#how-close-it-is)
@@ -42,7 +42,8 @@ program that is marked as a difference. So these tables can't go stale.
 
 ## What NASM has and npkasm hasn't
 
-- **Some output formats:** `obj`, `obj2`, `ieee` and `dbg`.
+- **Two output formats:** `ieee`, for LADsoft's old tools, and `dbg`, a trace of what goes on inside NASM.
+- **Borland's debug information** in `obj` and `obj2`: `-g` writes nothing there.
 
 `-F stabs` and, for Windows, `-F cv8` write what NASM writes, but for the assembler's name. `-F dwarf`, which `-g` stands for, doesn't try to: it's DWARF 5 with a line table that knows of macros, and
 NASM's is of an older version.
@@ -142,6 +143,15 @@ These are in `aout`, `aoutb` and `as86`, unless a format is named.
 | `aout-distance` | `db foo-$`, `jmp short foo`, with `foo` elsewhere; in `as86` also `jmp 5` and `dw 5-$` | Writes no bytes for it, and says nothing | An error |
 | `aout-got` | `dd foo wrt ..got`, with `foo` this file's own; `dw foo wrt ..got`, `..gotoff` or `..plt` (aoutb) | Asks for the place of some other symbol, or cuts it to 16 bits | An error |
 | `as86-size` | More than 64 KiB in `.text`, or in `.data` and `.bss` | Writes the lower 16 bits of the size | An error |
+
+### OMF objects
+
+These are in `obj` and `obj2`.
+
+| Word | Source | NASM 3.01 | npkasm |
+|---|---|---|---|
+| `omf-default` | Code in front of the first `segment` line | Puts it into the first segment that the source names; when there is none, forgets the segment's alignment | It has a segment of its own, `__NASMDEFSEG`, as the manual says |
+| `omf-absolute` | `dw seg x`, with `x` in a segment with `absolute=0xB800` | Writes 0 | `0xB800` |
 
 ### Preprocessor
 

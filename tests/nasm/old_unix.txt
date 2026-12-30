@@ -13,14 +13,14 @@ section .text align=16|nop
 section .data foo|nop
 section .text|nop|section .data|nop|section .text|cli|[section .bss]|resb 2|__SECT__|sti
 nop|resb 3|nop
-times 64 nop|times 65 nop|section .data|times 128 db 1|times 200 db 2
+~omf-default[obj] times 64 nop|times 65 nop|section .data|times 128 db 1|times 200 db 2
 org 5|nop
 ;; symbols
 global f,d|extern e|section .text|f: nop|x: nop|section .data|d: dd f, x, e, d+1|k equ 5|section .bss|b: resb 5
 extern unused|global never|nop
-global k,b|k equ 5|b equ x+1|x: nop|section .data|m equ $|dd b, k, m
+~omf-default[obj] global k,b|k equ 5|b equ x+1|x: nop|section .data|m equ $|dd b, k, m
 k equ 300|j equ 70000|h equ -1|z equ 0|global k|nop
-common c 4|common b 0|common d 256|common g 70000|dd c, b, d, g+4
+~omf-default[obj,obj2] common c 4|common b 0|common d 256|common g 70000|dd c, b, d, g+4
 common c 4:4|nop
 static s|s: nop|a:|.x: nop
 ~coff-manual[win32,win64] global a:function|a:
@@ -65,7 +65,7 @@ global a|a: nop|global b|b: nop|call a|dd a
 ..start: nop
 nop|..start:|nop
 jmp ..start|..start: nop
-extern ..start|call ..start
+~nasm-crashes[obj,obj2] extern ..start|call ..start
 ~takes-more ..start: nop|global ..start
 ~aout-distance jmp 5|nop
 ~aout-distance dw 5-$|nop
@@ -103,4 +103,4 @@ extern e|dd e wrt ..gotoff
 extern e|dd e-$ wrt ..sym
 ~aout-got extern e|dw e wrt ..got
 ~aout-got a: nop|dd a wrt ..got
-~dotdot-extern[bin,ith,srec,coff,win32,win64,macho32,macho64] extern ..got|nop
+~dotdot-extern[bin,ith,srec,coff,win32,win64,macho32,macho64,obj,obj2] extern ..got|nop

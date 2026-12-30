@@ -36,7 +36,7 @@ newline), `;options ...` gives both tools those on their command line,
 `;differs: reach` is ~reach, `;differs[elf32]: reach` is ~reach[elf32], and
 `;warnings differ` is ^.
 """
-import argparse, collections, concurrent.futures, difflib, multiprocessing, os, pathlib, re, resource, shlex, struct, subprocess, sys, tempfile
+import argparse, collections, concurrent.futures, difflib, itertools, multiprocessing, os, pathlib, re, resource, shlex, struct, subprocess, sys, tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -51,7 +51,7 @@ INCLUDED = []               # whether --included was said
 HANGS = "nasm-hangs"        # NASM isn't run for these: npkasm just has to end properly
 WARNING = re.compile(r"^([^:\n]+:\d+):(?:\d+:)? warning: .*-w\+([a-z0-9-]+)\]", re.M)
 Case = collections.namedtuple("Case", "label source fmt options code warnings")
-FORMATS = {"bin", "elf32", "elf64", "elfx32", "coff", "win32", "win64", "macho32", "macho64", "aout", "aoutb", "as86"}
+FORMATS = {"bin", "elf32", "elf64", "elfx32", "coff", "win32", "win64", "macho32", "macho64", "aout", "aoutb", "as86", "obj", "obj2"}
 COFF = {"coff", "win32", "win64"}
 MACHO = {"macho32", "macho64"}
 
@@ -173,9 +173,23 @@ def read_aout(data):
     return [hex(x) for x in head], parts, [(hex(a), hex(b)) for a, b in relocs], symbols, strings
 
 
+def read_omf(data):
+    """An OMF object's records, each on a line."""
+    at, lines = 0, []
+    while at < len(data):
+        kind, size = struct.unpack_from("<BH", data, at)
+        body = data[at + 3:at + 2 + size]
+        lines.append(f"{kind:#x}{'' if sum(data[at:at + 3 + size]) % 256 == 0 else ' (its checksum is wrong)'}: "
+                     + (repr(body) if kind in (0x80, 0x88, 0x8C, 0x90, 0x96, 0xB0) else body.hex(" ")))
+        at += 3 + size
+    return lines
+
+
 def what_differs(a, b, fmt):
     if a == b:
         return ""
+    if fmt in ("obj", "obj2") and a and b:
+        return "\n".join(f"record\n   nasm:   {x[:500]}\n   npkasm: {y[:500]}" for x, y in itertools.zip_longest(read_omf(a), read_omf(b), fillvalue="none") if x != y)
     if fmt in ("aout", "aoutb") and a and b:
         parts = list(zip(("header", "sections", "relocations", "symbols", "strings"), read_aout(a), read_aout(b)))
         return "".join(f"{what}\n   nasm:   {str(x)[:700]}\n   npkasm: {str(y)[:700]}\n" for what, x, y in parts if x != y)
@@ -220,6 +234,9 @@ def assemble(tool, fmt, root, options):
     output = made.pop("t.o", b"")
     if fmt in COFF and tool == NASM:
         output = output[:4] + bytes(4) + output[8:]     # the time, which npkasm leaves 0
+    if fmt in ("obj", "obj2") and output:                # who made it stands in the second record
+        first = 3 + struct.unpack_from("<H", output, 1)[0]
+        output = output[:first] + output[first + 3 + struct.unpack_from("<H", output, first + 1)[0]:]
     return Run(result[0], result[1], output, result[2], made)
 
 
@@ -243,8 +260,8 @@ def difference(source, fmt, options=(), nasm_too=True):
             (root / m[1]).write_text(m[2].replace("\\n", "\n"), encoding="latin1")
         said = re.search(r"^;options (.*)$", source, flags=re.M)
         options = [*EVERY, *options, *(shlex.split(said[1]) if said else [])]
-        if OTHERS and fmt in COFF:
-            options = ["--before", "section .text", *options]       # which NASM would take labels for undefined without
+        if OTHERS and fmt in COFF | {"obj2"}:       # NASM would take labels for undefined without, or crash
+            options = ["--before", "section TEXT32" if fmt == "obj2" else "section .text", *options]
         ours = assemble(NPKASM, fmt, root, ["--no-gnu-stack", *options])
         theirs = assemble(NASM, fmt, root, options) if nasm_too else Run("timeout", "", b"", b"", {})
     messages = f"\n   nasm:   {theirs.messages[:600]}\n   npkasm: {ours.messages[:600]}"
@@ -263,7 +280,7 @@ def difference(source, fmt, options=(), nasm_too=True):
         n, k = [w for i, w in enumerate(n) if w not in n[:i]], [w for i, w in enumerate(k) if w not in k[:i]]
     if EVERY:
         n, k = [w for w in n if not noise(source, *w)], [w for w in k if w[1] not in OWN and not noise(source, *w)]
-    if OTHERS and fmt in COFF:      # npkasm warns of a section's words that COFF doesn't know, and NASM doesn't
+    if OTHERS and fmt in COFF | {"obj", "obj2"}:         # npkasm warns of a section's words that the format doesn't know, and NASM doesn't
         of_section = lambda w: w[1] == "other" and re.search(r"\b(section|segment)\b", source.split("\n")[int(w[0][6:]) - 1])
         n, k = [w for w in n if not of_section(w)], [w for w in k if not of_section(w)]
     warned = "" if n == k else f"nasm warns {n}, npkasm {k}"

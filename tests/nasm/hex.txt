@@ -6,7 +6,7 @@ org 0x12345|db 1,2,3
 org 0xfff8|times 20 db 7
 org 0xfffffff0|times 40 db 1
 org 0x105|times 70 db 1
-db 1|section .bss|resb 5
+~omf-default[obj] db 1|section .bss|resb 5
 section .bss|resb 1
 section a start=0x20|db 1|section b start=0x80|db 2
 org 0x1fffff0|times 20 db 7
@@ -21,7 +21,7 @@ section a vstart=0x500|db 1|dd $|section b start=0x20|db 2|dd $
 org 0xfffe|db 1|section .bss|resb 100
 org 0xfffe|db 1|section b start=0x20000 nobits|resb 100
 section b start=0x100|db 2|section .text|db 1
-db 1|section b align=1|db 2|section c align=1|times 40 db 3
+~omf-default[obj] db 1|section b align=1|db 2|section c align=1|times 40 db 3
 section .data|section c
 section b follows=c|db 1|section c|db 2
 %ifidn __?OUTPUT_FORMAT?__,bin|db 1|%endif|db 5

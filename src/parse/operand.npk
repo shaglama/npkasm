@@ -15,6 +15,7 @@ use "../contracts/session.npk".*;
 use "../contracts/tokens.npk".*;
 use "../contracts/encoder_spec.npk".*;
 use "../contracts/ast.npk".*;
+use "../contracts/formats.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
@@ -306,6 +307,7 @@ func:parse_address = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop,
     bool:first_empty = (raw peek(toks, <-pos, stop)).kind == TokKind.Comma;
     Part:p = Part{ known: true, bits: 0u64, e: NO_EXPR, regs: regs, plain: false, loc: open };
     if (!first_empty) { p = raw parse_part(s, toks, pos, stop, 0i64); }
+    ExprId:frame = raw parse_frame(s, toks, pos, stop);
     WrtKind:inside = raw parse_wrt(s, toks, pos, stop);
     if (inside != WrtKind.None) { op.ea.wrt = inside; }
     // What's inside the brackets counts first.
@@ -336,6 +338,7 @@ func:parse_address = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop,
     if (outside.i != 0i64) {
         op.ea.disp = is (p.known && p.bits == 0u64) : outside : raw op_node(s, ExprOp.Add, outside, raw part_node(s, p), open);
     } else if (!p.known || p.bits != 0u64 || bare) { op.ea.disp = raw part_node(s, p); }
+    if (frame.i != 0i64 && op.ea.disp.i != 0i64) { op.ea.disp = raw op_node(s, ExprOp.Wrt, op.ea.disp, frame, open); }
     drop check_registers(s, open, @op.ea);
     if (asked != 0i64) {
         if (raw size_is_free(op.ea)) { op.ea.addr_size = asked; }
@@ -489,7 +492,12 @@ pub func:parse_operand = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:s
         op.imm = raw parse_expr(s, toks, pos, stop, 0i64);
     } else {
         op.kind = OperandKind.ImmOp;
-        op.imm = e;
+        op.imm = raw with_frame(s, toks, pos, stop, e);
+        // call far foo: the segment is the one that foo is in.
+        if (raw is_omf(s.opt.format) && op.hint == Hint.Far && (insn.mnem.i == MNEM_CALL.i || insn.mnem.i == MNEM_JMP.i)) {
+            op.kind = OperandKind.FarOp;
+            op.ea.disp = raw far_segment(s, op.imm, op.loc);
+        }
         op.ea.wrt = raw parse_wrt(s, toks, pos, stop);
         if (op.ea.wrt != WrtKind.None && (raw peek(toks, <-pos, stop)).kind == TokKind.LBracket) {
             // foo wrt ..got[rel 0] is [rel foo wrt ..got].
@@ -508,6 +516,13 @@ pub func:parse_operand = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:s
     }
     drop put_operand(s, op, insn);
     pass NIL;
+};
+
+// The segment of a far address, by the same `wrt` when it has one.
+func:far_segment = ExprId(Session->:s, ExprId:e, Loc:loc) never fails {
+    ExprNode:n = s.exprs[e.i];
+    if (n.op != ExprOp.Wrt) { pass raw op_node(s, ExprOp.Seg, e, NO_EXPR, loc); }
+    pass raw op_node(s, ExprOp.Wrt, raw op_node(s, ExprOp.Seg, n.lhs, NO_EXPR, loc), n.rhs, loc);
 };
 
 // Whether the size in front of lea's bare number is its register's, as it has to be.

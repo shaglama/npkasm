@@ -7,7 +7,7 @@ section .data|db 1|section .text|nop|section __DATA,__x|db 1,2|section .bss|resb
 section .data align=16|db 1|section .bss align=32|resb 1|section __DATA,__q align=64|db 1
 section .bss|resb 1|section .data|db 1,2,3|section __DATA,__c align=2|db 1,2,3|section .text|nop
 section .text|align 16|nop|align 32|ret|section .data|align 8|db 1
-section .data align=0|nop
+~omf-default[obj2] section .data align=0|nop
 section .data align=3|nop
 section .data align=8|db 1|section .data align=4|db 2|section .data align=32|db 3
 section __TEXT,__text|nop|section .text|cli
@@ -69,7 +69,7 @@ common c 4|common d 8:16
 common c 4:3
 static a|a: nop|global b|b: nop
 [gprefix _]|global main|extern puts|main: call puts|loc: ret
-[lsuffix x]|global main|main: nop|loc: ret
+~omf-default[obj] [lsuffix x]|global main|main: nop|loc: ret
 struc q|.a: resb 5|.b: resb 1|endstruc|nop
 e equ -1|nop
 extern x|required y|nop
@@ -96,7 +96,7 @@ x: jmp short x|loop x
 ~branch-number[elf64,elfx32] ~aout-distance[as86] e equ 3|f equ 9|jmp 5|jmp 9|jmp 100
 ~branch-number[elf64,elfx32] ~aout-distance[as86] struc q|.a: resb 5|.b: resb 1|endstruc|jmp 5
 ~branch-number[elf64,elfx32] ~aout-distance[as86] e equ 5|f equ 5|jmp 5
-extern e|times 3 call e|section .data|times 2 dd e-$
+~omf-default[obj] extern e|times 3 call e|section .data|times 2 dd e-$
 a: nop|a.b: nop|call a.b|call a+1
 default rel|section .data|x: dd 1|section .text|lea eax,[x]|mov eax,[x+2]
 ;lines macho64
@@ -136,7 +136,7 @@ extern e|dq e wrt ..got
 extern e|call e wrt ..plt
 default rel|extern e|global _main|section .text|_main: lea rdi,[msg]|xor eax,eax|call e|ret|section .data|msg: db "hi",0
 default rel|section .data|x: dq 1|section .text|t: mov rax,[x]|mov [x],rax|lea rcx,[t]|section .bss|z: resq 1|section .text|mov rdx,[z]
-align 16|nop|section .data align=16|x: dq x|section .bss|y: resq 1|section .rodata|dq y
+~omf-default[obj] align 16|nop|section .data align=16|x: dq x|section .bss|y: resq 1|section .rodata|dq y
 ;lines macho32
 extern e|dd e, e+5, e-5
 extern e|mov eax,e|mov eax,[e]|lea eax,[e+8]|push e
@@ -181,7 +181,7 @@ build_version equ 5
 %pragma macho64 subsections_via_symbols|nop
 %pragma asm gprefix _|global f|f: nop
 %pragma macho gprefix _|global f|f: nop|extern g|call g
-%pragma output gprefix _|global f|f: nop
+~omf-default[obj,obj2] %pragma output gprefix _|global f|f: nop
 %ifidn __?OUTPUT_FORMAT?__,macho64|db 1|%else|db 2|%endif
 db __?OUTPUT_FORMAT?__
 ;; subsections_via_symbols: every branch is long, and what's between two global symbols' parts is the linker's to say
@@ -195,9 +195,9 @@ global g,h|subsections_via_symbols|g: nop|h: nop|dd h-g
 global g,h|subsections_via_symbols|g: nop|h: jmp short g
 global g,h|subsections_via_symbols|g: nop|h: times $-g nop
 global g,h|static s|subsections_via_symbols|g: nop|s: call g|h: call s
-global g,h|subsections_via_symbols|section .data|g: dd 1|section .text|nop|section .data|x: dd 2|h: dd x-$, g-$
+~omf-default[obj] global g,h|subsections_via_symbols|section .data|g: dd 1|section .text|nop|section .data|x: dd 2|h: dd x-$, g-$
 ~macho-pieces global g|subsections_via_symbols|a: nop|g: call a
-global g,h|subsections_via_symbols|g: nop|section .data|dd 1|section .text|h: nop
+~omf-default[obj] global g,h|subsections_via_symbols|g: nop|section .data|dd 1|section .text|h: nop
 ~macho-pieces global h,g|subsections_via_symbols|nop|g:|section .text|h:
 global g,h|g: nop|call h|h: nop|subsections_via_symbols
 ~takes-more global g|a: dd g-$|nop|g: nop|subsections_via_symbols

@@ -16,7 +16,7 @@ section c align=3
 section .text align=32|nop
 section .text|nop|align 64|nop
 section .data|dd 1|align 32|dd 1|section .text|section .text align=64|section .text align=4
-section a data|align 16384|db 1
+~omf-default[obj,obj2] section a data|align 16384|db 1
 section .text|align 8|db 1
 section averylongsectionname|nop|section z|global averylongsymbolname|averylongsymbolname: nop
 section averylongsectionname|nop|section averylonganothername|nop
@@ -77,7 +77,7 @@ section .text|resb 5|x: resd 1
 ~coff-text main: nop
 ~coff-text global main|main: ret|section .data|dd main
 nop
-nop|section .data|dd 5
+~omf-default[obj] nop|section .data|dd 5
 
 ;; exports and safe exception handlers
 export a|global a|section .text|a: ret

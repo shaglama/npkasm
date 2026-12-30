@@ -499,6 +499,10 @@ func:parse_primary = Part(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop
     }
     if (t.text_len == 3i64 && raw text_reads_ci(s, t.text_off, 3i64, "ptr") && !t.escaped) { drop err(s, t.loc, SYN_PTR, ""); }
     int64:kw = raw keyword(s, t);
+    if (kw == KW_SEG && raw is_omf(s.opt.format)) {
+        Part:of = raw parse_unary(s, toks, pos, stop);
+        pass raw node_part(s, raw op_node(s, ExprOp.Seg, raw part_node(s, of), NO_EXPR, t.loc), t.loc);
+    }
     if (kw == KW_SEG) {
         drop err(s, t.loc, REL_REFUSED, "this format has no segments");
         pass raw parse_unary(s, toks, pos, stop);
@@ -854,6 +858,20 @@ pub func:wrt_word = int64(Session->:s, Tok:t) never fails {
     string:said = raw tok_text(s, t);
     for (int64:i in 0i64...12i64) { if (raw said.eq(names[i])) { pass i; } }
     pass 0i64 - 1i64;
+};
+
+// OMF: what stands behind `wrt`, a segment or a group, or NO_EXPR when there's no `wrt`.
+pub func:parse_frame = ExprId(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop) never fails {
+    if (!(raw is_omf(s.opt.format)) || (raw keyword(s, raw peek(toks, <-pos, stop))) != KW_WRT) { pass NO_EXPR; }
+    <-pos += 1i64;
+    pass raw part_node(s, raw parse_unary(s, toks, pos, stop));
+};
+
+// `e` with the `wrt` behind it.
+pub func:with_frame = ExprId(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, ExprId:e) never fails {
+    Loc:loc = (raw peek(toks, <-pos, stop)).loc;
+    ExprId:frame = raw parse_frame(s, toks, pos, stop);
+    pass is (frame.i == 0i64) : e : raw op_node(s, ExprOp.Wrt, e, frame, loc);
 };
 
 // The word after `wrt`, when there is one at `pos`.

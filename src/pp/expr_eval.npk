@@ -33,7 +33,7 @@ use "../source/diag.npk".*;
 use "../layout/early.npk".*;
 
 func:abs_of = Value(uint64:bits) never fails {
-    pass Value{ class: ValueClass.Abs, bits: bits, sec: NO_SEC, sym: NO_SYM, place: NO_LOC };
+    pass Value{ class: ValueClass.Abs, bits: bits, sec: NO_SEC, sym: NO_SYM, place: NO_LOC, frame: NO_SYM };
 };
 
 // `off` bytes into an absolute section that starts at `base`.
@@ -114,7 +114,7 @@ fixed int64:AT_PP     = 1i64;     // by the preprocessor
 
 // All that's known of a name before a layout pass has come to it. It looks
 // like an external symbol, but for having no name.
-fixed Value:UNKNOWN = Value{ class: ValueClass.Ext, bits: 0u64, sec: NO_SEC, sym: NO_SYM, place: NO_LOC };
+fixed Value:UNKNOWN = Value{ class: ValueClass.Ext, bits: 0u64, sec: NO_SEC, sym: NO_SYM, place: NO_LOC, frame: NO_SYM };
 
 pub func:is_unknown = bool(Value:v) never fails { pass v.class == ValueClass.Ext && v.sec.i == 0i64 && v.sym.i == 0i64; };
 
@@ -154,12 +154,12 @@ func:quick = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage, int
             if (stage != AT_LAYOUT) { drop tell_place(s); }
             ExprId:base = s.sections[sec.i].base;
             if (base.i != 0i64) { pass raw absolute_place(raw quick(s, base, NO_SEC, 0u64, stage, depth + 1i64), off); }
-            pass Value{ class: ValueClass.Sec, bits: off, sec: raw apart(s, sec, NO_SYM), sym: NO_SYM, place: n.loc };
+            pass Value{ class: ValueClass.Sec, bits: off, sec: raw apart(s, sec, NO_SYM), sym: NO_SYM, place: n.loc, frame: NO_SYM };
         },
         (ExprOp.DollarDollar) {
             ExprId:base = s.sections[sec.i].base;
             if (base.i != 0i64) { pass raw quick(s, base, NO_SEC, 0u64, stage, depth + 1i64); }
-            pass Value{ class: ValueClass.Sec, bits: 0u64, sec: raw apart(s, sec, NO_SYM), sym: NO_SYM, place: n.loc };
+            pass Value{ class: ValueClass.Sec, bits: 0u64, sec: raw apart(s, sec, NO_SYM), sym: NO_SYM, place: n.loc, frame: NO_SYM };
         },
         (ExprOp.Sym) {
             SymId:id = is (stage == AT_LAYOUT || n.sym.i != 0i64) : n.sym : s.names[n.value =>! int64].sym;
@@ -176,7 +176,7 @@ func:quick = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage, int
                 s.eval_moves = true;
                 ExprId:base = s.sections[sym.sec.i].base;
                 if (base.i != 0i64) { pass raw absolute_place(raw quick(s, base, NO_SEC, 0u64, stage, depth + 1i64), sym.value); }
-                pass Value{ class: ValueClass.Sec, bits: sym.value, sec: raw apart(s, sym.sec, id), sym: id, place: n.loc };
+                pass Value{ class: ValueClass.Sec, bits: sym.value, sec: raw apart(s, sym.sec, id), sym: id, place: n.loc, frame: NO_SYM };
             }
             if (sym.kind == SymKind.EquSym) {
                 Value:v = ABS_ZERO;
@@ -193,10 +193,11 @@ func:quick = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage, int
             }
             // External, common, and not-yet-defined alike: the name plus
             // nothing. Layout says at the end which were never defined.
-            pass Value{ class: ValueClass.Ext, bits: 0u64, sec: NO_SEC, sym: id, place: n.loc };
+            pass Value{ class: ValueClass.Ext, bits: 0u64, sec: NO_SEC, sym: id, place: n.loc, frame: NO_SYM };
         },
         (*) { }
     }
+    if (n.op == ExprOp.Seg || n.op == ExprOp.Wrt) { pass raw give_up(s); }
     Value:a = raw quick(s, n.lhs, sec, at, stage, depth + 1i64);
     if (n.op == ExprOp.Neg || n.op == ExprOp.LogNot || n.op == ExprOp.BitNot || n.op == ExprOp.Ternary) {
         if (a.class != ValueClass.Abs) { pass raw give_up(s); }
@@ -222,7 +223,7 @@ func:quick = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage, int
     if (add || b.class != ValueClass.Sec || (raw is_weak(s, b.sym))) { pass raw give_up(s); }
     if (a.class == ValueClass.Sec && a.sec.i == b.sec.i && !(raw is_weak(s, a.sym))) { pass raw abs_of(joined); }
     if ((a.class == ValueClass.Sec || a.class == ValueClass.Ext) && b.sec.i == (raw apart(s, sec, NO_SYM)).i) {
-        pass Value{ class: ValueClass.Diff, bits: joined, sec: a.sec, sym: a.sym, place: n.loc };
+        pass Value{ class: ValueClass.Diff, bits: joined, sec: a.sec, sym: a.sym, place: n.loc, frame: NO_SYM };
     }
     pass raw give_up(s);
 };
@@ -287,6 +288,36 @@ func:joined = Sum(Session->:s, Sum:a, Sum:b, uint64:times, Loc:loc) never fails 
     pass r;
 };
 
+// OMF: where addresses in a section count from, unless `wrt` says otherwise:
+// the first group that it's in, or itself. It's a SegSym, or a number for a segment with a place of its own.
+pub func:section_frame = SymId(Session->:s, SecId:sec) never fails {
+    OmfSeg:o = s.omf[s.sections[sec.i].traits =>! int64];
+    pass is (o.group != 0i64) : s.group_syms[o.group] : o.base;
+};
+
+// The same for a symbol of another file: what its `extern` line said, or the
+// segment that this stood in when that has 32-bit code. NO_SYM: only its own file knows.
+pub func:symbol_frame = SymId(Session->:s, SymId:sym) never fails {
+    if (s.syms[sym.i].equ.i != 0i64) {
+        SymId:said = (raw eval_expr(s, s.syms[sym.i].equ, NO_SEC, 0u64)).sym;
+        pass is (s.syms[said.i].kind == SymKind.SegSym) : said : NO_SYM;
+    }
+    pass is (s.syms[sym.i].sec.i != 0i64) : raw section_frame(s, s.syms[sym.i].sec) : NO_SYM;
+};
+
+func:base_of = SymId(Session->:s, Value:v, Loc:loc) never fails {
+    if (raw is_unknown(v)) { pass NO_SYM; }
+    if (v.class == ValueClass.Sec) { pass raw section_frame(s, v.sec); }
+    if (v.class != ValueClass.Ext || s.syms[v.sym.i].kind == SymKind.SegSym) {
+        drop err(s, loc, EXP_CLASSES, is (v.class == ValueClass.Ext) : "seg wants an address, and this is a segment already" : "seg wants an address");
+        pass NO_SYM;
+    }
+    SymId:frame = raw symbol_frame(s, v.sym);
+    if (frame.i != 0i64) { pass frame; }
+    for (int64:i in 1i64...s.bases.count) { if (s.bases[i].symbol.i == v.sym.i) { pass s.bases[i].own; } }
+    pass NO_SYM;
+};
+
 func:sum_of = Sum(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage, int64:depth) never fails {
     ExprNode:n = s.exprs[e.i];
     if (depth > TOO_DEEP) {
@@ -330,6 +361,14 @@ func:sum_of = Sum(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage, int6
             pass r;
         }
         pass raw place_sum(0u64, NO_SEC, id);
+    }
+    if (n.op == ExprOp.Wrt) { drop err(s, n.loc, EXP_CLASSES, "wrt goes behind a whole expression"); pass raw number_sum(0u64); }
+    if (n.op == ExprOp.Seg) {
+        // Where the segment begins that something is in is a value of its own, like another file's symbol.
+        Value:v = raw worked_out(s, n.lhs, sec, at, stage);
+        SymId:base = raw base_of(s, v, n.loc);
+        if (s.syms[base.i].kind == SymKind.EquSym) { pass raw sum_of(s, s.syms[base.i].equ, NO_SEC, 0u64, stage, depth + 1i64); }
+        pass is (base.i == 0i64) : raw number_sum(0u64) : raw place_sum(0u64, NO_SEC, base);
     }
     Sum:a = raw sum_of(s, n.lhs, sec, at, stage, depth + 1i64);
     if (n.op == ExprOp.Neg) { pass raw joined(s, raw number_sum(0u64), a, ~0u64, n.loc); }
@@ -382,7 +421,7 @@ func:value_of = Value(Session->:s, Sum:v, SecId:sec, Loc:loc) never fails {
     SecId:here = raw apart(s, sec, NO_SYM);
     int64:plus = is (v.times[0i64] == 1u64) : 0i64 : 1i64;
     if (v.n <= 2i64 && plus < v.n && v.times[plus] == 1u64) {
-        Value:r = Value{ class: ValueClass.Ext, bits: v.bits, sec: v.sec[plus], sym: v.sym[plus], place: loc };
+        Value:r = Value{ class: ValueClass.Ext, bits: v.bits, sec: v.sec[plus], sym: v.sym[plus], place: loc, frame: NO_SYM };
         if (raw is_weak(s, r.sym) && s.syms[r.sym.i].kind == SymKind.LabelSym) {
             r.sec = s.syms[r.sym.i].sec;
             r.bits = r.bits +% s.syms[r.sym.i].value;
@@ -400,13 +439,21 @@ func:value_of = Value(Session->:s, Sum:v, SecId:sec, Loc:loc) never fails {
     }
     // 5 - label, or $: how far it is from here to a fixed address.
     if (v.n == 1i64 && v.times[0i64] == ~0u64 && v.sec[0i64].i != 0i64 && v.sec[0i64].i == here.i) {
-        pass Value{ class: ValueClass.Diff, bits: v.bits, sec: NO_SEC, sym: NO_SYM, place: loc };
+        pass Value{ class: ValueClass.Diff, bits: v.bits, sec: NO_SEC, sym: NO_SYM, place: loc, frame: NO_SYM };
     }
     drop err(s, loc, EXP_CLASSES, "");
     pass raw abs_of(0u64);
 };
 
 func:worked_out = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage) never fails {
+    if (s.exprs[e.i].op == ExprOp.Wrt) {
+        Value:v = raw worked_out(s, s.exprs[e.i].lhs, sec, at, stage);
+        Value:frame = raw worked_out(s, s.exprs[e.i].rhs, sec, at, stage);
+        if (raw is_unknown(frame)) { pass v; }
+        if (frame.class == ValueClass.Ext && frame.bits == 0u64 && s.syms[frame.sym.i].kind == SymKind.SegSym) { v.frame = frame.sym; pass v; }
+        drop err(s, s.exprs[e.i].loc, EXP_CLASSES, "wrt wants a segment or a group");
+        pass v;
+    }
     Value:v = raw quick(s, e, sec, at, stage, 0i64);
     if (s.gave_up) {
         s.gave_up = false;

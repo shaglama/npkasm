@@ -23,7 +23,7 @@
 ~nf-mul bits 64|{nf} mul edi, r14d, edi
 ;; A one-byte displacement that is cut.
 ^bits 16|adc far [byte di+2147483632], ebp
-^~byte-disp[elf32,elf64,elfx32,coff,win32,macho32,macho64,aout,aoutb,as86] ~coff-narrow[win64] bits 32|vstmxcsr dword [byte edx+$]
+^~byte-disp[elf32,elf64,elfx32,coff,win32,macho32,macho64,obj,obj2,aout,aoutb,as86] ~coff-narrow[win64] bits 32|vstmxcsr dword [byte edx+$]
 ;lines elf64
 ~branch-number bits 16|js 1
 ~branch-number bits 64|jmp 1

@@ -119,7 +119,7 @@ func:relocate = NIL(Session->:s, SecId:sec, uint64:off, AsmRelocKind:kind,
     // up writes `dd table - 0xFFFF800000000000`, and only the linker knows
     // where the symbol is and so whether the sum fits.
     drop list_push(@s.fixups, Fixup{
-        sec: sec, off: off, kind: kind, sym: sym, sym_sec: section, addend: addend =>! int64, past: past =>! int64 });
+        sec: sec, off: off, kind: kind, sym: sym, sym_sec: section, addend: addend =>! int64, past: past =>! int64, frame: v.frame });
     pass NIL;
 };
 
@@ -155,6 +155,17 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
         if (!pc_rel) { pass NIL; }
     }
     bool:diff = v.class == ValueClass.Diff;
+    if (raw is_omf(s.opt.format)) {
+        bool:base = v.sym.i != 0i64 && s.syms[v.sym.i].kind == SymKind.SegSym;
+        if ((pc_rel || diff) && v.sec.i == 0i64 && (v.sym.i == 0i64 || base)) { drop err(s, loc, REL_REFUSED, "the distance to a plain address"); pass NIL; }
+        if (width == 1i64) { drop err(s, loc, REL_REFUSED, "an address or a distance in less than 16 bits"); pass NIL; }
+        if (base) {
+            // Where a segment begins has 16 bits, and the rest of the field stays zero.
+            if (width > 2i64) { drop err(s, loc, REL_ZEXT, ""); }
+            drop list_push(@s.fixups, Fixup{ sec: sec, off: off, kind: AsmRelocKind.SegBase16, sym: v.sym, sym_sec: NO_SEC, addend: v.bits =>! int64, past: 0i64, frame: v.frame });
+            pass NIL;
+        }
+    }
     if (wrt == WrtKind.SymTab && raw is_windows(s.opt.format)) {
         // The symbol's number in the table, which the writer knows and no linker has to fill in.
         uint64:begins = is (v.sym.i != 0i64 && s.syms[v.sym.i].kind == SymKind.LabelSym) : s.syms[v.sym.i].value : 0u64;
@@ -162,12 +173,12 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
         drop list_push(@s.index_fields, IndexField{ sec: sec, off: off, sym: v.sym });
         pass NIL;
     }
-    if ((s.opt.format == OutFormat.Win32 || s.opt.format == OutFormat.MachO64 || s.opt.format == OutFormat.As86) && (pc_rel || diff) && v.sec.i == 0i64 && v.sym.i == 0i64) {
+    if ((s.opt.format == OutFormat.Win32 || s.opt.format == OutFormat.MachO64 || s.opt.format == OutFormat.As86 || raw is_omf(s.opt.format)) && (pc_rel || diff) && v.sec.i == 0i64 && v.sym.i == 0i64) {
         SymId:near = is (s.opt.format == OutFormat.MachO64 && width == 4i64) : raw nearest_number(s, v.bits) : NO_SYM;
         if (near.i == 0i64) { drop err(s, loc, REL_REFUSED, "the distance to a plain address"); pass NIL; }
         drop tell_reloc(s, width, true, loc);
         uint64:short = v.bits -% (raw number_of(s, near)).bits;
-        drop list_push(@s.fixups, Fixup{ sec: sec, off: off, kind: AsmRelocKind.Pc32, sym: near, sym_sec: NO_SEC, past: past =>! int64,
+        drop list_push(@s.fixups, Fixup{ sec: sec, off: off, kind: AsmRelocKind.Pc32, sym: near, sym_sec: NO_SEC, past: past =>! int64, frame: NO_SYM,
                                          addend: (is (diff) : short +% off : short -% past) =>! int64 });
         pass NIL;
     }

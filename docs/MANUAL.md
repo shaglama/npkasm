@@ -110,6 +110,8 @@ has been deleted.
 | `coff` | An object for DJGPP, 32-bit DOS | 32 bits | `.o` |
 | `macho64` | An object for macOS on Intel processors | 64 bits | `.o` |
 | `macho32`, `macho` | An object for 32-bit programs there, up to macOS 10.14 | 32 bits | `.o` |
+| `obj` | An object for DOS and 16-bit Windows (Microsoft's and Intel's OMF) | 16 bits | `.obj` |
+| `obj2` | The same with 32-bit segments, for OS/2 | 32 bits | `.obj` |
 | `aout`, `aoutb` | An object for Linux before 1995, or for the BSDs of that time | 32 bits | `.o` |
 | `as86` | An object for `ld86`, the linker of the 16-bit C compiler `bcc` and of Minix | 16 bits | `.o` |
 
@@ -187,6 +189,61 @@ A section is called by its segment and its name, `section __DATA,__mine`, with 1
 | `build_version macos, 11, 0 sdk_version 14, 2` | What the program is for: `macos`, `iossimulator`, `tvossimulator` or `watchossimulator`, the oldest version it runs on, and the SDK's |
 
 The last three are also `%pragma macho subsections_via_symbols` and so on, which the other formats pass over.
+
+### DOS and OS/2
+
+```nasm obj
+segment data
+text:   db      "hello", 13, 10, "$"
+segment stack stack
+        resb    256
+segment code
+..start:                                ; where the program begins
+        mov     ax, data                ; the segment's name is where it is
+        mov     ds, ax
+        mov     dx, text
+        mov     ah, 9
+        int     0x21
+        mov     ax, 0x4C00
+        int     0x21
+```
+
+Any linker for DOS makes an `.EXE` of that: `npkasm -f obj hello.asm`, then `wlink system dos file hello.obj`, or `tlink hello.obj`.
+
+A program has as many segments as it likes, of 64 KiB each, and an address has two parts: a segment, and how far into it. Behind the name on a
+`segment` line can come:
+
+| | |
+|---|---|
+| `private` `public` `stack` `common` | What the linker does with segments of this name in other files: nothing; puts them behind each other (what it does unless it's told); the same, for the stack; lays them on top of each other |
+| `use16` `use32` | What code is in it, which `bits` then is too |
+| `align=n` | 1, 2, 4, 16, 256 or 4096. Any other power of two becomes the next bigger of these |
+| `class=name` `overlay=name` | For the linker, which puts segments of one class together |
+| `absolute=0xB800` | It's at this place in memory, and the linker writes nothing there |
+| `use32 flat` | It counts from the start of memory, as in OS/2 |
+
+In an expression, and in `obj` and `obj2` only:
+
+| | |
+|---|---|
+| `mov ax, data` | A segment's name, or a group's, is where it begins, in 16 bits |
+| `mov ax, seg foo` | The segment that `foo` is in, also when `foo` is another file's |
+| `mov ax, [foo wrt dgroup]` | How far `foo` is from the start of the segment or group `dgroup` |
+| `call far foo` | Its segment and its place there, as in `call seg foo:foo` |
+
+And these are lines of their own:
+
+| | |
+|---|---|
+| `group dgroup data bss` | Segments that lie within 64 KiB of each other. Addresses in them count from the group's start then |
+| `extern foo:wrt dgroup` | Addresses of `foo` count from there without saying so each time |
+| `common buffer 8000:far 2` | Reserved once for all files that have it: `near`, or `far`, in elements of 2 bytes |
+| `import Sleep kernel32.dll` | Which library has the external symbol. A name or number behind it is what it's called there |
+| `export foo Foo 5 resident` | A symbol that a DLL gives to others: its name outside, its number, and `resident`, `nodata` or `parm=n` |
+| `uppercase` | Writes all names in capitals, for linkers that want them so |
+
+`obj2` has segments of 32-bit code at multiples of 16, all in the group `FLAT`, and calls `.text`, `.rodata`, `.data` and `.bss` `TEXT32`, `CONST32`,
+`DATA32` and `BSS32`.
 
 ### Old Unix systems
 

@@ -809,7 +809,7 @@ enter 1, 1
 bt eax, 1
 sbb ecx, -128
 xchg eax, eax
-align 16|db 1
+~omf-default[obj] align 16|db 1
 times 3 jmp a|a:
 bits 64|push byte 215
 bits 64|push byte 127

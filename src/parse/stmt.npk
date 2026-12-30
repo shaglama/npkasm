@@ -131,6 +131,126 @@ func:coff_defaults = NIL(Session->:s, StrId:name, SecId:sec) never fails {
     pass NIL;
 };
 
+// --- OMF: segments and groups ----------------------------------------------------
+
+pub fixed int64:PRIVATE = 0i64;
+pub fixed int64:PUBLIC  = 2i64;
+pub fixed int64:STACK   = 5i64;
+pub fixed int64:COMMON  = 6i64;
+
+// Every segment is public, 16-bit and anywhere, unless its line says otherwise.
+// obj2's are 32-bit at multiples of 16, and some names have a class.
+func:omf_defaults = NIL(Session->:s, StrId:name, SecId:sec) never fails {
+    bool:os2 = s.opt.format == OutFormat.Omf2;
+    StrId:class = NO_STR;
+    if (os2) {
+        string[5]:classes = ["CODE", "CONST", "DATA", "BSS", "STACK"];
+        for (int64:i in 0i64...5i64) {
+            if (raw name_reads(s, name, classes[i] + "") || raw name_reads(s, name, classes[i] + "32")) { class = raw intern(s, classes[i] + ""); }
+        }
+        if (raw name_reads(s, name, "TEXT") || raw name_reads(s, name, "TEXT32")) { class = raw intern(s, "CODE"); }
+    }
+    s.sections[sec.i].traits = s.omf.count =>! uint64;
+    s.sections[sec.i].flags = SHF_ALLOC | SHF_WRITE | SHF_EXEC;
+    s.sections[sec.i].align = is (os2) : 16i64 : 1i64;
+    drop list_push(@s.omf, OmfSeg{ base: NO_SYM, group: 0i64, align: is (os2) : 16i64 : 1i64, combine: PUBLIC, class: class, overlay: NO_STR, absolute: 0i64 - 1i64, wide: os2 });
+    pass NIL;
+};
+
+// What a segment is called: its name without the dots in front, and what obj2 has for the Unix names.
+pub func:omf_name = StrId(Session->:s, StrId:name) never fails {
+    NameEntry:n = s.names[name.i];
+    if (s.opt.format == OutFormat.Omf2) {
+        string[4]:unix = [".text", ".rodata", ".data", ".bss"];
+        string[4]:os2 = ["TEXT32", "CONST32", "DATA32", "BSS32"];
+        for (int64:i in 0i64...4i64) {
+            // `.text,x` is TEXT32,x too.
+            int64:len = unix[i].len;
+            string:head = raw text_of(s, n.at, is (n.len < len) : n.len : len);
+            if (!(raw head.eq(unix[i]))) { continue; }
+            if (n.len == len) { pass raw intern(s, os2[i] + ""); }
+            uint8:next = s.text[n.at + len];
+            if (!((next >= 48u8 && next <= 57u8) || (next >= 65u8 && next <= 90u8) || (next >= 97u8 && next <= 122u8) || next == 95u8 || next == 46u8 || next == 36u8 || next == 35u8 || next == 64u8 || next == 126u8 || next == 63u8)) { pass raw intern(s, os2[i] + raw text_of(s, n.at + len, n.len - len)); }
+        }
+    }
+    int64:dots = 0i64;
+    while (dots < n.len && s.text[n.at + dots] == 46u8) decreases n.len - dots { dots += 1i64; }
+    pass is (dots == 0i64) : name : raw intern_at(s, n.at + dots, n.len - dots);
+};
+
+// A symbol for where a segment or a group begins. False: the name is taken.
+func:segment_symbol = bool(Session->:s, StrId:name, SegBase:base, Loc:loc) never fails {
+    SymId:sym = raw symbol_of(s, name);
+    if (s.syms[sym.i].defined) {
+        drop err(s, loc, SYN_REDEFINED, raw name_of(s, name));
+        drop note_at(s, s.syms[sym.i].defined_at, "its first definition is here");
+        pass false;
+    }
+    base.own = sym;
+    s.syms[sym.i].kind = SymKind.SegSym;
+    s.syms[sym.i].value = s.bases.count =>! uint64;
+    s.syms[sym.i].defined = true;
+    s.syms[sym.i].defined_at = loc;
+    drop list_push(@s.bases, base);
+    pass true;
+};
+
+pub func:name_segment = NIL(Session->:s, SecId:sec, Loc:loc) never fails {
+    if (raw segment_symbol(s, s.sections[sec.i].name, SegBase{ sec: sec, group: 0i64, symbol: NO_SYM, own: NO_SYM }, loc)) {
+        SymId:own = raw symbol_of(s, s.sections[sec.i].name);
+        s.omf[s.sections[sec.i].traits =>! int64].base = own;
+    }
+    pass NIL;
+};
+
+// The number of a group, which is made on first sight.
+pub func:group_named = int64(Session->:s, StrId:name, Loc:loc) never fails {
+    for (int64:i in 1i64...s.groups.count) { if (s.groups[i].i == name.i) { pass i; } }
+    if (!(raw segment_symbol(s, name, SegBase{ sec: NO_SEC, group: s.groups.count, symbol: NO_SYM, own: NO_SYM }, loc))) { pass 0i64; }
+    drop list_push(@s.groups, name);
+    drop list_push(@s.group_syms, raw symbol_of(s, name));
+    pass s.groups.count - 1i64;
+};
+
+// The segment `sec` is there now, for the groups that name it. The first of
+// them is what its addresses count from, but for FLAT, which gives way to any other.
+pub func:join_groups = NIL(Session->:s, SecId:sec) never fails {
+    int64:which = s.sections[sec.i].traits =>! int64;
+    for (int64:i in 0i64...s.group_members.count) {
+        GroupMember:m = s.group_members[i];
+        if (m.turn >= 0i64 || m.name.i != s.sections[sec.i].name.i) { continue; }
+        s.group_members[i].turn = s.group_turns;
+        s.group_turns += 1i64;
+        if (s.omf[which].group == 0i64 || raw name_reads(s, s.groups[s.omf[which].group], "FLAT")) { s.omf[which].group = m.group; }
+    }
+    pass NIL;
+};
+
+// obj2 puts every 32-bit segment into the group FLAT.
+pub func:make_flat = NIL(Session->:s, SecId:sec, Loc:loc) never fails {
+    if (s.opt.format != OutFormat.Omf2) { pass NIL; }
+    int64:which = s.sections[sec.i].traits =>! int64;
+    if (!s.omf[which].wide || s.omf[which].group != 0i64) { pass NIL; }
+    int64:group = raw group_named(s, raw intern(s, "FLAT"), loc);
+    s.omf[which].group = group;
+    pass NIL;
+};
+
+// Another file's symbol has a segment too, for `seg`. It counts from the 32-bit segment that its line stands in, if any.
+pub func:name_outer = NIL(Session->:s, SymId:sym) never fails {
+    if (!(raw is_omf(s.opt.format))) { pass NIL; }
+    int64:id = s.syms.count;
+    AsmSym:own = NEW_SYM;
+    own.name = s.syms[sym.i].name;
+    own.kind = SymKind.SegSym;
+    own.value = s.bases.count =>! uint64;
+    own.defined = true;
+    drop list_push(@s.syms, own);
+    drop list_push(@s.bases, SegBase{ sec: NO_SEC, group: 0i64, symbol: sym, own: SymId{ i: id } });
+    if (s.sections[s.cur_sec.i].base.i == 0i64 && s.sections[s.cur_sec.i].named && s.omf[s.sections[s.cur_sec.i].traits =>! int64].wide) { s.syms[sym.i].sec = s.cur_sec; }
+    pass NIL;
+};
+
 // The section of a name, made on first sight with the attributes NASM gives
 // a section of that name (doc 01 section 6).
 pub func:ensure_section = SecId(Session->:s, StrId:name) never fails {
@@ -140,6 +260,7 @@ pub func:ensure_section = SecId(Session->:s, StrId:name) never fails {
     s.names[name.i].sec = id;
     if (raw is_coff(s.opt.format)) { drop coff_defaults(s, name, id); pass id; }
     if (raw is_macho(s.opt.format)) { drop macho_defaults(s, name, id); pass id; }
+    if (raw is_omf(s.opt.format)) { drop omf_defaults(s, name, id); pass id; }
     int64:which = raw known_section(s, name);
     if (which >= 0i64) {
         int64[13]:types  = [1i64, 1i64, 1i64, 1i64, 1i64, 8i64, 8i64, 1i64, 8i64, 1i64, 16i64, 14i64, 15i64];
@@ -197,8 +318,19 @@ pub func:go_to_absolute = NIL(Session->:s, ExprId:base) never fails {
 
 // Back to what the last `section` or `absolute` said: NASM's __SECT__.
 pub func:go_back = NIL(Session->:s) never fails {
-    if (s.sect_base.i != 0i64) { drop go_to_absolute(s, s.sect_base); }
-    else { drop go_to_section(s, s.sect_sec); }
+    if (s.sect_base.i != 0i64) { drop go_to_absolute(s, s.sect_base); pass NIL; }
+    if (raw is_omf(s.opt.format)) {
+        if (s.sect_sec.i == 0i64) {
+            // No line has named a segment, so it's back to what the other formats begin in.
+            s.sect_sec = raw ensure_section(s, raw omf_name(s, raw intern(s, ".text")));
+            if (s.omf[s.sections[s.sect_sec.i].traits =>! int64].base.i == 0i64) {
+                drop name_segment(s, s.sect_sec, NO_LOC);
+                drop make_flat(s, s.sect_sec, NO_LOC);
+            }
+        }
+        s.bits = is (s.omf[s.sections[s.sect_sec.i].traits =>! int64].wide) : 32i64 : 16i64;
+    }
+    drop go_to_section(s, s.sect_sec);
     pass NIL;
 };
 
@@ -206,8 +338,17 @@ pub func:go_back = NIL(Session->:s) never fails {
 pub func:start_assembly = NIL(Session->:s) never fails {
     drop enter_keywords(s);
     StrId:text = raw intern(s, ".text");
+    if (raw is_omf(s.opt.format)) {
+        // The first of each stands for none.
+        drop list_push(@s.omf, OmfSeg{ base: NO_SYM, group: 0i64, align: 1i64, combine: PUBLIC, class: NO_STR, overlay: NO_STR, absolute: 0i64 - 1i64, wide: false });
+        drop list_push(@s.bases, SegBase{ sec: NO_SEC, group: 0i64, symbol: NO_SYM, own: NO_SYM });
+        drop list_push(@s.groups, NO_STR);
+        drop list_push(@s.group_syms, NO_SYM);
+        text = raw intern(s, "__NASMDEFSEG");
+    }
     s.cur_sec = raw ensure_section(s, is (raw is_macho(s.opt.format)) : raw macho_name(s, text) : text);
-    s.sect_sec = s.cur_sec;
+    if (raw is_omf(s.opt.format)) { drop name_segment(s, s.cur_sec, NO_LOC); }
+    s.sect_sec = is (raw is_omf(s.opt.format)) : NO_SEC : s.cur_sec;
     s.sect_at = raw add_text(s, "section .text");
     s.sect_len = 13i64;
     s.bits = raw first_bits(s.opt.format);
@@ -253,7 +394,7 @@ func:starts_dotdot = bool(Session->:s, Tok:t) never fails {
 // ..name is for names the assembler gives a meaning, like ..got; what a
 // program makes up is ..@name.
 pub func:refuse_special = NIL(Session->:s, Tok:t) never fails {
-    if (s.opt.format == OutFormat.As86 && raw tok_is(s, t, "..start")) { pass NIL; }      // where the program begins
+    if ((s.opt.format == OutFormat.As86 || raw is_omf(s.opt.format)) && raw tok_is(s, t, "..start")) { pass NIL; }      // where the program begins
     if ((raw starts_dotdot(s, t)) && (t.text_len < 3i64 || s.text[t.text_off + 2i64] != 64u8)) {
         drop err(s, t.loc, SYN_TOKEN, "names that start with .. are the assembler's own, all but ..@name");
     }

@@ -123,6 +123,7 @@ pub fixed int64:SYN_STATIC_BIND = SYN + 15i64;
 pub fixed int64:SYN_AGAIN       = SYN + 16i64;
 pub fixed int64:SYN_PRAGMA      = SYN + 17i64;
 pub fixed int64:SYN_PRAGMA_VALUE = SYN + 19i64;
+pub fixed int64:SYN_ALIGN_ROUNDED = SYN + 20i64;
 
 pub fixed int64:EXP_DIV_ZERO  = EXP + 1i64;
 pub fixed int64:EXP_SHIFT     = EXP + 2i64;
@@ -216,6 +217,7 @@ pub func:diag_severity = DiagSeverity(int64:code) never fails {
         code == ENC_REP || code == ENC_REPEATED || code == LEX_DOLLAR_HEX || code == SYN_PTR || code == EXP_FLOAT_BIG || code == EXP_FLOAT_SMALL || code == EXP_FLOAT_DENORMAL) { pass DiagSeverity.Warning; }
     if (code >= MAC_OPEN_STRING && code <= MAC_ELSE_ELSE || code >= ENC_REMOVED && code <= ENC_NOW_NOP) { pass DiagSeverity.Warning; }
     if (code == MAC_NOTE_DIR) { pass DiagSeverity.Note; }
+    if (code == SYN_ALIGN_ROUNDED) { pass DiagSeverity.Warning; }
     if (code >= REL_ABS_BYTE && code <= REL_ZEXT || code == MAC_MIXED || code == SYN_AGAIN || code == SYN_PRAGMA || code == SYN_PRAGMA_VALUE || code == CLI_WARNING || code == EXP_FLOAT_LONG) { pass DiagSeverity.Warning; }
     if (code == LEX_BIG || code == LEX_LONG_STR || code == LEX_NUL || code == MAC_REP_COUNT || code == MAC_SELECT ||
         code == MAC_TRAILING || code == MAC_ORDER || code == MAC_NEAR || code == MAC_NO_CALL || code == MAC_NO_ARG || code == MAC_EMPTY_ARG ||
@@ -311,6 +313,7 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == SYN_RESB_PROGBITS) { pass "reserved space outside a NOBITS section writes zeros"; }
     if (code == SYN_ALONE) { pass "a name alone on its line is a label; put a colon behind it if that's what it is"; }
     if (code == SYN_NOT_HERE) { pass "only reserved space (resb and its kin) can stand here"; }
+    if (code == SYN_ALIGN_ROUNDED) { pass "this format has no such alignment, so the next bigger one is taken"; }
     if (code == SYN_ATTRIBUTE) { pass "this attribute is ignored"; }
     if (code == SYN_NO_DATA) { pass "there are no values on this line"; }
     if (code == SYN_BSS_DATA) { pass "a NOBITS section holds no bytes, so these are ignored"; }

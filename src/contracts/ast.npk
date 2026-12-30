@@ -25,6 +25,8 @@ pub enum:ExprOp = {
     LogAnd; LogOr; LogXor;
     Log2;       // of lhs, and rhs is what to do when it isn't a whole number: LOG2_EXACT, ...
     Ternary;
+    Seg;        // of OMF: the segment that lhs is in, or the group that has this segment
+    Wrt;        // and lhs as counted from the segment or group rhs; only the outermost can be this
 };
 
 pub fixed uint64:LOG2_EXACT = 0u64;     // an error
@@ -55,10 +57,11 @@ pub struct:Value = {
     SecId:sec;
     SymId:sym;
     Loc:place;
+    SymId:frame;        // what `wrt` counts the offset from, or NO_SYM: a SegSym
 };
 
 pub fixed Value:ABS_ZERO = Value{
-    class: ValueClass.Abs, bits: 0u64, sec: NO_SEC, sym: NO_SYM, place: NO_LOC };
+    class: ValueClass.Abs, bits: 0u64, sec: NO_SEC, sym: NO_SYM, place: NO_LOC, frame: NO_SYM };
 
 // While an address is parsed, the registers in it are kept apart from the
 // expression: register `reg`, `times` over.
@@ -336,6 +339,34 @@ pub struct:Section = {
     uint64:address;     // and in memory
 };
 
+// What OMF says of a segment beyond its name and size.
+#[derive(Copy)]
+pub struct:OmfSeg = {
+    SymId:base;         // the segment's name as a symbol, which is where it begins
+    int64:group;        // the first group it's in, or 0
+    int64:align;
+    int64:combine;      // what the linker does with others of this name: 0 private, 2 public, 5 stack, 6 common
+    StrId:class;
+    StrId:overlay;
+    int64:absolute;     // its address, or -1
+    bool:wide;          // 32-bit code
+};
+
+// The start of a segment, of a group, or of whatever segment another file has a symbol in: one of the three.
+#[derive(Copy)]
+pub struct:SegBase = { SecId:sec; int64:group; SymId:symbol; SymId:own; };       // and the SegSym that stands for it
+
+// Room that a segment only reserves: nothing is written for it.
+#[derive(Copy)]
+pub struct:Hole = { SecId:sec; int64:from; int64:to; };
+
+#[derive(Copy)]
+pub struct:GroupMember = { int64:group; StrId:name; Loc:loc; int64:turn; };      // `turn`: which one it was to have its segment, or -1 as long as that isn't there
+
+// import first second [third]: symbol, library, and the name there; export first second: the name outside, and here.
+#[derive(Copy)]
+pub struct:DllName = { bool:import; uint8:flags; StrId:first; StrId:second; StrId:third; int64:ordinal; };
+
 // `sec` is the section the field stands in. The relocation names `sym`,
 // or, when `sym` is NO_SYM, the section symbol of `sym_sec` with the
 // offset carried in the addend (doc 03 section 4.1, which symbol).
@@ -348,6 +379,7 @@ pub struct:Fixup = {
     SecId:sym_sec;
     int64:addend;
     int64:past;         // how far `addend` is from the target's place, or from the difference that the source has
+    SymId:frame;        // OMF: what `wrt` said, or NO_SYM
 };
 
 #[derive(Copy)]

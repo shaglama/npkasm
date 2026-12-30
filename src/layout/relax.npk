@@ -353,8 +353,10 @@ fixed int64:STALLED = 100i64;
 fixed int64:GIVE_UP = 1000i64;
 
 pub func:layout = NIL(Session->:s) never fails {
+    if (raw is_omf(s.opt.format)) { drop settle_groups(s); }
     drop define_section_names(s);
     drop check_undefined(s);
+    if (raw is_omf(s.opt.format)) { drop check_frames(s); }
     for (int64:i in 1i64...s.stmts.count) {
         if (s.stopped) { pass NIL; }
         if (s.stmts[i].kind == StmtKind.OrgStmt && raw is_flat(s.opt.format)) {
@@ -524,6 +526,7 @@ pub func:materialize = NIL(Session->:s) never fails {
         if (total > 2147483647u64) { drop fatal(s, NO_LOC, LAY_TOO_BIG, ""); pass NIL; }
     }
     drop list_clear(@s.fixups);
+    drop list_clear(@s.holes);
     drop list_clear(@s.bin_patches);
     drop list_clear(@s.list_chunks);
     for (int64:i in 1i64...s.stmts.count) {
@@ -597,6 +600,31 @@ func:check_undefined = NIL(Session->:s) never fails {
     pass NIL;
 };
 
+// OMF: whether each group has got its segments.
+func:settle_groups = NIL(Session->:s) never fails {
+    for (int64:i in 1i64...s.stmts.count) {
+        // What stands in front of any segment line is in one too.
+        if (s.sections[s.stmts[i].sec.i].base.i == 0i64) { drop make_flat(s, s.stmts[i].sec, s.stmts[i].loc); }
+    }
+    for (int64:i in 0i64...s.group_members.count) {
+        GroupMember:m = s.group_members[i];
+        if (m.turn < 0i64) { drop err(s, m.loc, SYN_UNDEFINED, raw name_of(s, m.name) + ", a segment that group wants"); }
+    }
+    pass NIL;
+};
+
+// And whether `extern name:wrt what` names a segment or a group.
+func:check_frames = NIL(Session->:s) never fails {
+    for (int64:i in 1i64...s.syms.count) {
+        AsmSym:sym = s.syms[i];
+        if ((sym.kind != SymKind.ExternSym && sym.kind != SymKind.CommonSym) || sym.equ.i == 0i64 || (sym.said & (SAID_USED | SAID_REQUIRED)) == 0u8) { continue; }
+        ExprNode:n = s.exprs[sym.equ.i];
+        if (n.op == ExprOp.Sym && s.syms[n.sym.i].kind == SymKind.SegSym) { continue; }
+        drop err(s, n.loc, EXP_CLASSES, "wrt wants a segment or a group, for " + raw name_of(s, sym.name));
+    }
+    pass NIL;
+};
+
 // What's left to say of the symbols once every place is known: a second
 // definition has to agree with the first, and a size to be a number.
 func:check_symbols = NIL(Session->:s) never fails {
@@ -619,7 +647,7 @@ func:check_symbols = NIL(Session->:s) never fails {
         if (sym.defined && (sym.said & SAID_STATIC) != 0u8 && sym.bind != 0u8) {
             drop err(s, sym.defined_at, SYN_STATIC_BIND, raw name_of(s, sym.name));
         }
-        bool:used = sym.defined || (sym.kind == SymKind.ExternSym && (sym.said & SAID_USED) != 0u8);
+        bool:used = sym.defined || (sym.kind == SymKind.ExternSym && (sym.said & (SAID_USED | SAID_REQUIRED)) != 0u8);
         // a.out has types for the symbols that this file gives to others, `extern` or not.
         bool:typed = (sym.said & SAID_TYPED) != 0u8 && !(raw is_aout(s.opt.format) && sym.defined && sym.vis != VIS_WRONG && (sym.said & SAID_STATIC) == 0u8);
         if (sym.defined && sym.size_expr.i != 0i64 && s.opt.format == OutFormat.Aout) {

@@ -45,7 +45,7 @@ pub func:symbol_place = SymPlace(Session->:s, SymId:id) never fails {
         p.sec = v.sec;
         if (v.class == ValueClass.Sec) { p.at = Whereabouts.InSection; }
         else if (v.class == ValueClass.Abs) { p.at = Whereabouts.Number; }
-        else if (sym.bind != 0u8) {
+        else if (sym.bind != 0u8 && !(v.sym.i != 0i64 && s.syms[v.sym.i].kind == SymKind.SegSym)) {
             drop err(s, sym.defined_at, EXP_CLASSES, raw name_of(s, sym.name) + " depends on another symbol, so it can't be global");
         } else { p.at = Whereabouts.Outside; }
     } else if (sym.kind == SymKind.CommonSym) {
@@ -158,9 +158,10 @@ pub func:fixup_order = FixupOrder(Session->:s) never fails {
 // `off` bytes into its section. A distance is counted from the field in the
 // relocations npkasm makes; formats count it from elsewhere.
 func:in_field = int64(Session->:s, AsmRelocKind:kind, uint64:off, int64:addend) never fails {
-    bool:distance = kind == AsmRelocKind.Pc32;
+    bool:distance = kind == AsmRelocKind.Pc32 || (kind == AsmRelocKind.Pc16 && raw is_omf(s.opt.format));
     if (!distance) { pass addend; }
     if (s.opt.format == OutFormat.Win32 || s.opt.format == OutFormat.Win64) { pass addend +% 4i64; }     // from the field's end
+    if (raw is_omf(s.opt.format)) { pass addend +% raw reloc_width(kind); }
     if (s.opt.format == OutFormat.Coff) { pass addend -% (off =>! int64); }     // from the section's start
     pass addend;
 };

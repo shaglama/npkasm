@@ -1,0 +1,163 @@
+;lines obj
+;; segments: how they line up, combine and are called
+nop
+~omf-default nop|segment data|db 1
+~omf-default x: dw x|segment data|dw x
+~takes-more[obj2] dw 1|x: dw x, seg x, __NASMDEFSEG
+~omf-default align 16|nop
+segment a private align=16|nop|segment b stack class=STACK|resb 100|segment c common align=4 class=X overlay=Y use32|nop|segment d public align=256|segment e align=4096|segment f align=8
+segment s align=32|segment t align=2|segment u align=4|segment v align=128|segment w align=512|segment x align=1024
+~omf-default[obj2] segment s align=0|nop
+segment s align=3|nop
+segment s align=8192|nop
+segment a class=X class=Y public private|nop
+segment code class=code overlay=code|nop|segment data class=code
+^segment a foo|nop
+^segment s use64|nop
+~quoted-section segment "a b"|nop
+segment s class=a.b/c|nop
+segment a|segment a private|segment a align=16|nop
+segment a use32|nop|jmp a1|a1: mov eax,[a1]|segment b use16|nop|mov ax,[a1]|segment a|mov ax,1|segment a use16|mov ax,1
+segment a use32|bits 16|mov ax,1|segment a|mov ax,1
+segment a|bits 32|mov ax,1|struc q|.a: resb 1|endstruc|mov ax,1
+section .data|dw data
+section .data align=4 class=DATA|nop|section .text|nop|section .bss|resb 2
+segment data|nop|section .data|nop
+segment a.b|nop|segment ..c|nop
+segment SCREEN absolute=0xB800|x: resw 1|segment code|mov ax,SCREEN|mov es,ax|mov ax,[es:x]|dd x
+~omf-absolute segment SCREEN absolute=0xB800|x: resw 1|segment code|dw seg x
+segment s absolute=5 align=4|nop
+segment s align=16 absolute=5|nop
+~nasm-crashes segment s absolute=0x12345|nop
+~nasm-crashes segment a flat|nop
+segment a use32 flat class=CODE|x: dd x|mov eax,[x]|segment b use32 flat|dd x, seg x, FLAT
+a: nop|segment a|nop
+segment a|a: nop
+extern a|segment a|nop
+global a|segment a|nop
+segment a|global a|nop
+segment a|align 16|nop|align 4|db 1
+segment a|nop|align 16|nop|segment b align=2|nop|align 8|segment c align=256|align 4
+segment a|nop|align 16,db 0|nop|alignb 8|nop|sectalign 32|nop
+;; groups
+segment data|x: dw 1|segment bss|y: resw 1|group dgroup data bss|segment code|mov ax,dgroup|mov ax,[x]|mov ax,[y]|mov ax,seg y|mov ax,[y wrt data]
+group g data|segment data|d: dw 1|segment code|dw d, seg d, data, g, d wrt data|dd d
+segment data|d: dw 1|segment code|dw d, seg d|group g data
+group g data|group g code|group h data|segment data|x: dw 1|segment code|dw seg x, g, h, x
+group g|dw g
+group g data nosuch|segment data|dw g
+~takes-more group g .data|section .data|nop
+group .g data|segment data|dw g
+~half-line [group]
+;; addresses: which frame, which target, and what stands in the field
+segment data|dvar: dw 1234|segment code|function: mov ax,data|mov ds,ax|inc word [dvar]|ret
+segment data|d: dw 1|e: dw 2|segment code|dw e, e+3, e-5|dd e, e+70000|dw data, data+1, seg e, seg e+1
+segment data|d: dw 1|e: dw 2|segment code|dw e wrt data, e wrt code, code wrt data, e wrt seg e|dd e wrt data
+segment data|d: dw 1|segment code|c: dw $-c, c-$$, $$, $|call c|call d|jmp d|jz d|dw d-$, $$-$
+segment data|d: dw 1|segment code|call far d|jmp far d|call code:d|call data:d|call 0x10:5|jmp seg d:d|call far d+4
+segment data|d: dw 1|segment code|mov ax,[d]|mov ax,[bx+d]|mov ax,d|push word d|mov byte [d],5|mov word [d],d|mov [d],ax
+segment data|d: dw 1|segment code|mov eax,[d]|mov eax,d|bits 32|mov eax,[d]|mov eax,d|call d|mov ax,data
+segment data|d: dw 1|segment code|dd data, seg d|mov eax,data|mov ax,[data]|push word data|push dword data
+segment data|d: dw 1|segment code|dq d
+~coff-narrow[win64] segment data|d: dw 1|segment code|db d
+segment data|d: dw 1|segment code|db data
+~coff-distance[coff,win32,win64] segment data|d: dw 1|segment code|jmp short d
+segment data|d: dw 1|segment code|dw d-data
+segment data|d: dw 1|e: dw 2|segment code|dw e-d
+segment data|segment code|dw data-code
+segment s|x: dw s-s
+~negated-label segment s|dw 1|x: dw s-x
+~branch-number[elf64,elfx32] segment s|jmp 5
+~negated-label[elf64,elfx32] segment s|dw 5-$
+~nasm-crashes segment s|x: dw x wrt 5
+segment s|x: dw x+s
+segment s|dw seg 5
+segment s|dw seg seg s
+segment s|dw seg nosuch
+segment s|dw (1 wrt s)+4
+segment s|x: mov ax,[x wrt s+1]
+segment s|k equ s|dw k|x: dw x wrt k|j equ x|dw j
+~coff-seg[win64] segment s|k equ seg x|x: dw k|global k
+segment s|k equ x wrt s|x: dw k
+segment s|s2 equ s+1|dw s2
+segment s|nop|times s nop
+segment s|times 3 dw s|times 2 mov ax,s
+extern e|segment code|dw e, e+5, seg e, e wrt code, e-5|dd e|call e|call far e|dw e-$|call far e wrt code|jmp far e+4
+extern foo|segment data|segment code|mov ax,seg foo|mov ds,ax|mov ax,data|mov es,ax|mov ax,[ds:foo]|mov [es:foo wrt data],bx
+~coff-narrow[win64] ~nasm-crashes[macho32,macho64] ~coff-equ[aout,aoutb,as86] extern x|b equ x+1|dw b
+extern e:wrt data|segment data|dw e, seg e
+extern e:wrt g|segment data|dw 1|group g data|dw e, seg e, e wrt data
+~takes-more[elf32,elf64,elfx32] extern e:wrt nosuch|dw e
+~takes-more[elf32,elf64,elfx32] extern e:far|dw e
+extern e:near, f:foo|nop
+~coff-seg[win64] segment a use32|extern e|dw e|dd e, seg e|segment b|dw e
+~coff-seg[win64] segment a use32 flat|extern e|dw e|dd e, seg e|segment b|dw e
+~coff-seg[win64] segment a use32|segment b use32|extern e|segment a|dd e, seg e
+segment a use32|group g a|extern e|dw e, seg e
+~coff-narrow[win64] segment a use32|extern e|segment b|extern e|dw e
+~coff-narrow[win64] extern e|segment a use32|extern e|dw e
+~takes-more[elf32,elf64,elfx32] segment a use32|extern e:wrt b|dw e|segment b
+segment s|extern e|dw e|dw e-$|dd e-$|dw e|dd e-$|dw e-$
+segment s use32|extern e|dw e|dw e-$|dd e-$|dw e
+;; the records: 1021 bytes each at most, no field in two, and nothing for reserved room
+~coff-narrow[win64] segment a|times 1100 db 1|segment b|dw 5|times 600 dw x|x:|times 3000 db 0
+segment a|extern e|times 1017 db 1|dw e|dd e|times 1010 db 2|dd e|call far e
+segment a|resb 10|db 1|resb 3|db 2|resb 1100|db 3|resb 5
+segment a|db 1, ?, 2|dw ?, 5|times 2 resb 1|db 2 dup (?, 1)
+~coff-narrow[win64] segment a|resb 10|x: dw x|resb 2000|dw x
+segment a|times 65536 db 0
+segment a|times 65537 db 0
+segment a use32|times 65536 db 0
+segment a use32|times 1022 db 1|x: dd x|times 70000 db 2|y: dd x, y|mov eax,[x]
+;; symbols
+global a,b,c,d,e,f|segment s|a: nop|b: nop|c equ 5|segment t|d: nop|group g t|e equ d+1|f equ 70000
+global a,b|segment s use32|a: nop|times 70000 db 0|b: nop
+global x,y,z|segment s|x: nop|segment t|y: nop|segment s|z: nop
+~coff-narrow[win64] extern a|common c 4|extern b|segment s|dw b, c, a|common d 5|dw d
+extern unused|global never|nop
+~coff-narrow[win64] segment s|%assign i 0|%rep 200|global g%[i]|g%[i]: nop|extern externalsymbol%[i]|dw externalsymbol%[i]|%assign i i+1|%endrep
+global f:far|f: nop
+~type-words[elf32,elf64,elfx32] static f:foo|f: nop
+common n 2:near|common f 10:far|common g 10:far 5|common h 10:2|mov ax,[n]
+common a 1|common b 200:near|common c 70000|common d 100:far 10|common e 100:far 7|common f 10:wrt data|segment data|dw a, seg a, f, seg f, c, d, seg d
+common a 16777300:far|common b 129|common c 128:near|common d 127|common e 256:near|dw a
+common baz 24:wrt data:6|common bar 16:far 2:wrt data|segment data|dw seg baz, bar
+common c 4:4|common c 4:8
+common c 4|common c 4:8
+common a 5:foo
+uppercase|segment data|global Foo|extern Bar|Foo: dw Bar, data
+[gprefix _]|global main|extern puts|segment s|main: call puts|loc: ret
+segment code|..start: nop|global main|main: call main|extern puts|call puts
+segment code|nop|..start:
+segment a|nop|..start: nop|segment b|dw ..start, seg ..start
+group g a|segment a|nop|..start: nop
+segment a use32|times 70000 nop|..start:
+segment a|..start equ 5
+~takes-more ..start: nop|global ..start
+;; DLLs
+extern WSAStartup|import WSAStartup wsock32.dll|segment c|call far WSAStartup
+extern a|import a dll b
+extern a|import a dll 5
+import a dll
+import a
+global f|export f|segment c|f: nop
+global f|export f Ext|segment c|f: nop
+global f|export f f 1234|segment c|f: nop
+global f|export f f resident parm=23 nodata|segment c|f: nop
+global f|export f f 7 resident nodata parm=3|segment c|f: nop
+export f f foo|f: nop|global f
+~half-line uppercase:|nop
+%pragma obj nodepend|nop
+%ifdirective group|db 1|%endif|%ifdirective uppercase|db 2|%endif|%ifdirective import|db 3|%endif|%ifdirective export|db 4|%endif
+;lines obj2
+~nasm-crashes nop
+segment code|nop
+section .text|nop|section .data|x: dd x|section .bss|resb 4|section .rodata|db 1
+segment CODE|segment TEXT|segment CONST|segment DATA|segment BSS|segment STACK|segment CODE32|segment TEXT32|segment CONST32|segment DATA32|segment BSS32|segment STACK32|nop
+segment a use16|nop|dw a
+segment a align=4 class=X|x: dd x, seg x, a|extern e|dd e|call e|segment b|extern g|dd g
+~nasm-crashes segment a use16 flat|nop
+group g a|segment a|x: dd x|segment b|dd x
+group FLAT|segment a|nop|dd FLAT
+section .text,x|nop|section .textile|nop
+struc q|.a: resb 1|endstruc|db 1
