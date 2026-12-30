@@ -2442,26 +2442,26 @@ bits 16|{zu} mov eax, [5]
 bits 64|l0:|mov eax,[rbx+l0+0x80000000]
 bits 64|l0:|mov eax,[rbx+l0+0x7fffffff]
 bits 64|l0:|mov eax,[ebx+l0+0x80000000]
-bits 64|l0:|mov eax,l0+0x100000000
-bits 64|l0:|push l0+0x80000000
-bits 64|l0:|push l0+0x100000000
-bits 64|l0:|mov rax, strict dword l0+0x80000000
-bits 64|l0:|add rax, l0+0x80000000
-bits 64|l0:|dd l0+0x100000000
-bits 64|l0:|dd l0-0x100000000
-bits 32|l0:|mov eax,[l0+0x100000000]
+^[ith,srec] bits 64|l0:|mov eax,l0+0x100000000
+^[ith,srec] bits 64|l0:|push l0+0x80000000
+^[ith,srec] bits 64|l0:|push l0+0x100000000
+^[ith,srec] bits 64|l0:|mov rax, strict dword l0+0x80000000
+^[ith,srec] bits 64|l0:|add rax, l0+0x80000000
+^[ith,srec] bits 64|l0:|dd l0+0x100000000
+^[ith,srec] bits 64|l0:|dd l0-0x100000000
+^[ith,srec] bits 32|l0:|mov eax,[l0+0x100000000]
 bits 64|mov ax,[byte dword 5]
 bits 64|mov ax,[byte qword 5]
 bits 32|mov ax,[byte word 5]
 bits 16|mov ax,[byte 5]
 bits 32|mov ax,[word byte 5]
 bits 64|mov ax,[qword byte 5]
-bits 64|section .data|nop|l0:|section .text|mov eax,[rbx+l0+0x7ffffffe]
+^[ith,srec] bits 64|section .data|nop|l0:|section .text|mov eax,[rbx+l0+0x7ffffffe]
 ~byte-disp bits 64|l0:|mov eax,[byte rbx+l0+0x80000000]
 ~byte-disp bits 64|l0:|mov eax,[byte rbx+l0+0x80]
 bits 64|l0:|mov eax,[rbx+l0+0x80000000 wrt ..got]
-bits 64|l0:|mov eax,[a32 l0+0x180000000]
-bits 64|l0:|mov eax,[ebx+l0-0xffffffff]
+^[ith,srec] bits 64|l0:|mov eax,[a32 l0+0x180000000]
+^[ith,srec] bits 64|l0:|mov eax,[ebx+l0-0xffffffff]
 ;lines bin,elf64
 ;; sizes in the brackets, and addresses that don't fit
 bits 64|l0:|mov eax,[rbx+l0+0xffffffff]

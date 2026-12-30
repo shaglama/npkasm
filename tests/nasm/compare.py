@@ -142,6 +142,8 @@ def difference(source, fmt, options=(), nasm_too=True):
         ours = assemble(NPKASM, fmt, root, ["--no-gnu-stack", *options])
         theirs = assemble(NASM, fmt, root, options) if nasm_too else Run("timeout", "", b"", b"", {})
     messages = f"\n   nasm:   {theirs.messages[:600]}\n   npkasm: {ours.messages[:600]}"
+    if OTHERS and ours.code == 2 and theirs.code == 1:
+        return "", ""           # options that this format hasn't got
     if ours.code not in (0, 1):
         return f"npkasm ended with {ours.code}" + messages, ""
     if (theirs.code == 0) != (ours.code == 0):

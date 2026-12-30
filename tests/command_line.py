@@ -116,6 +116,10 @@ d.asm -@ r.txt
 -fbin -F stabs d.asm
 -fbin -g d.asm
 -felf64 -M -F stabs a.asm
+-fith d.asm
+-fsrec d.asm
+-fith -o x.hex d.asm
+-fith -F dwarf d.asm
 -fbin d.asm
 d.asm
 -fbin -o out d.asm

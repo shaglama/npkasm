@@ -6,7 +6,7 @@
 mod:formats;
 
 #[derive(Copy)]
-pub enum:OutFormat = { Bin; Elf64; Elf32; ElfX32; };
+pub enum:OutFormat = { Bin; Ith; Srec; Elf64; Elf32; ElfX32; };
 
 #[derive(Copy)]
 pub enum:Family = { Flat; Elf; };
@@ -14,17 +14,17 @@ pub enum:Family = { Flat; Elf; };
 #[derive(Copy)]
 pub enum:DebugFormat = { NoDebug; Dwarf; Stabs; };
 
-pub fixed int64:FORMATS = 5i64;
+pub fixed int64:FORMATS = 7i64;
 
 // Every name that -f takes. __?OUTPUT_FORMAT?__ says the name as it was given.
-pub func:format_names = string[5]() pure never fails {
-    pass ["bin", "elf32", "elf64", "elfx32", "elf"];
+pub func:format_names = string[7]() pure never fails {
+    pass ["bin", "ith", "srec", "elf32", "elf64", "elfx32", "elf"];
 };
 
 // Finds the format of a name. False: there's none.
 pub func:find_format = bool(string:name, OutFormat->:format) never fails {
-    string[5]:names = raw format_names();
-    OutFormat[5]:formats = [OutFormat.Bin, OutFormat.Elf32, OutFormat.Elf64, OutFormat.ElfX32, OutFormat.Elf32];
+    string[7]:names = raw format_names();
+    OutFormat[7]:formats = [OutFormat.Bin, OutFormat.Ith, OutFormat.Srec, OutFormat.Elf32, OutFormat.Elf64, OutFormat.ElfX32, OutFormat.Elf32];
     for (int64:i in 0i64...FORMATS) {
         if (raw name.eq(names[i])) { <-format = formats[i]; pass true; }
     }
@@ -32,7 +32,7 @@ pub func:find_format = bool(string:name, OutFormat->:format) never fails {
 };
 
 pub func:family_of = Family(OutFormat:f) pure never fails {
-    if (f == OutFormat.Bin) { pass Family.Flat; }
+    if (f == OutFormat.Bin || f == OutFormat.Ith || f == OutFormat.Srec) { pass Family.Flat; }
     pass Family.Elf;
 };
 
@@ -41,8 +41,14 @@ pub func:is_flat = bool(OutFormat:f) pure never fails { pass (raw family_of(f)) 
 
 // The mode the source begins in.
 pub func:first_bits = int64(OutFormat:f) pure never fails {
-    if (f == OutFormat.Bin) { pass 16i64; }
+    if (raw is_flat(f)) { pass 16i64; }
     pass is (f == OutFormat.Elf32) : 32i64 : 64i64;
+};
+
+// What %pragma may call a format, besides `output` and the name that -f was given.
+pub func:pragma_name = string(OutFormat:f) pure never fails {
+    if (f == OutFormat.Elf32 || f == OutFormat.Elf64) { pass "elf"; }
+    pass "output";
 };
 
 // The bytes of an address, as an object file or its debug information holds it.
@@ -68,5 +74,7 @@ pub func:find_debug = bool(OutFormat:f, string->:name, DebugFormat->:found) neve
 
 // What the output's name ends in when -o didn't say.
 pub func:extension_of = string(OutFormat:f) pure never fails {
-    pass is (raw is_flat(f)) : "" : ".o";
+    if (f == OutFormat.Ith) { pass ".ith"; }
+    if (f == OutFormat.Srec) { pass ".srec"; }
+    pass is (f == OutFormat.Bin) : "" : ".o";
 };

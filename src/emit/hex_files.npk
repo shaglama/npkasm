@@ -1,0 +1,119 @@
+// Intel Hex (-f ith) and Motorola S-records (-f srec): what a flat binary
+// has, as lines of text that say where each stretch of bytes goes. So what
+// lies between two sections isn't written, however far apart they are.
+//
+// A line has up to 32 bytes and ends where a multiple of 32 begins, as NASM
+// has it. Its last byte makes the line's sum come out right.
+
+mod:hex_files;
+
+use "../contracts/session.npk".*;
+
+fixed int64:PER_LINE = 32i64;
+
+func:put_text = NIL(List<uint8>->:out, string:text) never fails {
+    for (int64:i in 0i64...text.len) { drop list_push(out, text.ptr[i]); }
+    pass NIL;
+};
+
+func:put_hex = NIL(List<uint8>->:out, uint8:b) never fails {
+    string:digits = "0123456789ABCDEF";
+    drop list_push(out, digits.ptr[(b >> 4u8) => int64]);
+    drop list_push(out, digits.ptr[(b & 0Fhexu8) => int64]);
+    pass NIL;
+};
+
+// One line: `head`, then in hexadecimal the bytes from `first` on in `line`, and what makes
+// their sum 0 or, for S-records, 255.
+func:put_line = NIL(List<uint8>->:out, string:head, List<uint8>->:line, uint8:want) never fails {
+    drop put_text(out, head);
+    uint8:sum = 0u8;
+    for (int64:i in 0i64...(<-line).count) {
+        sum = sum +% (<-line)[i];
+        drop put_hex(out, (<-line)[i]);
+    }
+    drop put_hex(out, want -% sum);
+    drop list_push(out, 10u8);
+    drop list_clear(line);
+    pass NIL;
+};
+
+// The lowest `n` bytes of an address, the highest of them first.
+func:put_address = NIL(List<uint8>->:line, uint64:address, int64:n) never fails {
+    int64:left = n;
+    while (left > 0i64) decreases left {
+        left -= 1i64;
+        drop list_push(line, (address >> ((left * 8i64) =>! uint64)) =>! uint8);
+    }
+    pass NIL;
+};
+
+// How many of `left` bytes go into the line for `address`.
+func:in_line = int64(uint64:address, int64:left) never fails {
+    int64:room = PER_LINE - ((address & 31u64) =>! int64);
+    pass is (left < room) : left : room;
+};
+
+// The bytes of the sections in `order`, each from its place on, as Intel Hex.
+pub func:write_ith = NIL(Session->:s, List<int64>->:order, uint64:origin) never fails {
+    List<uint8>:line = raw list_init::<uint8>(40i64);
+    uint64:high = 0u64;         // what's above the lowest 16 bits, which has a line of its own when it changes
+    for (int64:oi in 0i64...(<-order).count) {
+        int64:sec = (<-order)[oi];
+        int64:at = 0i64;
+        int64:size = s.sections[sec].bytes.count;
+        while (at < size) unbounded {           // each turn writes a line
+            uint64:address = origin +% s.sections[sec].place +% (at =>! uint64);
+            if (address >> 16u64 != high) {
+                high = address >> 16u64;
+                drop put_address(@line, 02000004hexu64, 4i64);
+                drop put_address(@line, high, 2i64);
+                drop put_line(@s.out_bytes, ":", @line, 0u8);
+            }
+            int64:n = raw in_line(address, size - at);
+            drop list_push(@line, n =>! uint8);
+            drop put_address(@line, address, 2i64);
+            drop list_push(@line, 0u8);
+            for (int64:k in 0i64...n) { drop list_push(@line, s.sections[sec].bytes[at + k]); }
+            drop put_line(@s.out_bytes, ":", @line, 0u8);
+            at += n;
+        }
+    }
+    drop put_text(@s.out_bytes, ":00000001FF\n");
+    pass NIL;
+};
+
+// The same as S-records. Their addresses are all as long as the highest one asks for.
+pub func:write_srec = NIL(Session->:s, List<int64>->:order, uint64:origin) never fails {
+    uint64:last = 0u64;
+    for (int64:oi in 0i64...(<-order).count) {
+        int64:sec = (<-order)[oi];
+        int64:size = s.sections[sec].bytes.count;
+        if (size == 0i64) { continue; }
+        uint64:to = origin +% s.sections[sec].place +% (size =>! uint64) -% 1u64;
+        if (to > last) { last = to; }
+    }
+    int64:wide = is (last <= 0FFFFhexu64) : 2i64 : (is (last <= 0FFFFFFhexu64) : 3i64 : 4i64);
+    string:head = is (wide == 2i64) : "S1" : (is (wide == 3i64) : "S2" : "S3");
+    List<uint8>:line = raw list_init::<uint8>(40i64);
+    drop put_text(@s.out_bytes, "S0030000FC\n");
+    for (int64:oi in 0i64...(<-order).count) {
+        int64:sec = (<-order)[oi];
+        int64:at = 0i64;
+        int64:size = s.sections[sec].bytes.count;
+        while (at < size) unbounded {           // each turn writes a line
+            uint64:address = origin +% s.sections[sec].place +% (at =>! uint64);
+            int64:n = raw in_line(address, size - at);
+            drop list_push(@line, (wide + n + 1i64) =>! uint8);
+            drop put_address(@line, address, wide);
+            for (int64:k in 0i64...n) { drop list_push(@line, s.sections[sec].bytes[at + k]); }
+            drop put_line(@s.out_bytes, head + "", @line, 255u8);
+            at += n;
+        }
+    }
+    // The end says where to start, which is 0.
+    drop list_push(@line, (wide + 1i64) =>! uint8);
+    drop put_address(@line, 0u64, wide);
+    drop put_line(@s.out_bytes, is (wide == 2i64) : "S9" : (is (wide == 3i64) : "S8" : "S7"), @line, 255u8);
+    pass NIL;
+};
