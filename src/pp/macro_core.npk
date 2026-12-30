@@ -1275,9 +1275,8 @@ func:do_pathsearch = NIL(Session->:s, PpState->:pp, bool:ci) never fails {
 // Where %include would find the file that a string names; the string as it
 // stands, with its own quotes, when it wouldn't.
 pub func:path_found = Tok(Session->:s, Tok:wanted, Loc:loc) never fails {
-    string:content = "";
     string:opened = "";
-    if (!(raw find_and_read(s, NO_STR, raw tok_text(s, wanted), @content, @opened))) { pass raw kept_string(wanted, loc); }
+    if (!(raw find_path(s, NO_STR, raw tok_text(s, wanted), @opened))) { pass raw kept_string(wanted, loc); }
     pass raw made_string(raw add_text(s, opened), opened.len, loc);
 };
 

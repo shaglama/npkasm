@@ -19,6 +19,7 @@ use "../contracts/ast.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
+use "../layout/data_bytes.npk".*;
 use "../lex/keywords.npk".*;
 use "../lex/reg_keywords.npk".*;
 use "../encode/forms.npk".*;
@@ -143,6 +144,8 @@ func:do_incbin = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, SymId
     s.stmts[st.i].data_first = first;
     s.stmts[st.i].data_count = s.data_items.count - first;
     drop expect_end(s, toks, pos, stop);
+    // Record the dependency before the next %include or %depend.
+    drop load_incbin(s, s.stmts[st.i]);
     pass NIL;
 };
 

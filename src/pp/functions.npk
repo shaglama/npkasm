@@ -15,6 +15,7 @@ use "../contracts/diag_catalog.npk".*;
 use "../source/intern.npk".*;
 use "../source/diag.npk".*;
 use "../source/include_search.npk".*;
+use "../source/deps.npk".*;
 use "../lex/lexer.npk".*;
 use "../lex/reg_keywords.npk".*;
 use "./words.npk".*;
@@ -322,6 +323,7 @@ func:push_file = NIL(Session->:s, List<Tok>->:dst, FnArgs->:args, int64:fn, Loc:
     int64:first = args.first[0i64];
     if (!(raw is_one_string(s, @args.toks, first, args.count[0i64], loc, "%" + raw fn_text(fn) + " wants a file name in quotes"))) { pass NIL; }
     Tok:found = raw kept_string(args.toks[first], loc);
+    if (fn == 20i64) { drop depends_on(s, raw text_of(s, found.text_off, found.text_len)); }
     if (fn == 21i64) { found = raw path_found(s, args.toks[first], loc); }
     if (fn == 24i64) {
         string:path = raw file_path(raw text_of(s, args.toks[first].text_off, args.toks[first].text_len));

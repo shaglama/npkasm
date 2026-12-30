@@ -12,7 +12,6 @@ use "../contracts/session.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../contracts/formats.npk".*;
 use "../source/diag.npk".*;
-use "../source/deps.npk".*;
 use "../source/limits.npk".*;
 use "../source/warnings.npk".*;
 
@@ -136,13 +135,13 @@ func:opt_rows = OptRow[72]() never fails {
 
         OptRow{ name: "", act: ACT_HEADING, takes: 0i64, word: "", help: "Dependencies, for make" },
         OptRow{ name: "-M", act: ACT_DEPS, takes: 0i64, word: "", help: "write which files the source needs, and nothing else" },
-        OptRow{ name: "-MD", act: ACT_DEPS, takes: PERHAPS, word: "[file]", help: "write them besides the output (default its name with .d)" },
+        OptRow{ name: "-MD", act: ACT_DEPS, takes: PERHAPS, word: "[file]", help: "also write dependencies (append .d to -o, or replace the source extension with .d)" },
         OptRow{ name: "-MF", act: ACT_DEPS, takes: SHORT_ONE, word: "<file>", help: "where to write them" },
         OptRow{ name: "-MG", act: ACT_DEPS, takes: 0i64, word: "", help: "as -M; files that aren't there will be made" },
         OptRow{ name: "-MT", act: ACT_DEPS, takes: SHORT_ONE, word: "<name>", help: "the target's name (default the output's)" },
         OptRow{ name: "-MQ", act: ACT_DEPS, takes: SHORT_ONE, word: "<name>", help: "the same, quoted for make" },
         OptRow{ name: "-MP", act: ACT_DEPS, takes: 0i64, word: "", help: "a target of its own for each file" },
-        OptRow{ name: "-MW", act: ACT_NONE, takes: 0i64, word: "", help: "" },
+        OptRow{ name: "-MW", act: ACT_DEPS, takes: 0i64, word: "", help: "use Watcom wmake syntax" },
 
         OptRow{ name: "", act: ACT_HEADING, takes: 0i64, word: "", help: "Limits" },
         OptRow{ name: "--limit-", act: ACT_LIMIT, takes: NAMED, word: "<name>=<n>", help: "include-depth, macro-levels, mmacros, macro-tokens, rep, source-bytes, output-bytes, errors, passes; <n> can be `unlimited`" },
@@ -159,7 +158,7 @@ func:opt_rows = OptRow[72]() never fails {
 // The usage text, from the table.
 pub func:help_text = string() never fails {
     OptRow[72]:rows = raw opt_rows();
-    string:t = "usage: npkasm [options] <file>\nAn x86-64 assembler that reads NASM's language.\n";
+    string:t = "usage: npkasm [options] <file>\nAn x86 assembler for 16, 32 and 64-bit code in NASM syntax.\n";
     for (int64:i in 0i64...OPTIONS) {
         if (rows[i].act == ACT_HEADING) { t = t + "\n" + rows[i].help + ":\n"; continue; }
         if (rows[i].help.len == 0i64) { continue; }
@@ -180,7 +179,7 @@ pub func:default_options = Options() never fails {
         json_diag: false, messages_to: TO_STDERR, messages: "", vc_places: false, no_line: false, keep_all: false, reproducible: false,
         debug_prefix_was: "", debug_prefix_now: "",
         gprefix: "", gpostfix: "", lprefix: "", lpostfix: "",
-        deps_only: false, deps_too: false, deps_missing: false, deps_phony: false, deps_file: "", deps_target: "",
+        deps_only: false, deps_too: false, deps_phony: false, deps_watcom: false, deps_literal: false, deps_file: "", deps_target: "",
         list_decimal: false, list_expanded: false, list_nolist: false, list_always: false, list_calls: false, list_defines: false,
         include_dirs: raw list_init::<string>(4i64),
         openers: raw list_init::<string>(4i64),
@@ -344,13 +343,15 @@ func:do_optimize = bool(Session->:s, string:value) never fails {
 };
 
 func:do_deps = bool(Session->:s, string:name, string:value) never fails {
-    if (raw name.eq("-M")) { s.opt.deps_only = true; }
-    if (raw name.eq("-MG")) { s.opt.deps_only = true; s.opt.deps_missing = true; }
+    if (raw name.eq("-M") || raw name.eq("-MG")) { s.opt.deps_only = true; }
     if (raw name.eq("-MD")) { s.opt.deps_too = true; if (value.len > 0i64) { s.opt.deps_file = value + ""; } }
     if (raw name.eq("-MF")) { s.opt.deps_file = value + ""; }
-    if (raw name.eq("-MT")) { s.opt.deps_target = value + ""; }
-    if (raw name.eq("-MQ")) { s.opt.deps_target = raw for_make(value); }
+    if (raw name.eq("-MT") || raw name.eq("-MQ")) {
+        s.opt.deps_target = value + "";
+        s.opt.deps_literal = raw name.eq("-MT");
+    }
     if (raw name.eq("-MP")) { s.opt.deps_phony = true; }
+    if (raw name.eq("-MW")) { s.opt.deps_watcom = true; }
     pass true;
 };
 
@@ -522,9 +523,8 @@ pub func:parse_cli = int64(Session->:s, cstring[]:argv) never fails {
 
 pub fixed string:NO_NAME = "nasm.out";
 
-// The output's name when -o didn't say: the input's, with .o in place of its
-// extension, or for a flat binary with none. It goes next to the input.
-pub func:default_output = string(string:input, OutFormat:format) never fails {
+// Both the output and -MD replace the source extension when -o wasn't given.
+pub func:input_stem = string(string:input) never fails {
     int64:base = 0i64;
     for (int64:i in 0i64...input.len) { if (input.ptr[i] == 47u8) { base = i + 1i64; } }
     int64:dot = input.len;
@@ -533,9 +533,5 @@ pub func:default_output = string(string:input, OutFormat:format) never fails {
         k -= 1i64;
         if (input.ptr[k] == 46u8) { dot = k; break; }
     }
-    string:stem = (string_slice(input, 0i64, dot) ?| "") + "";
-    stem = stem + raw extension_of(format);
-    // Never over the input.
-    if (raw stem.eq(input)) { pass NO_NAME + ""; }
-    pass stem;
+    pass (string_slice(input, 0i64, dot) ?| "") + "";
 };

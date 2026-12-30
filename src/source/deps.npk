@@ -5,53 +5,96 @@ mod:deps;
 
 use "../contracts/handles.npk".*;
 use "../contracts/session.npk".*;
+use "../emit/bytes.npk".*;
 use "./intern.npk".*;
 
-func:asked = bool(Session->:s) never fails { pass s.opt.deps_only || s.opt.deps_too; };
-
-// The source needs this file.
+// Interning gives each spelling one entry. Mark it there so the list
+// stays in first-use order without searching it for every new name.
 pub func:depends_on = NIL(Session->:s, string:path) never fails {
-    if (!(raw asked(s))) { pass NIL; }
+    if (!s.opt.deps_only && !s.opt.deps_too) { pass NIL; }
     StrId:name = raw intern(s, path);
-    for (int64:i in 0i64...s.deps.count) { if (s.deps[i].i == name.i) { pass NIL; } }
+    if (s.names[name.i].dependency) { pass NIL; }
+    s.names[name.i].dependency = true;
     drop list_push(@s.deps, name);
     pass NIL;
 };
 
 // Whether a file that can't be found is only one that's needed.
 pub func:missing_is_fine = bool(Session->:s, string:wanted) never fails {
-    if (!s.opt.deps_only && !s.opt.deps_missing) { pass false; }
+    if (!s.opt.deps_only) { pass false; }
     drop depends_on(s, wanted);
     pass true;
 };
 
-// A name as make reads it.
-pub func:for_make = string(string:name) never fails {
-    string:t = "";
-    int64:from = 0i64;
+// GNU make takes a backslash before a blank as an escape, even when
+// the blank is the separator after the name. Double the run before it.
+func:for_make = NIL(List<uint8>->:dst, string:name) never fails {
+    int64:slashes = 0i64;
     for (int64:i in 0i64...name.len) {
         uint8:c = name.ptr[i];
-        if (c != 32u8 && c != 9u8 && c != 35u8 && c != 36u8) { continue; }
-        t = t + (string_slice(name, from, i) ?| "") + (is (c == 36u8) : "$" : "\\");
-        from = i;
+        if (c == 32u8 || c == 9u8) {
+            for (int64:j in 0i64...slashes + 1i64) { drop list_push(dst, 92u8); }
+        } else if (c == 35u8) { drop list_push(dst, 92u8); }
+        else if (c == 36u8) { drop list_push(dst, 36u8); }
+        drop list_push(dst, c);
+        slashes = is (c == 92u8) : slashes + 1i64 : 0i64;
     }
-    pass t + (string_slice(name, from, name.len) ?| "");
+    for (int64:j in 0i64...slashes) { drop list_push(dst, 92u8); }
+    pass NIL;
 };
 
-// The rule, with lines of 63 characters at most.
-pub func:deps_text = string(Session->:s, string:output) never fails {
-    string:t = is (s.opt.deps_target.len > 0i64) : s.opt.deps_target + "" : raw for_make(output);
-    t = t + " :";
-    int64:width = t.len;
+// Watcom wmake quotes the whole name, doubles a quote inside it and
+// uses $ to escape # and $ even inside quotes.
+func:for_wmake = NIL(List<uint8>->:dst, string:name) never fails {
+    bool:quote = false;
+    for (int64:i in 0i64...name.len) {
+        uint8:c = name.ptr[i];
+        if (c == 32u8 || c == 9u8 || c == 34u8 || c == 38u8) { quote = true; break; }
+    }
+    if (quote) { drop list_push(dst, 34u8); }
+    for (int64:i in 0i64...name.len) {
+        uint8:c = name.ptr[i];
+        if (c == 35u8 || c == 36u8) { drop list_push(dst, 36u8); }
+        if (c == 34u8) { drop list_push(dst, 34u8); }
+        drop list_push(dst, c);
+    }
+    if (quote) { drop list_push(dst, 34u8); }
+    pass NIL;
+};
+
+func:quoted = NIL(List<uint8>->:dst, string:name, bool:watcom) never fails {
+    if (watcom) { drop for_wmake(dst, name); }
+    else { drop for_make(dst, name); }
+    pass NIL;
+};
+
+// Quote after all options have been seen: -MW can follow -MQ. Only
+// the current name needs a scratch buffer for the line-length test.
+pub func:deps_rule = List<uint8>(Session->:s, string:output) never fails {
+    bool:watcom = s.opt.deps_watcom;
+    List<uint8>:rule = raw list_init::<uint8>(128i64);
+    if (s.opt.deps_literal) { drop app_text(@rule, s.opt.deps_target + ""); }
+    else { drop quoted(@rule, is (s.opt.deps_target.len > 0i64) : s.opt.deps_target + "" : output + "", watcom); }
+    drop app_text(@rule, " :");
+    int64:width = rule.count;
+    List<uint8>:name = raw list_init::<uint8>(64i64);
     for (int64:i in 0i64...s.deps.count) {
-        string:name = raw for_make(raw name_of(s, s.deps[i]));
-        if (width + 1i64 + name.len > 63i64 && width > 1i64) { t = t + " \\\n "; width = 1i64; }
-        width += 1i64 + name.len;
-        t = t + " " + name;
+        drop list_clear(@name);
+        drop quoted(@name, raw name_of(s, s.deps[i]), watcom);
+        if (width + 1i64 + name.count > 63i64) {
+            drop app_text(@rule, is (watcom) : " &\n " : " \\\n ");
+            width = 1i64;
+        }
+        width += 1i64 + name.count;
+        drop list_push(@rule, 32u8);
+        drop app_all(@rule, @name);
     }
-    t = t + "\n\n";
+    drop app_text(@rule, "\n\n");
     if (s.opt.deps_phony) {
-        for (int64:i in 0i64...s.deps.count) { t = t + (raw for_make(raw name_of(s, s.deps[i]))) + " :\n\n"; }
+        for (int64:i in 0i64...s.deps.count) {
+            drop quoted(@rule, raw name_of(s, s.deps[i]), watcom);
+            drop app_text(@rule, is (watcom) : " :\n\t%null\n\n" : " :\n\n");
+        }
     }
-    pass t;
+    pass move(rule);
 };

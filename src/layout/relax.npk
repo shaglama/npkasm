@@ -383,7 +383,6 @@ pub func:layout = NIL(Session->:s) never fails {
                 s.org_value = ov.bits;
             }
         }
-        if (s.stmts[i].kind == StmtKind.IncbinStmt) { drop load_incbin(s, s.stmts[i]); }
     }
     if (s.stopped) { pass NIL; }
     s.silent = true;

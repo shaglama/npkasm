@@ -44,9 +44,8 @@ func:note_incbin = NIL(Session->:s, List<Tok>->:line) never fails {
         if ((<-line)[i].kind != TokKind.Str || (raw keyword(s, (<-line)[i - 1i64])) != KW_INCBIN) { continue; }
         Tok:t = (<-line)[i];
         string:wanted = raw text_of(s, t.text_off, t.text_len);
-        string:content = "";
         string:opened = "";
-        bool:there = raw find_and_read(s, raw folder_of(s, t.loc), wanted, @content, @opened);
+        bool:there = raw find_path(s, raw folder_of(s, t.loc), wanted, @opened);
         drop depends_on(s, is (there) : opened + "" : wanted + "");
     }
     pass NIL;
@@ -82,7 +81,8 @@ func:wants_brackets = bool(Session->:s, int64:kw, List<Tok>->:line) never fails 
 };
 
 pub func:print_line = NIL(Session->:s, List<Tok>->:line) never fails {
-    if (s.opt.deps_only) { drop note_incbin(s, line); pass NIL; }
+    if (s.opt.deps_only || s.opt.deps_too) { drop note_incbin(s, line); }
+    if (s.opt.deps_only) { pass NIL; }
     int64:n = (<-line).count;
     if (n == 0i64 || (<-line)[0i64].kind == TokKind.Newline) { pass NIL; }
     drop put_place(s, (<-line)[0i64].loc);

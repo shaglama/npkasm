@@ -27,6 +27,18 @@ TREE = {
     "names.asm": '%include "a b.inc"\n%include "c$d.inc"\n%include "e#f.inc"\n%depend "zz.q"\n%include "inc.inc"\n%include "inc.inc"\n'
                  '%use altreg\n%include "sub/x.inc"\nincbin "r.txt"\n%pathsearch QQ "p1.inc"\n',
     "a b.inc": "", "c$d.inc": "", "e#f.inc": "",
+    "paths.asm": r"""%depend 'one\ two'
+%depend 'end\'
+%depend 'a"b&c'
+%depend 'path\#file'
+%depend 'dir\file'
+%depend 'one\ two'
+db %depend("x$y#z")
+db %depend(%pathsearch("deep.inc"))
+""",
+    "order.asm": 'incbin "x.inc"\n%include "p1.inc"\n%depend "last"\nincbin "x.inc"\n',
+    "probe.asm": 'db %isfile("deep.inc"), %isfile(%pathsearch("deep.inc")), %isfile("lib")\n',
+    "source.o": "db 1\n", "nasm.out.asm": "db 1\n",
     "many.asm": "".join(f'%include "some_long_name_{i}.inc"\n' for i in range(9)),
     "sub/x.inc": '%include "y.inc"\n', "sub/y.inc": "nop\n",
     "sym.asm": "extern foo\nglobal bar\ncommon com 4\nsection .text\nbar: call foo\nlocal1: jmp bar\n.x: jmp local1\n",
@@ -72,6 +84,21 @@ SAME = r"""
 -felf64 -MG -MD x.d many.asm
 -felf64 -M names.asm -Isub
 -felf64 -MD x.d names.asm -Isub/
+-M -MP -Ilib paths.asm
+-MW -M -MP -Ilib paths.asm
+-M -MQ 'a b$#' -MW -Isub names.asm
+-M -MW -MT 'one' -MQ 'a b$#' -Isub names.asm
+-M -MW -MQ 'one' -MT 'a b$#' -Isub names.asm
+-M -MW -o 'some & file' -MP many.asm
+-MD out.d -MP -MW -Isub names.asm
+-M -MQ 'one\ two' order.asm
+-MD out.d -MP order.asm
+-E -MD -MP -o a.i a.asm
+-E -MD file.d -MP -MT bar a.asm
+-E -MD file.d a.asm
+-felf64 -MD -MP source.o
+-fbin nasm.out.asm
+-Ilib probe.asm
 -fbin -M sub/../d.asm
 -fbin -M ./d.asm
 -felf64 a.asm
@@ -422,6 +449,29 @@ def next_to_the_file():
         got = run(NPKASM, ["-fbin", "-o", "out", "src/m.asm"], root)
         assert got[0] == 0 and got[3]["out"] == b"src", f"{got[0]}, {got[3].get('out')}"
 
+        # Scanning alone must find the same nested includes and binary inputs as assembly.
+        pathlib.Path(root, "src/x.inc").write_text('%include "y.inc"\nincbin "blob"\n')
+        pathlib.Path(root, "src/y.inc").write_text("db 1\n")
+        pathlib.Path(root, "src/blob").write_bytes(b"src")
+        rule = b"out : src/m.asm src/x.inc src/y.inc src/blob\n\n"
+        for flag in ("-M", "-MG"):
+            out, _, _ = says(root, flag, "-o", "out", "src/m.asm", code=0)
+            assert out == rule, out
+        _, _, made = says(root, "-MD", "out.d", "-o", "out", "src/m.asm", code=0)
+        assert made["out.d"] == rule and made["out"] == b"\x01src", made["out.d"]
+
+
+def many_dependencies():
+    """The rule and phony targets fit in a small address space, including repeated file names."""
+    with folder_with_files() as root:
+        names = [f"module {i}/file.asm" for i in range(5000)]
+        source = "".join(f'%depend "{name}"\n' for name in names + names[::-1])
+        pathlib.Path(root, "big.asm").write_text(source)
+        args = ["-M", "-MP", "big.asm"]
+        want = subprocess.run([NASM, *args], cwd=root, capture_output=True, check=True).stdout
+        got = subprocess.run(["prlimit", "--as=134217728", NPKASM, *args], cwd=root, capture_output=True, timeout=20)
+        assert got.returncode == 0 and got.stdout == want, (got.returncode, len(got.stdout), len(want))
+
 
 def line_ends():
     """The same program with each kind of line end."""
@@ -456,7 +506,7 @@ def same_twice():
         assert one == two and one.startswith(b"2023-11-1422:13:20"), one
 
 
-CHECKS = [full_disk, closed_folder, old_output, next_to_the_file, line_ends, cpu_levels, same_twice]
+CHECKS = [full_disk, closed_folder, old_output, next_to_the_file, many_dependencies, line_ends, cpu_levels, same_twice]
 
 
 def attempt(job):

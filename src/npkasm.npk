@@ -87,22 +87,25 @@ func:add_openers = bool(Session->:s, List<FileId>->:order) never fails {
     pass true;
 };
 
+// -MD also works with -E. NASM calls the target "(null)" when the
+// preprocessed text goes to standard output and no target was given.
+func:write_deps = bool(Session->:s, string:output) never fails {
+    if (!s.opt.deps_too) { pass true; }
+    string:path = s.opt.deps_file + "";
+    if (path.len == 0i64) {
+        path = is (s.opt.output.len > 0i64) : output + ".d" : (raw input_stem(s.opt.input + "")) + ".d";
+    }
+    List<uint8>:rule = raw deps_rule(s, is (output.len == 0i64) : "(null)" : output + "");
+    pass raw put_file(s, path, @rule);
+};
+
 // The files, with what was written taken away again when one of them fails.
 func:write_files = int32(Session->:s, string:output) never fails {
     if (!(raw put_file(s, output, @s.out_bytes))) { pass EXIT_USAGE; }
     if (s.opt.listing.len > 0i64) {
         if (!(raw put_listing(s))) { drop take_away(s, output); pass EXIT_USAGE; }
     }
-    if (s.opt.deps_too) {
-        List<uint8>:rule = raw bytes_of(raw deps_text(s, output));
-        string:path = s.opt.deps_file + "";
-        if (path.len == 0i64) {
-            // As NASM names it: q.o.d when -o said q.o, and else the source's name with .d.
-            path = is (s.opt.output.len > 0i64) : output + ".d" : (raw default_output(s.opt.input + "", OutFormat.Elf64)) + "";
-            if (s.opt.output.len == 0i64) { path = (string_slice(path, 0i64, path.len - 1i64) ?| "") + "d"; }
-        }
-        if (!(raw put_file(s, path, @rule))) { drop take_away(s, output); pass EXIT_USAGE; }
-    }
+    if (!(raw write_deps(s, output))) { drop take_away(s, output); pass EXIT_USAGE; }
     int32:answer = raw write_map(s);
     if (answer != EXIT_OK) { drop take_away(s, output); }
     pass answer;
@@ -156,8 +159,14 @@ func:list_errors = NIL(Session->:s) never fails {
 // code; Session.unsettled says that it has to be done again, and then
 // nothing has been written.
 func:assemble_once = int32(Session->:s) never fails {
-    string:out_name = is (s.opt.output.len > 0i64) : s.opt.output + "" : raw default_output(s.opt.input + "", s.opt.format);
-    if (s.opt.output.len == 0i64 && raw out_name.eq(NO_NAME)) { drop err(s, NO_LOC, CLI_SAME_NAME, NO_NAME); }
+    string:out_name = s.opt.output + "";
+    if (out_name.len == 0i64) {
+        out_name = (raw input_stem(s.opt.input + "")) + raw extension_of(s.opt.format);
+        if (raw out_name.eq(s.opt.input + "")) {
+            out_name = NO_NAME + "";
+            drop err(s, NO_LOC, CLI_SAME_NAME, NO_NAME);
+        }
+    }
     drop depends_on(s, s.opt.input + "");
     // The files, in the order they're assembled in.
     List<FileId>:order = raw list_init::<FileId>(4i64);
@@ -172,7 +181,7 @@ func:assemble_once = int32(Session->:s) never fails {
     drop assemble(s, @order);
     if (s.opt.deps_only) {
         if (s.errors != 0i64) { pass EXIT_SOURCE; }
-        List<uint8>:rule = raw bytes_of(raw deps_text(s, out_name));
+        List<uint8>:rule = raw deps_rule(s, out_name);
         pass raw write_text(s, @rule, s.opt.deps_file + "");
     }
     if (s.opt.expand_only) {
@@ -180,6 +189,10 @@ func:assemble_once = int32(Session->:s) never fails {
         // what came of the source.
         if (s.errors != 0i64 && s.opt.output.len > 0i64 && !s.opt.keep_all) { drop take_away(s, out_name); pass EXIT_SOURCE; }
         int32:answer = raw write_text(s, @s.expanded, s.opt.output + "");
+        if (answer == EXIT_OK && s.errors == 0i64 && !(raw write_deps(s, s.opt.output + ""))) {
+            drop take_away(s, s.opt.output + "");
+            pass EXIT_USAGE;
+        }
         pass is (answer == EXIT_OK && s.errors != 0i64) : EXIT_SOURCE : answer;
     }
     // A .local before any label belongs to the source's last one, as it does to

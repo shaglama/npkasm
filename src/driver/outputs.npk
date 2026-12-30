@@ -106,9 +106,3 @@ pub func:put_listing = bool(Session->:s) never fails {
     }
     pass raw close_out(s, path, @w, ok);
 };
-
-pub func:bytes_of = List<uint8>(string:text) never fails {
-    List<uint8>:out = raw list_init::<uint8>(text.len + 1i64);
-    for (int64:i in 0i64...text.len) { drop list_push(@out, text.ptr[i]); }
-    pass out;
-};

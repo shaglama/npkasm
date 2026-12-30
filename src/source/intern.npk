@@ -54,7 +54,7 @@ pub func:intern_hashed = StrId(Session->:s, int64:at, int64:len, uint64:hash) ne
     drop list_push(@s.names, NameEntry{
         at: at, len: len, hash: hash, sym: NO_SYM, sec: NO_SEC, macro_id: NO_MACRO,
         multi_id: NO_MACRO, ci_single: 0i32, ci_multi: 0i32, fold: 0i32, fold_first: 0i32, fold_next: 0i32,
-        reg: NOT_LOOKED_UP, mnem: NOT_LOOKED_UP, stmt: NOT_LOOKED_UP, word: NOT_LOOKED_UP });
+        reg: NOT_LOOKED_UP, mnem: NOT_LOOKED_UP, stmt: NOT_LOOKED_UP, word: NOT_LOOKED_UP, dependency: false });
     if (n * 4i64 > s.name_slots.count * 3i64) { drop grow_names(s); }
     pass StrId{ i: n };
 };

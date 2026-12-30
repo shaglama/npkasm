@@ -131,7 +131,6 @@ pub func:catch_up = NIL(Session->:s) never fails {
         uint64:cur = s.early_sizes[st.sec.i];
         s.stmts[i].offset = cur;
         st.offset = cur;
-        if (st.kind == StmtKind.IncbinStmt) { drop load_incbin(s, st); st = s.stmts[i]; }
         s.silent = true;
         if (st.label.i != 0i64) {
             s.syms[st.label.i].value = cur;
