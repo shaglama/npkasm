@@ -14,7 +14,7 @@ output, so the two assemblers have to agree on every token and every space.
 Cases go into one source by the dozen. When the two differ, or either fails,
 each case is judged alone: both take it and say the same, or both refuse it.
 """
-import argparse, concurrent.futures, os, random, re, subprocess, sys, tempfile
+import argparse, concurrent.futures, os, random, re, resource, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,6 +22,7 @@ NPKASM = os.environ.get("NPKASM", str(ROOT / "build/npkasm"))
 NASM = os.environ.get("NASM", "nasm")
 PER_FILE = 24
 LIMIT = 1 << 20     # NASM can make a line endlessly long: such cases are left out
+MEMORY = 512 << 20  # for each run: such a NASM takes gigabytes in the seconds it has, and there are many side by side
 
 
 # NASM says that a function is called wrongly (no ), %isidn() without a comma,
@@ -266,6 +267,8 @@ def run(tool, text, folder, seconds=4):
         r = subprocess.run([tool, "-f", "bin", "-w-all", "-o", out, source], capture_output=True, text=True, errors="replace", timeout=seconds)
     except subprocess.TimeoutExpired:
         return None, b"", "too slow"
+    if r.returncode and "out of memory" in r.stderr:
+        return None, b"", "too much memory"
     data = b""
     if r.returncode == 0 and os.path.exists(out):
         if os.path.getsize(out) > LIMIT:
@@ -310,6 +313,7 @@ def main():
     p.add_argument("-j", type=int, default=min(8, os.cpu_count() or 1))
     p.add_argument("-v", action="store_true", help="show every difference, not just the first ten")
     o = p.parse_args()
+    resource.setrlimit(resource.RLIMIT_AS, (MEMORY, resource.getrlimit(resource.RLIMIT_AS)[1]))
     r = random.Random(o.seed)
     cases = [Case(random.Random(r.getrandbits(64)), i % PER_FILE) for i in range(o.cases)]
     groups = [cases[i:i + PER_FILE] for i in range(0, len(cases), PER_FILE)]
