@@ -976,6 +976,8 @@ func:do_affix = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, int64:
 // space between is one name. Without a part it's `brief`, though NASM's
 // manual says `all`.
 func:do_map = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    // A map that was asked for without a file is on its way to standard output.
+    bool:placed = s.map_kinds != 0i64 || s.map_to.i != 0i64;
     int64:kinds = 0i64;
     int64:at = pos;
     while (at < stop) unbounded {           // each turn takes a word
@@ -987,8 +989,8 @@ func:do_map = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fa
         else if (one && raw tok_is(s, t, "brief")) { kinds = kinds | MAP_BRIEF; }
         else if (one && (raw tok_is(s, t, "sections") || raw tok_is(s, t, "segments"))) { kinds = kinds | MAP_SECTIONS; }
         else if (one && raw tok_is(s, t, "symbols")) { kinds = kinds | MAP_SYMBOLS; }
-        else if (s.map_to.i == 0i64 && one && t.kind == TokKind.Str) { s.map_to = raw intern_at(s, t.text_off, t.text_len); }
-        else if (s.map_to.i == 0i64) {
+        else if (!placed && s.map_to.i == 0i64 && one && t.kind == TokKind.Str) { s.map_to = raw intern_at(s, t.text_off, t.text_len); }
+        else if (!placed && s.map_to.i == 0i64) {
             int64:from = raw push_text_of(s, toks, at, to - at);
             s.map_to = raw intern_at(s, from, s.text.count - from);
         }
