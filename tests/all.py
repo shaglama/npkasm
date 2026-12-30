@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs every gate of every stage, many at once.
 
-    all.py [-j N] [-l] [-x NAME]... [NAME...]
+    all.py [-j N] [-l] [-x NAME]... [--part K/N] [NAME...]
 
 Builds the programs the gates need first, and build/venv with the two Python
 packages that tests/tools.toml pins, then runs the gates side by side.
@@ -13,6 +13,10 @@ gates in order, for when that matters.
 
 -x leaves a gate out, by its whole name, for a machine that can't run it. The
 last line says so then: a gate that isn't run hasn't passed.
+
+--part 1/3 runs a third of the gates that were asked for, so that three
+machines can share them. Each gate is in one part, and the parts take about
+the same time.
 """
 import argparse, concurrent.futures, os, pathlib, subprocess, sys, time, tomllib
 
@@ -56,6 +60,8 @@ GATES = {
     "malformed": ["python3", "tests/malformed.py"],
     "trophies": ["python3", "tests/trophies/run.py"],
 }
+# What the long ones take, in seconds on a small machine; any other counts for 5. Only --part goes by this.
+HEAVY = {"malformed": 270, "diff_macros": 150, "diff_nasm": 115, "nasm_warnings": 98, "nasm": 95, "llvm_decode": 25, "trophies": 20}
 ALONE = {"at02_nikos": ["tests/at02_nikos.sh"], "speed": ["python3", "tests/speed.py"]}
 
 
@@ -72,6 +78,17 @@ def report(name, result):
     if code != 0:
         print("\n".join("     " + line for line in lines[-40:]), flush=True)
     return code == 0
+
+
+def part_of(names, part, parts):
+    """The names that part `part` of `parts` has: the heaviest first, each to the part with the least to do."""
+    loads, mine = [0] * parts, set()
+    for name in sorted(names, key=lambda n: (-HEAVY.get(n, 5), n)):
+        lightest = loads.index(min(loads))
+        loads[lightest] += HEAVY.get(name, 5)
+        if lightest == part - 1:
+            mine.add(name)
+    return mine
 
 
 def make_venv():
@@ -91,14 +108,20 @@ def main():
     a.add_argument("-j", type=int, default=max(1, (os.cpu_count() or 2) * 3 // 4))
     a.add_argument("-l", action="store_true", help="list the gates")
     a.add_argument("-x", action="append", default=[], metavar="NAME", help="leave this gate out")
+    a.add_argument("--part", metavar="K/N", default="1/1", help="only the Kth of N parts")
     a.add_argument("names", nargs="*")
     args, a = a, a.parse_args()
     unknown = [x for x in a.x if x not in {**GATES, **ALONE}]
     if unknown:
         args.error(f"no gate is called {unknown[0]}")
-    wanted = lambda name: name not in a.x and (not a.names or any(n in name for n in a.names))
+    part, _, parts = a.part.partition("/")
+    if not (part.isdecimal() and parts.isdecimal() and 1 <= int(part) <= int(parts)):
+        args.error("--part wants K/N, such as 1/3")
+    asked = [name for name in [*GATES, *ALONE] if name not in a.x and (not a.names or any(n in name for n in a.names))]
+    mine = part_of(asked, int(part), int(parts))
+    wanted = lambda name: name in mine
     if a.l:
-        print("\n".join([*GATES, *ALONE]))
+        print("\n".join(name for name in [*GATES, *ALONE] if wanted(name)))
         return 0
     with concurrent.futures.ThreadPoolExecutor(len(BUILDS)) as pool:
         built = list(pool.map(lambda src: run(["scripts/build.sh", src]), BUILDS))
@@ -120,6 +143,7 @@ def main():
         if wanted(name):
             good &= report(name, run(command))
     left = f", but not run: {', '.join(a.x)}" if a.x else ""
+    left += f" (part {a.part}, {len(mine)} of {len(asked)} gates)" if int(parts) > 1 else ""
     print(("some gates FAILED" if not good else "every gate asked for passes" if a.names else "every gate passes") + left)
     return 0 if good else 1
 

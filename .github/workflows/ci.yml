@@ -1,0 +1,41 @@
+# Every gate of tests/all.py but one, on a GitHub-hosted runner: for each push to main and each pull request.
+#
+# The tools and their pins are in tests/tools.toml and .github/ci. It's Ubuntu 26.04 because that release has the versions of
+# NASM, GNU as and GDB that npkasm is compared with. Nothing here uses a secret.
+#
+# Not run here: at02_nikos, because hosted runners don't have NIKOS and it takes long to build. Run python3 tests/all.py on a
+# machine that has it when tests/seed or src/contracts changes, and before a release.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  gates:
+    # tests/all.py deals the gates out, each to one part.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/3", "2/3", "3/3"]
+    name: gates ${{ matrix.part }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compiler cache (keyed by the pins and the scripts that use them)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .nitpick
+          key: nitpick-ubuntu-26.04-${{ hashFiles('tests/tools.toml', 'scripts/pins.sh', 'scripts/toolchain.sh', '.github/ci/**') }}
+      - name: Set up the pinned tools
+        run: .github/ci/setup-tools.sh
+      - name: Gates
+        run: python3 tests/all.py -j 4 -x at02_nikos --part ${{ matrix.part }}

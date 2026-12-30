@@ -6,7 +6,9 @@
 //
 // Local time follows TZ or /etc/localtime: a compiled zone file (RFC 9636),
 // and past its last change, or for a TZ that is one, a POSIX rule such as
-// CET-1CEST,M3.5.0,M10.5.0/3.
+// CET-1CEST,M3.5.0,M10.5.0/3. A TZ such as EST5EDT, which has no rule and no
+// file either, changes its clock when the zone file `posixrules` does, as the
+// GNU C library has it, or without that file by today's rule of the USA.
 
 mod:clock;
 
@@ -136,6 +138,22 @@ func:change_at = int64(string:t, int64->:at, int64:year) never fails {
     pass day * DAY + time;
 };
 
+// Whether `posixrules` has daylight saving when its own clock shows what one
+// `usual` seconds east of UTC does at a moment. False when there's no such file.
+func:like_posixrules = bool(int64:seconds, int64:usual, bool->:daylight) never fails {
+    string:file = "";
+    if (!(raw read_zone(raw zone_path("posixrules"), @file))) { pass false; }
+    // What the last line of the file says of its clock in winter.
+    int64:at = 0i64;
+    string:rule = raw last_line(file);
+    if (!(raw skip_name(rule, @at))) { pass false; }
+    int64:winter = 0i64 - (raw span_at(rule, @at));
+    int64:there = 0i64;
+    if (!(raw file_shift(file, seconds + usual - winter, @there))) { pass false; }
+    <-daylight = there > winter;
+    pass true;
+};
+
 // How far east of UTC a rule's clock is at a moment; false when it's no rule.
 func:rule_shift = bool(string:t, int64:seconds, int64->:shift) never fails {
     int64:at = 0i64;
@@ -147,6 +165,11 @@ func:rule_shift = bool(string:t, int64:seconds, int64->:shift) never fails {
     if (!(raw skip_name(t, @at))) { pass false; }
     int64:summer = usual + 3600i64;
     if (at < t.len && t.ptr[at] != 44u8) { summer = 0i64 - (raw span_at(t, @at)); }
+    bool:borrowed = false;
+    if (at >= t.len && raw like_posixrules(seconds, usual, @borrowed)) {
+        if (borrowed) { <-shift = summer; }
+        pass true;
+    }
     string:when_text = is (at < t.len) : (string_slice(t, at + 1i64, t.len) ?| "") + "" : "M3.2.0,M11.1.0";
     int64:year = raw year_of(raw days_of(seconds + usual));
     int64:p = 0i64;
@@ -168,13 +191,39 @@ func:big_endian = int64(string:f, int64:at, int64:n) never fails {
     pass v =>! int64;
 };
 
-func:zone_shift = bool(string:path, int64:seconds, int64->:shift) never fails {
+// Where the file of a zone is. TZDIR can name another folder than the usual one.
+func:zone_path = string(string:zone) never fails {
+    if (zone.ptr[0i64] == 47u8) { pass zone + ""; }
+    string:folder = "";
+    if (!(raw setting("TZDIR", @folder)) || folder.len == 0i64) { folder = "/usr/share/zoneinfo"; }
+    pass folder + "/" + zone;
+};
+
+func:read_zone = bool(string:path, string->:file) never fails {
     Result<cstring>:name = to_cstring(path);
     if (name.is_error) { pass false; }
     Result<string>:r = read_file(name.value);
     if (r.is_error) { pass false; }
     string:f = move(r.value);
     if (f.len < 44i64 || f.ptr[0i64] != 84u8 || f.ptr[1i64] != 90u8 || f.ptr[2i64] != 105u8 || f.ptr[3i64] != 102u8) { pass false; }
+    <-file = move(f);
+    pass true;
+};
+
+// A file's last line, which is the rule for what comes after its last change.
+func:last_line = string(string:f) never fails {
+    int64:stop = f.len - 1i64;
+    int64:from = stop;
+    while (from > 0i64 && f.ptr[from - 1i64] != 10u8) decreases from { from -= 1i64; }
+    pass (string_slice(f, from, stop) ?| "") + "";
+};
+
+func:zone_shift = bool(string:path, int64:seconds, int64->:shift) never fails {
+    string:file = "";
+    pass raw read_zone(path, @file) && raw file_shift(file, seconds, shift);
+};
+
+func:file_shift = bool(string:f, int64:seconds, int64->:shift) never fails {
     // Version 2 and up say it all again with 8-byte times, and then a rule.
     int64:head = 0i64;
     int64:wide = 4i64;
@@ -197,10 +246,7 @@ func:zone_shift = bool(string:path, int64:seconds, int64->:shift) never fails {
         if ((raw big_endian(f, times + mid * wide, wide)) <= seconds) { low = mid + 1i64; } else { high = mid; }
     }
     if (low == changes && wide == 8i64) {
-        int64:stop = f.len - 1i64;
-        int64:from = stop;
-        while (from > 0i64 && f.ptr[from - 1i64] != 10u8) decreases from { from -= 1i64; }
-        if (raw rule_shift((string_slice(f, from, stop) ?| "") + "", seconds, shift)) { pass true; }
+        if (raw rule_shift(raw last_line(f), seconds, shift)) { pass true; }
     }
     int64:kind = is (low == 0i64) : 0i64 : f.ptr[times + changes * wide + low - 1i64] => int64;
     if (kind >= kinds) { pass false; }
@@ -215,8 +261,7 @@ pub func:local_shift = int64(int64:seconds) never fails {
     if (!(raw setting("TZ", @zone))) { discard(raw zone_shift("/etc/localtime", seconds, @shift)); pass shift; }
     if (zone.len > 0i64 && zone.ptr[0i64] == 58u8) { zone = (string_slice(zone, 1i64, zone.len) ?| "") + ""; }
     if (zone.len == 0i64) { pass 0i64; }
-    string:path = is (zone.ptr[0i64] == 47u8) : zone + "" : "/usr/share/zoneinfo/" + zone;
-    if (raw zone_shift(path, seconds, @shift)) { pass shift; }
+    if (raw zone_shift(raw zone_path(zone), seconds, @shift)) { pass shift; }
     discard(raw rule_shift(zone, seconds, @shift));
     pass shift;
 };
