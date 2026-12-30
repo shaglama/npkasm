@@ -38,7 +38,6 @@ use "./emit/eh_frame.npk".*;
 use "./emit/debug_sections.npk".*;
 use "./emit/stabs.npk".*;
 use "./emit/flat_bin.npk".*;
-use "./emit/listing.npk".*;
 use "./sema/proc_abi.npk".*;
 
 error:CannotWrite;
@@ -92,8 +91,7 @@ func:add_openers = bool(Session->:s, List<FileId>->:order) never fails {
 func:write_files = int32(Session->:s, string:output) never fails {
     if (!(raw put_file(s, output, @s.out_bytes))) { pass EXIT_USAGE; }
     if (s.opt.listing.len > 0i64) {
-        drop emit_listing(s);
-        if (!(raw put_file(s, s.opt.listing + "", @s.list_bytes))) { drop take_away(s, output); pass EXIT_USAGE; }
+        if (!(raw put_listing(s))) { drop take_away(s, output); pass EXIT_USAGE; }
     }
     if (s.opt.deps_too) {
         List<uint8>:rule = raw bytes_of(raw deps_text(s, output));
@@ -150,8 +148,7 @@ func:no_old_files = NIL(Session->:s, string:output) never fails {
 // shows bytes only when nothing was wrong before those were written.
 func:list_errors = NIL(Session->:s) never fails {
     if (s.opt.listing.len == 0i64 || s.defect) { pass NIL; }
-    drop emit_listing(s);
-    discard(raw put_file(s, s.opt.listing + "", @s.list_bytes));
+    discard(raw put_listing(s));
     pass NIL;
 };
 

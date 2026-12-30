@@ -358,14 +358,21 @@ pub struct:BinPatch = {
 
 // One source or expanded line recorded for -l listings (WP-28).
 #[derive(Copy)]
+// There can be millions of these, so they're small.
 pub struct:ListLine = {
-    int64:line_no;
-    int64:depth;
     int64:text_off;
-    int64:text_len;
+    int32:text_len;
+    int32:line_no;      // 0 for what stands in front of the source, -1 for none
+    int32:first_stmt;
+    int32:last_stmt;    // one past it
+    int32:depth;
     bool:trim_indent;
-    int64:first_stmt;
-    int64:last_stmt;
+};
+
+// A row for text in the pool, with no statement yet; the next is number `stmt`.
+pub func:list_line = ListLine(int64:line_no, int64:depth, int64:text_off, int64:text_len, bool:trim_indent, int64:stmt) pure never fails {
+    pass ListLine{ text_off: text_off, text_len: text_len =>! int32, line_no: line_no =>! int32,
+                   first_stmt: stmt =>! int32, last_stmt: stmt =>! int32, depth: depth =>! int32, trim_indent: trim_indent };
 };
 
 // One atomic hex/marker unit emitted by a statement for -l listings.

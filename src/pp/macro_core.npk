@@ -156,10 +156,7 @@ func:file_line = bool(Session->:s, PpState->:pp, int64:top, bool:dead, List<Tok>
         while (s.text[base + last] != 10u8) decreases len - last { last += 1i64; }
         s.list_here = s.listing_on && !fr.quiet;
         if (s.list_here) {
-            drop list_push(@s.list_lines, ListLine{
-                line_no: (raw place_of(s, raw loc_in_file(fr.file, at))).line, depth: top,
-                text_off: base + at, text_len: last - at, trim_indent: false,
-                first_stmt: s.stmts.count, last_stmt: s.stmts.count });
+            drop list_push(@s.list_lines, raw list_line((raw place_of(s, raw loc_in_file(fr.file, at))).line, top, base + at, last - at, false, s.stmts.count));
         }
         int64:start = at;
         at = last + 1i64;
@@ -189,10 +186,7 @@ func:list_body_line = NIL(Session->:s, int64:depth, Loc:loc) never fails {
     while (from > 0i64 && s.text[base + from - 1i64] != 10u8) decreases from { from -= 1i64; }
     int64:last = from;
     while (last < len && s.text[base + last] != 10u8) decreases len - last { last += 1i64; }
-    drop list_push(@s.list_lines, ListLine{
-        line_no: (raw place_of(s, raw loc_in_file(f, from))).line, depth: depth,
-        text_off: base + from, text_len: last - from, trim_indent: true,
-        first_stmt: s.stmts.count, last_stmt: s.stmts.count });
+    drop list_push(@s.list_lines, raw list_line((raw place_of(s, raw loc_in_file(f, from))).line, depth, base + from, last - from, true, s.stmts.count));
     pass NIL;
 };
 
@@ -840,10 +834,7 @@ func:place_label = NIL(Session->:s, PpState->:pp, Tok:label, Loc:call_loc, bool:
     if (shown) {
         int64:at = raw push_text_of(s, @line, 0i64, 2i64);
         if (!bare) { drop list_push(@s.text, 32u8); }
-        drop list_push(@s.list_lines, ListLine{
-            line_no: (raw place_of(s, raw written_loc(s, call_loc))).line, depth: pp.frames.count,
-            text_off: at, text_len: s.text.count - at, trim_indent: false,
-            first_stmt: s.stmts.count, last_stmt: s.stmts.count });
+        drop list_push(@s.list_lines, raw list_line((raw place_of(s, raw written_loc(s, call_loc))).line, pp.frames.count, at, s.text.count - at, false, s.stmts.count));
         if (s.opt.list_expanded) { drop list_expanded(s, @line, !bare); }
     }
     drop parse_line(s, @line, 0i64, line.count);
@@ -1529,7 +1520,7 @@ func:define_builtins = NIL(Session->:s) never fails {
 // Whether nothing but its first two words' places can be asked for once a
 // line is done: a test, an %assign, a %rotate.
 func:leaves_no_places = bool(Session->:s, PpState->:pp) never fails {
-    if (pp.line[0i64].kind != TokKind.PpName || s.opt.listing.len > 0i64) { pass false; }
+    if (pp.line[0i64].kind != TokKind.PpName) { pass false; }
     int64:word = raw tok_word(s, pp.line[0i64]);
     pass word >= PW_IF || word == PW_ELSE || word == PW_ENDIF || word == PW_ASSIGN || word == PW_IASSIGN || word == PW_ROTATE;
 };
@@ -1558,7 +1549,7 @@ pub func:assemble = NIL(Session->:s, List<FileId>->:files) never fails {
     // A listing is of the source itself. What the command line's text and the
     // files of -P come to stands on a line of its own in front, line 0.
     if (s.listing_on) {
-        drop list_push(@s.list_lines, ListLine{ line_no: 0i64, depth: 0i64, text_off: 0i64, text_len: 0i64, trim_indent: false, first_stmt: 0i64, last_stmt: 0i64 });
+        drop list_push(@s.list_lines, raw list_line(0i64, 0i64, 0i64, 0i64, false, 0i64));
     }
     for (int64:f in 0i64...(<-files).count) {
         if (s.stopped) { break; }

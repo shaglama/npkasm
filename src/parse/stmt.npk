@@ -378,9 +378,9 @@ pub func:new_stmt = StmtId(Session->:s, StmtKind:kind, SymId:label, Loc:loc) nev
     if (s.listing_on && s.list_lines.count > 0i64) {
         int64:li = s.list_lines.count - 1i64;
         if (s.list_lines[li].first_stmt == s.list_lines[li].last_stmt) {
-            s.list_lines[li].first_stmt = id;
+            s.list_lines[li].first_stmt = id =>! int32;
         }
-        s.list_lines[li].last_stmt = id + 1i64;
+        s.list_lines[li].last_stmt = (id + 1i64) =>! int32;
     }
     pass StmtId{ i: id };
 };

@@ -170,7 +170,7 @@ fixed int64:TEXT_SHOWN = 1020i64;
 
 func:append_line_text = NIL(Session->:s, List<uint8>->:dst, ListLine:ll) never fails {
     int64:start = ll.text_off;
-    int64:stop = ll.text_off + ll.text_len;
+    int64:stop = ll.text_off + (ll.text_len => int64);
     if (stop > start && s.text[stop - 1i64] == 13u8) { stop -= 1i64; }
     if (!ll.trim_indent) {
         for (int64:i in start...stop) { drop list_push(dst, s.text[i]); }
@@ -233,7 +233,7 @@ func:append_depth_col = NIL(List<uint8>->:dst, int64:depth, int64:after) never f
 
 func:emit_list_row = NIL(Session->:s, List<uint8>->:dst, ListLine:ll, bool:has_bytes,
                          uint64:off, List<uint8>->:hex_buf, bool:with_dash, bool:first_out, int64:after) never fails {
-    drop append_line_no(dst, ll.line_no);
+    drop append_line_no(dst, ll.line_no => int64);
     drop list_push(dst, 32u8);
     if (has_bytes) {
         drop append_str(dst, raw hex8_str(off));
@@ -246,10 +246,10 @@ func:emit_list_row = NIL(Session->:s, List<uint8>->:dst, ListLine:ll, bool:has_b
     if (with_dash) { drop list_push(dst, 45u8); hlen += 1i64; }
     if (hlen < 19i64) { drop append_spaces(dst, 19i64 - hlen); }
     if (first_out) {
-        drop append_depth_col(dst, ll.depth, after);
+        drop append_depth_col(dst, ll.depth => int64, after);
         drop append_source_text(s, dst, ll);
-    } else if (ll.depth > 0i64) {
-        drop append_depth_col(dst, ll.depth, after);
+    } else if (ll.depth > 0i32) {
+        drop append_depth_col(dst, ll.depth => int64, after);
         drop list_truncate(dst, (<-dst).count - 1i64);
     }
     drop list_push(dst, 10u8);
@@ -276,7 +276,7 @@ func:emit_line = NIL(Session->:s, ListLine:ll, int64:after, List<int64>->:cfirst
     int64:total_chunks = 0i64;
     uint64:first_off = 0u64;
     uint64:from = 0u64;
-    for (int64:st in ll.first_stmt...ll.last_stmt) {
+    for (int64:st in (ll.first_stmt => int64)...(ll.last_stmt => int64)) {
         if (st > 0i64 && st < s.stmts.count && (<-ccount)[st] > 0i64) {
             if (total_chunks == 0i64) {
                 // Absolute space counts from where it was said to be.
@@ -288,15 +288,15 @@ func:emit_line = NIL(Session->:s, ListLine:ll, int64:after, List<int64>->:cfirst
         }
     }
     drop list_clear(hex);
-    if (total_chunks == 0i64 && ll.line_no == 0i64 && first_said < 0i64) { pass NIL; }      // there's nothing in front of the source
+    if (total_chunks == 0i64 && ll.line_no == 0i32 && first_said < 0i64) { pass NIL; }      // there's nothing in front of the source
     if (total_chunks == 0i64) {
         drop emit_list_row(s, @s.list_bytes, ll, false, 0u64, hex, false, true, after);
         discard(raw emit_messages(s, ll, said, next, s.list_chunks.count, after));
         pass NIL;
     }
     uint64:line_off = first_off;
-    bool:first_out = ll.line_no > 0i64;
-    for (int64:st in ll.first_stmt...ll.last_stmt) {
+    bool:first_out = ll.line_no > 0i32;
+    for (int64:st in (ll.first_stmt => int64)...(ll.last_stmt => int64)) {
         if (st <= 0i64 || st >= s.stmts.count) { continue; }
         int64:cf = (<-cfirst)[st];
         int64:cc = (<-ccount)[st];
@@ -328,7 +328,7 @@ func:row_at = int64(Session->:s, Loc:loc) never fails {
     int64:found = 0i64 - 1i64;
     for (int64:i in 0i64...s.list_lines.count) {
         ListLine:ll = s.list_lines[i];
-        if (at < ll.text_off || at > ll.text_off + ll.text_len) { continue; }
+        if (at < ll.text_off || at > ll.text_off + (ll.text_len => int64)) { continue; }
         if (!(raw is_expansion(loc)) || ll.trim_indent) { pass i; }
         if (found < 0i64) { found = i; }
     }
@@ -343,7 +343,8 @@ func:place_messages = NIL(Session->:s, List<int64>->:first, List<int64>->:next) 
     for (int64:i in 0i64...s.stmts.count) { drop list_push(@row_of, 0i64 - 1i64); }
     for (int64:li in 0i64...s.list_lines.count) {
         drop list_push(first, 0i64 - 1i64);
-        for (int64:st in s.list_lines[li].first_stmt...s.list_lines[li].last_stmt) { row_of[st] = li; }
+        ListLine:ll = s.list_lines[li];
+        for (int64:st in (ll.first_stmt => int64)...(ll.last_stmt => int64)) { row_of[st] = li; }
     }
     for (int64:d in 0i64...s.diag_records.count) { drop list_push(next, 0i64 - 1i64); }
     int64:d = s.diag_records.count;
@@ -361,11 +362,11 @@ func:place_messages = NIL(Session->:s, List<int64>->:first, List<int64>->:next) 
 };
 
 func:emit_message_row = NIL(Session->:s, List<uint8>->:dst, ListLine:ll, DiagRecord:r, int64:after) never fails {
-    if (ll.line_no >= 0i64) { drop append_line_no(dst, ll.line_no); } else { drop append_spaces(dst, 6i64); }
+    if (ll.line_no >= 0i32) { drop append_line_no(dst, ll.line_no => int64); } else { drop append_spaces(dst, 6i64); }
     drop append_spaces(dst, 10i64);
     for (int64:i in 0i64...18i64) { drop list_push(dst, 42u8); }
     drop list_push(dst, 32u8);
-    drop append_depth_col(dst, ll.depth, after);
+    drop append_depth_col(dst, ll.depth => int64, after);
     bool:warning = r.severity == DiagSeverity.Warning;
     drop append_str(dst, is (warning) : " warning: " : " error: ");
     for (int64:i in 0i64...r.msg_len) { drop list_push(dst, s.text[r.msg_off + i]); }
@@ -375,35 +376,48 @@ func:emit_message_row = NIL(Session->:s, List<uint8>->:dst, ListLine:ll, DiagRec
     pass NIL;
 };
 
-pub func:emit_listing = NIL(Session->:s) never fails {
-    drop list_clear(@s.list_bytes);
-    List<int64>:first = raw list_init::<int64>(64i64);
-    List<int64>:next = raw list_init::<int64>(16i64);
-    drop place_messages(s, @first, @next);
-    // Index list_chunks by statement id (chunks were appended in stmt order).
+// A listing can be far bigger than the object, so it's written part by part.
+fixed int64:PART = 1048576i64;
+
+// How far it has come. By row, `first_said` is the first message to go under
+// it, and `next_said` has the one after each message. By statement, `first_chunk`
+// and `chunks` say what of Session.list_chunks is its own.
+pub struct:Listing = { int64:row; List<int64>:first_said; List<int64>:next_said; List<int64>:first_chunk; List<int64>:chunks; };
+
+pub func:begin_listing = Listing(Session->:s) never fails {
     int64:nstmts = s.stmts.count;
-    List<int64>:cfirst = raw list_init::<int64>(nstmts);
-    List<int64>:ccount = raw list_init::<int64>(nstmts);
-    for (int64:i in 0i64...nstmts) {
-        drop list_push(@cfirst, 0i64);
-        drop list_push(@ccount, 0i64);
-    }
+    Listing:l = Listing{ row: 0i64, first_said: raw list_init::<int64>(64i64), next_said: raw list_init::<int64>(16i64),
+                         first_chunk: raw list_init::<int64>(nstmts), chunks: raw list_init::<int64>(nstmts) };
+    drop place_messages(s, @l.first_said, @l.next_said);
+    // The chunks came in the order of the statements.
+    for (int64:i in 0i64...nstmts) { drop list_push(@l.first_chunk, 0i64); drop list_push(@l.chunks, 0i64); discard(i); }
     for (int64:i in 0i64...s.list_chunks.count) {
         int64:st = s.list_chunks[i].stmt;
         if (st > 0i64 && st < nstmts) {
-            if (ccount[st] == 0i64) { cfirst[st] = i; }
-            ccount[st] += 1i64;
+            if (l.chunks[st] == 0i64) { l.first_chunk[st] = i; }
+            l.chunks[st] += 1i64;
         }
     }
+    pass move(l);
+};
+
+// Puts the next part of it into Session.list_bytes. False: that was the last.
+pub func:next_part = bool(Session->:s, Listing->:l) never fails {
+    drop list_clear(@s.list_bytes);
     List<uint8>:hex_buf = raw list_init::<uint8>(32i64);
-    for (int64:li in 0i64...s.list_lines.count) {
-        drop emit_line(s, s.list_lines[li], is (li + 1i64 < s.list_lines.count) : s.list_lines[li + 1i64].depth : 0i64, @cfirst, @ccount, @hex_buf, first[li], @next);
+    int64:rows = s.list_lines.count;
+    while (l.row < rows && s.list_bytes.count < PART) decreases rows - l.row {
+        int64:at = l.row;
+        int64:after = is (at + 1i64 < rows) : s.list_lines[at + 1i64].depth => int64 : 0i64;
+        drop emit_line(s, s.list_lines[at], after, @l.first_chunk, @l.chunks, @hex_buf, l.first_said[at], @l.next_said);
+        l.row += 1i64;
     }
+    if (l.row < rows) { pass true; }
     // What's wrong with the whole file stands at the end.
-    ListLine:none = ListLine{ line_no: 0i64 - 1i64, depth: 0i64, text_off: 0i64, text_len: 0i64, trim_indent: false, first_stmt: 0i64, last_stmt: 0i64 };
+    ListLine:none = raw list_line(0i64 - 1i64, 0i64, 0i64, 0i64, false, 0i64);
     for (int64:i in 0i64...s.diag_records.count) {
         DiagRecord:r = s.diag_records[i];
         if (r.loc.v == 0i64 && r.severity != DiagSeverity.Note) { drop emit_message_row(s, @s.list_bytes, none, r, 0i64); }
     }
-    pass NIL;
+    pass false;
 };
