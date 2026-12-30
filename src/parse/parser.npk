@@ -44,7 +44,7 @@ pub func:mnemonic = MnemId(Session->:s, StrId:name) never fails {
 pub func:starts_statement = bool(Session->:s, Tok:t) never fails {
     if (t.kind != TokKind.Ident || t.escaped) { pass false; }
     int64:kw = raw keyword(s, t);
-    if (kw != KW_NONE) { pass kw < KW_ALIGNMODE || (kw == KW_ALIGNMODE && s.align_mode != PAD_NOPS); }
+    if (kw != KW_NONE) { pass kw < KW_ALIGNMODE || kw >= KW_SAFESEH || (kw == KW_ALIGNMODE && s.align_mode != PAD_NOPS); }
     pass (raw mnemonic(s, raw tok_name(s, t))).i != 0i64;
 };
 
@@ -65,7 +65,7 @@ func:is_wordless = bool(int64:kw) never fails {
 // Whether a word is a directive that means something only with words behind
 // it. NASM has these as macros with parameters.
 func:takes_words = bool(int64:kw) never fails {
-    if (kw == KW_INCBIN || kw == KW_STRUC || kw == KW_ISTRUC || kw == KW_AT) { pass true; }
+    if (kw == KW_INCBIN || kw == KW_STRUC || kw == KW_ISTRUC || kw == KW_AT || kw >= KW_SAFESEH) { pass true; }
     pass kw >= KW_SECTION && kw <= KW_OSABI && !(kw >= KW_USE16 && kw <= KW_USE64) && kw != KW_WEAK;
 };
 
@@ -83,7 +83,7 @@ func:bracket_line = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) ne
     while (close < stop && (raw peek(toks, close, stop)).kind != TokKind.RBracket) decreases stop - close { close += 1i64; }
     if (close >= stop) { drop err(s, open.loc, SYN_TOKEN, "[ wants its ]"); pass NIL; }
     int64:kw = raw keyword(s, word);
-    if (kw < KW_SECTION || kw > KW_PRAGMA || kw == KW_ALIGN || kw == KW_ALIGNB || (kw >= KW_USE16 && kw <= KW_USE64)) {
+    if (((kw < KW_SECTION || kw > KW_PRAGMA) && kw < KW_SAFESEH) || kw == KW_ALIGN || kw == KW_ALIGNB || (kw >= KW_USE16 && kw <= KW_USE64)) {
         drop err(s, word.loc, SYN_UNKNOWN, raw tok_text(s, word));
         pass NIL;
     }

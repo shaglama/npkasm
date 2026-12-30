@@ -364,7 +364,7 @@ at once.
 
 *(npkasm)* Behind the number of arguments, a `%macro` can say what each has to be. A call with something else is an error at the call, rather than somewhere in the body:
 
-```nasm bin
+```nasm bin npkasm
         bits 64
 %macro mov_imm 2 (dst: Reg64, val: Imm)
   %if (%2) >= 0 && (%2) <= 0xFFFFFFFF
@@ -389,7 +389,7 @@ reader: in the body it's still `%1` and `%2`.
 
 `%for` goes through a list, with macros replaced, so that a range of arguments can be one:
 
-```nasm bin
+```nasm bin npkasm
         bits 64
 %macro save 1-*
   %for r in (%{1:-1})
@@ -408,7 +408,7 @@ reader: in the body it's still `%1` and `%2`.
 
 *(npkasm)* A function between `%proc` and `%endproc` is followed along all its branches while it's assembled:
 
-```nasm
+```nasm npkasm
         extern mix
 %proc hash_buf saves rbx, r12
         push rbx

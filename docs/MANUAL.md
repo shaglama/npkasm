@@ -53,7 +53,7 @@ behind `=` or as the next word.
 | `-f format` | The [output format](#output-formats) |
 | `-o file` | The output |
 | `-l file`, `-L flags` | A [listing](#listings), and more in it |
-| `-g`, `-F format` | [Debug information](#debugging-and-unwinding): `dwarf`, which is what `-g` means, or `stabs` |
+| `-g`, `-F format` | [Debug information](#debugging-and-unwinding): `dwarf` or `stabs` for ELF, `cv8` for Windows. `-g` alone is `dwarf` or `cv8` |
 | `-O0`, `-O1`, `-Ox` | [How hard to look for short forms](#choosing-the-size-of-an-instruction); `-Ox` unless you say so |
 | `-I dir` | Another folder to look for `%include`d files in |
 | `-D name=text`, `-U name` | Define or undefine a macro. `-D name` alone makes it empty |
@@ -106,10 +106,47 @@ has been deleted.
 | `elf32`, `elf` | An object for 32-bit programs there | 32 bits | `.o` |
 | `elfx32` | 64-bit code with addresses of 32 bits (the x32 ABI) | 64 bits | `.o` |
 
+| `win64` | An object for 64-bit Windows | 64 bits | `.obj` |
+| `win32`, `win` | An object for 32-bit Windows | 32 bits | `.obj` |
+| `coff` | An object for DJGPP, 32-bit DOS | 32 bits | `.o` |
+
 Each takes code of any mode after `bits`. `__?OUTPUT_FORMAT?__` is the name that `-f` was given, for `%ifidn`.
 
 In `elf32` and `elfx32` a pointer has 4 bytes: `dd foo` holds one, and `dq foo` is a warning or can't be done. `elf32` keeps the numbers that go with an
 address in the field itself, as the i386's linkers want it. Nothing in the source has to change for that.
+
+### Windows
+
+```nasm win64
+        default rel
+        extern  puts
+        global  main
+section .text
+main:   sub     rsp, 40                 ; room for the callee's four arguments, and alignment
+        lea     rcx, [text]
+        call    puts
+        xor     eax, eax
+        add     rsp, 40
+        ret
+section .rdata
+text:   db      "hello", 0
+```
+
+    npkasm -f win64 hello.asm && lld-link hello.obj /entry:main /subsystem:console msvcrt.lib
+
+Name the section before the first label: NASM forgets that symbols are in a `.text` that was never named, though npkasm doesn't. A section is `code`,
+`data`, `rdata` (only read), `bss` or `info` (for the linker), with `align=n` up to 8192. `.text`, `.data`, `.rdata`, `.bss`, and in `win64` `.pdata` and
+`.xdata` are what their names say, and any other is code unless you say so.
+
+| | |
+|---|---|
+| `section .text$f comdat=2:f` | A section that the linker keeps one of, going by the symbol `f`. The number is COFF's selection: 1 only one may exist, 2 any will do, 3 all have the same size, 4 the same contents, 6 the largest; and 5 goes along with the section of that symbol |
+| `dd foo wrt ..imagebase` | How far `foo` is from the start of the program, in 32 bits. In `.pdata` and `.xdata` every `dd` of an address is that |
+| `export foo` | A symbol that a DLL gives to others |
+| `safeseh handler` *(win32)* | An exception handler that `/safeseh` lets be called |
+| `global foo:function` *(npkasm)* | Says that `foo` is a function, which `/guard:cf` goes by |
+
+There's no relocation for an address in less than 32 bits, nor for a distance in 64.
 
 ## A line of source
 
@@ -386,9 +423,9 @@ section .text
 
 ## Debugging and unwinding
 
-`-g` writes DWARF 5 into ELF files, so that `gdb` and `lldb` show the source, step through it and know its labels. Instructions that came out of a macro
+`-g` writes DWARF 5 into ELF files and CodeView, which Microsoft's linkers make a `.pdb` of, into those for Windows, so that `gdb` and `lldb` or Visual Studio show the source, step through it and know its labels. Instructions that came out of a macro
 belong to the line of the call; `--debug-macros=body` gives them that of the macro's body. Labels in front of data are marked as objects of the size of one
-element. `-F stabs` writes the older STABS instead, with the macro's lines unless `--debug-macros=call` is said.
+element. `-F stabs` writes the older STABS instead. That and CodeView have the macro's lines unless `--debug-macros=call` is said.
 
 To let a debugger or a C++ exception get through a function, there has to be a description of its stack. npkasm writes it when the
 function is a [`%proc`](MACROS.md#proc), and checks its stack and registers on the way.

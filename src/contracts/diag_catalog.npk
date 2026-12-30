@@ -359,7 +359,7 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == LAY_UNSETTLED) { pass "the labels never settle: a count or a test goes by places that it moves itself"; }
     if (code == REL_REFUSED) { pass "npkasm writes no relocation for this"; }
     if (code == OUT_WRITE) { pass "the output file can't be written"; }
-    if (code == OUT_NOT_IN_BIN) { pass "this has no place in a flat binary"; }
+    if (code == OUT_NOT_IN_BIN) { pass "the output format has no place for this"; }
     if (code == OUT_FIELD) { pass "this address doesn't fit its field, and is cut"; }
     if (code == OUT_SECTIONS) { pass "too many sections for one object file"; }
     if (code == OUT_PLACE) { pass "this section can't be placed"; }

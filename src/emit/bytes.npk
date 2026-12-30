@@ -1,0 +1,70 @@
+// What the writers of files put together a file with: numbers of a given
+// width, the lowest byte first, and LEB128.
+
+mod:bytes;
+
+use "../../.nitpick/lib/nio.npk".*;
+
+// The lowest `width` bytes of `v`; what's behind the eighth is zero.
+pub func:app = NIL(List<uint8>->:b, uint64:v, int64:width) never fails {
+    for (int64:i in 0i64...width) { drop list_push(b, is (i < 8i64) : ((v >> ((i * 8i64) =>! uint64)) =>! uint8) : 0u8); }
+    pass NIL;
+};
+
+pub func:app_u8 = NIL(List<uint8>->:b, uint8:v) never fails { drop list_push(b, v); pass NIL; };
+pub func:app_u16 = NIL(List<uint8>->:b, uint64:v) never fails { drop app(b, v, 2i64); pass NIL; };
+pub func:app_u32 = NIL(List<uint8>->:b, uint64:v) never fails { drop app(b, v, 4i64); pass NIL; };
+pub func:app_u64 = NIL(List<uint8>->:b, uint64:v) never fails { drop app(b, v, 8i64); pass NIL; };
+
+pub func:app_zeros = NIL(List<uint8>->:b, int64:n) never fails {
+    for (int64:i in 0i64...n) { drop list_push(b, 0u8); discard(i); }
+    pass NIL;
+};
+
+pub func:app_text = NIL(List<uint8>->:b, string:text) never fails {
+    for (int64:i in 0i64...text.len) { drop list_push(b, text.ptr[i]); }
+    pass NIL;
+};
+
+pub func:app_all = NIL(List<uint8>->:b, List<uint8>->:more) never fails {
+    for (int64:i in 0i64...(<-more).count) { drop list_push(b, (<-more)[i]); }
+    pass NIL;
+};
+
+// Writes the lowest `width` bytes of `v` over what's at `at`.
+pub func:set_bytes = NIL(List<uint8>->:b, int64:at, uint64:v, int64:width) never fails {
+    for (int64:i in 0i64...width) { (<-b)[at + i] = (v >> ((i * 8i64) =>! uint64)) =>! uint8; }
+    pass NIL;
+};
+
+pub func:set_u32 = NIL(List<uint8>->:b, int64:at, uint64:v) never fails { drop set_bytes(b, at, v, 4i64); pass NIL; };
+
+pub func:app_uleb = NIL(List<uint8>->:b, uint64:v) never fails {
+    uint64:x = v;
+    int64:guard = 10i64;
+    while (guard > 0i64) decreases guard {
+        guard -= 1i64;
+        uint8:byte = (x & 07Fhexu64) =>! uint8;
+        x = x >> 7u64;
+        if (x != 0u64) { byte = byte | 080hexu8; }
+        drop app_u8(b, byte);
+        if (x == 0u64) { break; }
+    }
+    pass NIL;
+};
+
+pub func:app_sleb = NIL(List<uint8>->:b, int64:v) never fails {
+    int64:x = v;
+    int64:guard = 10i64;
+    while (guard > 0i64) decreases guard {
+        guard -= 1i64;
+        uint8:byte = (x & 07Fhexi64) =>! uint8;
+        x = x >> 7i64;
+        bool:sign = (byte & 040hexu8) != 0u8;
+        bool:done = (x == 0i64 && !sign) || (x == (0i64 - 1i64) && sign);
+        if (!done) { byte = byte | 080hexu8; }
+        drop app_u8(b, byte);
+        if (done) { break; }
+    }
+    pass NIL;
+};

@@ -38,6 +38,11 @@ pub func:refuse_extern = NIL(Session->:s, Value:v, Loc:loc) never fails {
 
 // The same for one that says `wrt`.
 func:wrt_kind = AsmRelocKind(OutFormat:format, WrtKind:wrt, int64:width, bool:pc, bool:is_signed) never fails {
+    if (raw is_coff(format)) {
+        bool:base = wrt == WrtKind.ImageBase && raw is_windows(format);
+        pass is (base && !pc && width == 4i64) : AsmRelocKind.ImageRel32 : AsmRelocKind.RelNone;
+    }
+    if (wrt == WrtKind.ImageBase || wrt == WrtKind.SymTab) { pass AsmRelocKind.RelNone; }
     if (format == OutFormat.Elf32) {
         if (wrt == WrtKind.Sym && !pc) { pass raw plain_kind(width, false, is_signed); }
         if (width != 4i64) { pass AsmRelocKind.RelNone; }
@@ -118,15 +123,30 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
         if (!pc_rel) { pass NIL; }
     }
     bool:diff = v.class == ValueClass.Diff;
+    if (wrt == WrtKind.SymTab && raw is_windows(s.opt.format)) {
+        // The symbol's number in the table, which the writer knows and no linker has to fill in.
+        uint64:begins = is (v.sym.i != 0i64 && s.syms[v.sym.i].kind == SymKind.LabelSym) : s.syms[v.sym.i].value : 0u64;
+        if (width != 4i64 || pc_rel || diff || v.sym.i == 0i64 || v.bits != begins) { drop err(s, loc, REL_REFUSED, "..symtab goes with a symbol alone, in 32 bits"); pass NIL; }
+        drop list_push(@s.index_fields, IndexField{ sec: sec, off: off, sym: v.sym });
+        pass NIL;
+    }
+    if (s.opt.format == OutFormat.Win32 && (pc_rel || diff) && v.sec.i == 0i64 && v.sym.i == 0i64) {
+        drop err(s, loc, REL_REFUSED, "the distance to a plain address");
+        pass NIL;
+    }
     drop tell_reloc(s, width, pc_rel || diff, loc);
     // A file for 32-bit addresses relocates 32 bits of a wider field, and the
     // rest of it stays zero.
+    if (raw is_coff(s.opt.format) && width < 4i64) { drop err(s, loc, REL_REFUSED, "an address or a distance in less than 32 bits"); pass NIL; }
     if (width == 8i64 && s.opt.format != OutFormat.Elf64) {
         if (pc_rel || diff) { drop err(s, loc, REL_REFUSED, "a distance of 64 bits"); pass NIL; }
-        if (s.opt.format == OutFormat.Elf32) { width = 4i64; drop err(s, loc, REL_ZEXT, ""); }
+        if ((raw pointer_size(s.opt.format)) == 4i64 && s.opt.format != OutFormat.ElfX32) { width = 4i64; drop err(s, loc, REL_ZEXT, ""); }
     }
     if (wrt == WrtKind.None) {
         AsmRelocKind:kind = raw plain_kind(width, pc_rel || diff, is_signed);
+        // The tables that unwind Win64 code count everything from the image's start.
+        if (s.opt.format == OutFormat.Win64 && width == 4i64 && !pc_rel && !diff &&
+            (raw name_reads(s, s.sections[sec.i].name, ".pdata") || raw name_reads(s, s.sections[sec.i].name, ".xdata"))) { kind = AsmRelocKind.ImageRel32; }
         if (kind == AsmRelocKind.RelNone) { drop err(s, loc, REL_REFUSED, "a field this wide"); pass NIL; }
         // A difference is a distance already. Its bits leave out the
         // subtracted place, which needn't be the field's own (the second
@@ -152,7 +172,7 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
     // It and ..gotoff ask for no slot of the symbol's own, so any place will do.
     bool:from_sect = kind == AsmRelocKind.GotPc32;
     uint64:bits = is (from_sect || diff) : v.bits +% off : v.bits -% past;
-    bool:any_place = from_sect || plain_plt || kind == AsmRelocKind.GotOff64 || kind == AsmRelocKind.GotOff32;
+    bool:any_place = from_sect || kind == AsmRelocKind.ImageRel32 || plain_plt || kind == AsmRelocKind.GotOff64 || kind == AsmRelocKind.GotOff32;
     drop relocate(s, sec, off, kind, v, bits, !any_place, loc);
     pass NIL;
 };

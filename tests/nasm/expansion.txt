@@ -231,7 +231,7 @@ db %strcat('a', %map(g, 'b','c'), 'd')
 ^%define f(x) x*2|%define rp )|%define k f(3 rp + 1)|db k
 %define f(x) x*2|%define k f(f(f(3)))|db k
 %define f(x) f(x+1)|db f(3)
-%define a b|%define b a|a: db 1|dw a
+~coff-narrow[win64] %define a b|%define b a|a: db 1|dw a
 %define a b|%define b a+1|a equ 5|db a
 %define a b|%define b a+1|%define c a+b|a equ 5|b equ 7|db c
 %define f(x) [x]|%define g f|%define h g|%define i h(1)|%defstr s i|db s
@@ -707,12 +707,12 @@ db %isidn( , ,a)
 %define f(x) x|%iftoken f(y)@|db 1|%else|db 2|%endif
 %define f(x) x|%iftoken %[f(y)]?|db 1|%else|db 2|%endif
 %define f(x) x|%iftoken %[f(y)]$|db 1|%else|db 2|%endif
-%define f(x) x|f(y)?: db 1|dw y?
-%define f(x) x|f(y)$: db 1|dw y$
-%define f(x) x|f(y)?z: db 1|dw y?z
-%macro m 1|%1?: db 1|%endmacro|m y|dw y?
-%macro m 1|%1$z: db 1|%endmacro|m y|dw y$z
-%macro m 1|%1$: db 1|%endmacro|m y|dw y$
+~coff-narrow[win64] %define f(x) x|f(y)?: db 1|dw y?
+~coff-narrow[win64] %define f(x) x|f(y)$: db 1|dw y$
+~coff-narrow[win64] %define f(x) x|f(y)?z: db 1|dw y?z
+~coff-narrow[win64] %macro m 1|%1?: db 1|%endmacro|m y|dw y?
+~coff-narrow[win64] %macro m 1|%1$z: db 1|%endmacro|m y|dw y$z
+~coff-narrow[win64] %macro m 1|%1$: db 1|%endmacro|m y|dw y$
 %macro m 1|db %1?2:3|%endmacro|m 1
 y equ 1|%macro m 1|db %1?2:3|%endmacro|m y
 y equ 1|%macro m 1|db %1 ?2:3|%endmacro|m y
@@ -1523,8 +1523,8 @@ db 1%+2, %cond()
 %define e|db 1 %[e]
 %define e|db 1, %[e] 2
 %define e|db 1 %[e]+ 2
-%define e|x%[e]: db x
-%define e|%[e]x: db x
+~coff-narrow[win64] %define e|x%[e]: db x
+~coff-narrow[win64] %define e|%[e]x: db x
 %define e|%[e]%define z 1|db z
 %define e|%[e]db 1
 %define e|%[e]
@@ -1540,7 +1540,7 @@ db 7 %%(5)
 %macro m 0|db 7 %%5|%endmacro|m
 %macro m 0|db 7 %% 5|%endmacro|m
 %macro m 0|%%5: db 7|%endmacro|m
-%macro m 0|%%1a: dw %%1a|%endmacro|m|m
+~coff-narrow[win64] %macro m 0|%%1a: dw %%1a|%endmacro|m|m
 %macro m 0|%%1: jmp %%2|%%2: jmp %%1|%endmacro|m|m
 %macro m 0|%%$: db 7|%endmacro|m
 %macro m 0|%%$x: db 7|%endmacro|m
@@ -1550,11 +1550,11 @@ db 7 %%(5)
 %macro m 0|%{%$x}: db 7|%endmacro|m
 %macro m 1|db 7 %%%1|%endmacro|m 5
 %define q 7 %%5|db q
-%push c|%$5: dw %$5
-%push c|%$~: dw %$~
-%push c|%$#a: dw %$#a
-%push c|%push d|%$$5: dw %$$5
-%push c|%{$5}: dw %{$5}
+~coff-narrow[win64] %push c|%$5: dw %$5
+~coff-narrow[win64] %push c|%$~: dw %$~
+~coff-narrow[win64] %push c|%$#a: dw %$#a
+~coff-narrow[win64] %push c|%push d|%$$5: dw %$$5
+~coff-narrow[win64] %push c|%{$5}: dw %{$5}
 %push c|%assign %$1 5|db %$1
 %macro m 1|%push c|%$%1: dw %$%1|%$%1x: dw %$%1x|%endmacro|m 5
 %macro m 1|%%{1}: db 7|%endmacro|m 5
@@ -1571,12 +1571,12 @@ db 7 %%(5)
 %macro mx 1|j%+1 x|%endmacro|x: mx z 1
 %macro m 1|%push c|%$%1: dw %$%1|%$%1x: dw %$%1x|%endmacro|m foo
 %macro m 1|%push c|%$%1x: dw %$%1x|%endmacro|m foo
-%macro m 1|%push c|%$a%1: dw %$a%1|%endmacro|m foo
-%macro m 1|%push c|%$a%1: dw %$a%1|%endmacro|m 5
+~coff-narrow[win64] %macro m 1|%push c|%$a%1: dw %$a%1|%endmacro|m foo
+~coff-narrow[win64] %macro m 1|%push c|%$a%1: dw %$a%1|%endmacro|m 5
 %macro m 1|%push c|%${1}: db 1|%endmacro|m 5
 %macro m 1|%push c|%${1}: db 1|%endmacro|m foo
-%macro m 1|%%a%1: dw %%a%1|%endmacro|m foo
-%macro m 1|%%a%1: dw %%a%1|%endmacro|m 5
+~coff-narrow[win64] %macro m 1|%%a%1: dw %%a%1|%endmacro|m foo
+~coff-narrow[win64] %macro m 1|%%a%1: dw %%a%1|%endmacro|m 5
 ;lines bin
 ;; macros without an end
 ~endless-macro %define a x%+b (a)|%defstr s x a|db s

@@ -5,8 +5,10 @@ That the files are NASM's is for tests/nasm to say. Here a linker takes them,
 what it makes runs where this machine can run it, and debuggers' tools read
 the debug information.
 """
+import hashlib
 import pathlib
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -83,6 +85,79 @@ value:  dd 5
 pointer: dd value + 4, other - $
 """
 
+WIN64 = """
+default rel
+global  main:function
+extern  add_them, table, shared
+section .text
+main:   sub     rsp, 40
+        mov     byte [flag], 7              ; the immediate stands behind the distance
+        mov     dword [number+4], 1200000
+        lea     rax, [table]
+        mov     rcx, [rax]                  ; the address of number, from the other file's table
+        mov     edx, [rcx+4]
+        movzx   ecx, byte [flag]
+        call    add_them                    ; 1200007
+        lea     rdx, [main]
+        mov     r8d, [offsets]              ; from the image's start
+        mov     r9d, [offsets+4]
+        sub     r9, r8                      ; how far number is from main
+        add     r9, rdx
+        lea     rcx, [number]
+        cmp     r9, rcx
+        jne     .bad
+        add     eax, [shared]               ; 34560 more
+        add     rsp, 40
+        ret
+.bad:   xor     eax, eax
+        add     rsp, 40
+        ret
+main_end:
+section .rdata
+offsets: dd     main wrt ..imagebase, number wrt ..imagebase
+section .data
+        dd      1
+number: dq      0
+        global  number
+section .bss
+flag:   resb    1
+section .pdata
+        dd      main, main_end, unwind
+section .xdata
+unwind: db      1, 4, 1, 0, 4, 0x42, 0, 0
+section .rdata$once comdat=2:only
+        db      "once only"
+"""
+
+WIN64_OTHER = """
+global  add_them, table, shared
+extern  number
+section .text
+add_them: lea   eax, [rcx+rdx]
+        ret
+section .data
+table:  dq      number
+shared: dd      34560
+section .rdata$once comdat=2:only
+        db      "once only"
+"""
+
+WIN32 = """
+global  _one, _two, _handler
+export  _one
+export  _two
+safeseh _handler
+section .text
+_one:   mov     eax, text
+        call    _two
+        ret
+_two:   xor     eax, eax
+        ret
+_handler: ret
+section .rdata
+text:   db      "text", 0
+"""
+
 ROM = """
         org  0x1fff0
         bits 32
@@ -145,6 +220,77 @@ def x32(folder):
     assert words == [5, symbols["value"] + 4, symbols["other"] - symbols["pointer"] & 0xffffffff], (words, symbols)
 
 
+def pe_image(path):
+    """What a loader makes of an .exe or a .dll: (image base, entry, memory, {name: (address, size)})"""
+    data = pathlib.Path(path).read_bytes()
+    pe = struct.unpack_from("<I", data, 60)[0]
+    count, optional = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+    wide = struct.unpack_from("<H", data, pe + 24)[0] == 0x20b
+    entry = struct.unpack_from("<I", data, pe + 40)[0]
+    base = struct.unpack_from("<Q", data, pe + 48)[0] if wide else struct.unpack_from("<I", data, pe + 52)[0]
+    memory = bytearray(struct.unpack_from("<I", data, pe + 80)[0])
+    sections = {}
+    for i in range(count):
+        at = pe + 24 + optional + 40 * i
+        name, size, address, raw, place = struct.unpack_from("<8sIIII", data, at)
+        memory[address:address + min(size, raw)] = data[place:place + min(size, raw)]
+        sections[name.rstrip(b"\0").decode()] = (address, size)
+    return base, entry, memory, sections
+
+
+def call_at(base, entry, memory):
+    """Puts an image where it wants to be, in a process of its own, and calls its entry. Its code must be 64-bit and call nobody."""
+    code = "import ctypes, sys; m = open(sys.argv[1], 'rb').read(); c = ctypes.CDLL(None); c.mmap.restype = ctypes.c_void_p; " \
+           "c.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_long]; b = int(sys.argv[2]); " \
+           "assert c.mmap(b, len(m) + 4095 & -4096, 7, 0x100022, -1, 0) == b; ctypes.memmove(b, m, len(m)); " \
+           "print(ctypes.CFUNCTYPE(ctypes.c_uint64)(b + int(sys.argv[3]))())"
+    with tempfile.NamedTemporaryFile() as f:
+        f.write(memory)
+        f.flush()
+        return int(run(sys.executable, "-c", code, f.name, base, entry))
+
+
+def lld_link(folder, output, *args):
+    return run("lld-link-20", "/nologo", "/nodefaultlib", "/subsystem:console", f"/out:{folder / output}", *args)
+
+
+def win64(folder):
+    """Two files that need each relocation of win64, with COMDAT sections in both, linked and run."""
+    objects = [assemble(folder, "main", WIN64, "win64"), assemble(folder, "other", WIN64_OTHER, "win64")]
+    lld_link(folder, "a.exe", "/entry:main", "/base:0x230000000", "/fixed", "/opt:noref", *objects)
+    base, entry, memory, sections = pe_image(folder / "a.exe")
+    assert call_at(base, entry, memory) == 1234567
+    # The table of .pdata: where main begins and ends, and what unwinds it.
+    at, size = sections[".pdata"]
+    begin, end, info = struct.unpack_from("<III", memory, at)
+    assert size == 12 and begin == entry and memory[end - 1] == 0xc3 and memory[info] == 1, (begin, end, info)
+    assert memory.count(b"once only") == 1, "the linker is to keep one copy of a COMDAT section"
+
+
+def win32(folder):
+    """Handlers, exports and addresses, as the linker understood them."""
+    obj = assemble(folder, "dll", WIN32, "win32")
+    lld_link(folder, "a.dll", "/dll", "/noentry", "/safeseh", "/base:0x10000000", obj)
+    dump = run("llvm-readobj-20", "--coff-exports", "--coff-load-config", folder / "a.dll")
+    assert re.findall(r"^  Name: (\w+)", dump, re.M) == ["one", "two"], dump       # it takes C's _ off
+    base, _, memory, _ = pe_image(folder / "a.dll")
+    one, two = (int(x, 16) for x in re.findall(r"^  RVA: 0x([0-9A-F]+)", dump, re.M))
+    assert memory[one] == 0xb8 and memory[struct.unpack_from("<I", memory, one + 1)[0] - base:][:4] == b"text"      # mov eax, text
+    assert one + 10 + struct.unpack_from("<i", memory, one + 6)[0] == two                                 # call _two
+
+
+def codeview(folder, fmt):
+    """-g for Windows: LLVM's linker makes a .pdb of it, in which the lines and labels are found again."""
+    obj = assemble(folder, "lines", LINES.replace(" exec", " code"), fmt, "-g")
+    lld_link(folder, "a.exe", "/entry:start" if fmt == "win32" else "/entry:_start", "/debug", f"/pdb:{folder / 'a.pdb'}", *(["/safeseh:no"] if fmt == "win32" else []), obj)
+    text = run("llvm-pdbutil-20", "dump", "--l", "--symbols", folder / "a.pdb")
+    assert "lines.asm (MD5: " + hashlib.md5((folder / "lines.asm").read_bytes()).hexdigest().upper() + ")" in text, text
+    rows = [(int(line), int(at, 16)) for m in re.finditer(r"line/addr entries = \d+\n((?: +\d+ [0-9A-F]+.*\n)+)", text)
+            for line, at in re.findall(r"(\d+) ([0-9A-F]{8})", m[1])]
+    assert [line for line, _ in rows] == [4, 5, 7, 8, 11, 13, 14], (rows, text)
+    assert re.findall(r"S_LABEL32.*`(\w+)`", text) == ["_start", "other"], text
+
+
 def hex_files(folder, fmt, reader):
     """objcopy makes of the text what -f bin writes."""
     text = assemble(folder, "rom", ROM, fmt)
@@ -179,6 +325,10 @@ def stabs(folder, fmt):
 CHECKS = {
     "elf32": lambda d: elf32(d),
     "elfx32": lambda d: x32(d),
+    "win64": lambda d: win64(d),
+    "win32": lambda d: win32(d),
+    "cv8 win64": lambda d: codeview(d, "win64"),
+    "cv8 win32": lambda d: codeview(d, "win32"),
     "ith": lambda d: hex_files(d, "ith", "ihex"),
     "srec": lambda d: hex_files(d, "srec", "srec"),
     "dwarf elf32": lambda d: dwarf(d, "elf32", "elf_i386"),

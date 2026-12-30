@@ -11,47 +11,9 @@ use "../contracts/handles.npk".*;
 use "../contracts/session.npk".*;
 use "../contracts/encoder_spec.npk".*;
 use "../contracts/ast.npk".*;
+use "./bytes.npk".*;
 
 fixed int64:SHT_X86_64_UNWIND = 070000001hexi64;
-
-func:app_u8 = NIL(List<uint8>->:b, uint8:v) never fails {
-    drop list_push(b, v);
-    pass NIL;
-};
-
-func:app_u16 = NIL(List<uint8>->:b, uint64:v) never fails {
-    drop app_u8(b, v =>! uint8);
-    drop app_u8(b, (v >> 8u64) =>! uint8);
-    pass NIL;
-};
-
-func:app_u32 = NIL(List<uint8>->:b, uint64:v) never fails {
-    for (int64:i in 0i64...4i64) {
-        drop app_u8(b, (v >> ((i * 8i64) =>! uint64)) =>! uint8);
-    }
-    pass NIL;
-};
-
-func:set_u32 = NIL(List<uint8>->:b, int64:at, uint64:v) never fails {
-    for (int64:i in 0i64...4i64) {
-        (<-b)[at + i] = (v >> ((i * 8i64) =>! uint64)) =>! uint8;
-    }
-    pass NIL;
-};
-
-func:app_uleb = NIL(List<uint8>->:b, uint64:v) never fails {
-    uint64:x = v;
-    int64:guard = 10i64;
-    while (guard > 0i64) decreases guard {
-        guard -= 1i64;
-        uint8:byte = (x & 07Fhexu64) =>! uint8;
-        x = x >> 7u64;
-        if (x != 0u64) { byte = byte | 080hexu8; }
-        drop app_u8(b, byte);
-        if (x == 0u64) { break; }
-    }
-    pass NIL;
-};
 
 // DWARF x86-64 register numbers (doc 03 section 4.3):
 // rax 0, rdx 1, rcx 2, rbx 3, rsi 4, rdi 5, rbp 6, rsp 7, r8..r15 8..15.
@@ -137,7 +99,7 @@ pub func:build_eh_frame = NIL(Session->:s) never fails {
         // pc_begin: R_X86_64_PC32 against proc's section symbol + start_off
         drop list_push(@s.aux_fixups, AuxFixup{
             aux_sec: eh_idx, off: (fde_start + 8i64) =>! uint64,
-            kind: AsmRelocKind.Pc32, sym_sec: pr.sec, target_aux: 0i64 - 1i64,
+            kind: AsmRelocKind.Pc32, sym_sec: pr.sec, sym: NO_SYM, target_aux: 0i64 - 1i64,
             addend: start_off =>! int64 });
         drop app_u32(@bytes, 0u64);                         // pc_begin placeholder
         drop app_u32(@bytes, proc_len);                     // pc_range

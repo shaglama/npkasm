@@ -1,0 +1,23 @@
+;lines win64,win32 -g
+;; CodeView: the lines of .text, by macro body, and the labels with the type of what's behind them
+section .text|a: nop|nop|b: ret
+section .text|a: dd 5|b: db 1|c: nop|nop|dd 1|d:
+section .data|x: dd 1|section .text|c: nop|section .data|y: dw 1
+section .text|nop|section .data|db 1|section .text|nop|times 3 nop|times 0 cli|align 16|resb 1
+section .text|global a|a:|b: nop|section x data|global c|c: dd 1|global d|d: nop
+section .text|%macro m 1|%1|%endmacro|m nop|m cli|m sti
+section .text|%macro m 0|nop|cli|%endmacro|m|nop|m
+section .data|a: dy ""|b: dz ""|c: resw 1|e: rest 1|..@z: dd 1|k equ $|dd 2|o: reso 1|r: resy 1|w: resz 1
+struc s|.x: resd 1|endstruc|section .data|a: istruc s|at .x, dd 1|iend
+section .data|a:|k equ 5|dd 1
+section .data|a:|k equ $|dd 1
+section .data|a: dd 1|section .text|b: resb 1|k equ $|dd k
+absolute 5|q: resb 1|section .data|dd q
+static x|section .data|x: dd 1|global y|y: dd 2|z: times 4 dq 1|w: dt 1.0|v: db "abc"
+~coff-equ extern e|section .data|m equ e+1|dd e|common c 4
+section .text|times 300 nop|section .rdata|x: dw 1|section .bss|y: resq 2
+section .data|dd 1
+section .text|%line 5+1 t.asm|a: nop
+%ifidn __?DEBUG_FORMAT?__,cv8|section .data|db 1|%endif
+~cv8-sections section foo code|c: nop|section .text|d: nop
+~cv8-nofile section .text|%line 5+1 nofile.c|a: nop

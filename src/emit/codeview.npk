@@ -1,0 +1,263 @@
+// CodeView debug information, version 8, for Microsoft's debuggers and
+// linkers (-g in win64 and win32): which line of which file each place in the
+// code comes from, and what the labels are. .debug$S has that, in parts that
+// each begin with their kind and size, and .debug$T the one type that's told
+// of. The order is NASM's, and with one code section so is all but the name
+// of the assembler. NASM counts the places in all code sections together, as
+// if they were .text; here each has a table of its own.
+
+mod:codeview;
+
+use "../../.nitpick/lib/nsys.npk".*;
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../contracts/formats.npk".*;
+use "../source/intern.npk".*;
+use "../source/pool.npk".*;
+use "./debug_sections.npk".*;
+use "./bytes.npk".*;
+use "./objects.npk".*;
+use "./md5.npk".*;
+
+fixed uint64:PART_SYMBOLS   = 0F1hexu64;
+fixed uint64:PART_LINES     = 0F2hexu64;
+fixed uint64:PART_STRINGS   = 0F3hexu64;
+fixed uint64:PART_CHECKSUMS = 0F4hexu64;
+
+fixed uint64:S_OBJNAME  = 01101hexu64;
+fixed uint64:S_LABEL32  = 01105hexu64;
+fixed uint64:S_LDATA32  = 0110Chexu64;
+fixed uint64:S_GDATA32  = 0110Dhexu64;
+fixed uint64:S_COMPILE2 = 01116hexu64;
+
+fixed uint64:DISCARDABLE = 042100040hexu64;     // initialized data that's read, and isn't loaded
+
+#[derive(Copy)]
+struct:CodeLine = { int64:sec; int64:file; uint64:off; int64:line; };
+
+// A path from the root on, without . and .. in it, as npkasm was asked to show it.
+func:whole_path = string(Session->:s, string:path) never fails {
+    string:all = path + "";
+    if (path.len == 0i64 || path.ptr[0i64] != 47u8) {
+        Result<string>:here = sys_cwd();
+        if (!here.is_error) { all = here.value + "/" + path; }
+    }
+    List<string>:names = raw list_init::<string>(16i64);
+    int64:from = 0i64;
+    for (int64:i in 0i64...all.len + 1i64) {
+        if (i < all.len && all.ptr[i] != 47u8) { continue; }
+        string:name = (string_slice(all, from, i) ?| "") + "";
+        from = i + 1i64;
+        if (name.len == 0i64 || raw name.eq(".")) { continue; }
+        if (raw name.eq("..")) { discard(list_pop(@names) ?| ""); continue; }
+        drop list_push(@names, move(name));
+    }
+    string:out = "";
+    for (int64:i in 0i64...names.count) { out = out + "/" + names[i]; }
+    pass raw apply_debug_prefix_map(s, out);
+};
+
+// A part's kind, its size and its bytes, and zeros up to a multiple of 4 unless it's the last.
+func:app_part = NIL(List<uint8>->:out, uint64:kind, List<uint8>->:body, bool:last) never fails {
+    drop app_u32(out, kind);
+    drop app_u32(out, (<-body).count =>! uint64);
+    drop app_all(out, body);
+    if (!last) { while ((<-out).count % 4i64 != 0i64) decreases 4i64 - (<-out).count % 4i64 { drop app_u8(out, 0u8); } }
+    pass NIL;
+};
+
+// Leaves 6 bytes for a place: how far it is into its section, and which section that is.
+func:app_place = NIL(Session->:s, List<uint8>->:body, int64:at, SecId:sec, SymId:sym) never fails {
+    AuxFixup:f = AuxFixup{ aux_sec: s.aux_sections.count, off: (at + (<-body).count) =>! uint64, kind: AsmRelocKind.SecRel32,
+                           sym_sec: sec, sym: sym, target_aux: 0i64 - 1i64, addend: 0i64 };
+    drop list_push(@s.aux_fixups, f);
+    f.off = f.off + 4u64;
+    f.kind = AsmRelocKind.SecIdx16;
+    drop list_push(@s.aux_fixups, f);
+    drop app_zeros(body, 6i64);
+    pass NIL;
+};
+
+// The code of a type that's `size` bytes in one element: unsigned numbers, and floats above 8 bytes.
+func:type_code = uint64(int64:size) pure never fails {
+    pick (size) {
+        (1i64)  { pass 020hexu64; },
+        (2i64)  { pass 021hexu64; },
+        (4i64)  { pass 022hexu64; },
+        (8i64)  { pass 023hexu64; },
+        (10i64) { pass 042hexu64; },
+        (16i64) { pass 043hexu64; },
+        (32i64) { pass 044hexu64; },
+        (64i64) { pass 045hexu64; },
+        (*)     { pass 0u64; }
+    }
+};
+
+func:is_code = bool(Session->:s, int64:sec) never fails { pass (s.sections[sec].flags & 4u64) != 0u64; };
+
+// The lines there's code for, in the source's order. `files` gets each file that puts anything into the
+// object, or the main one if none does.
+func:code_lines = List<CodeLine>(Session->:s, FileId:main_file, List<StrId>->:files) never fails {
+    List<CodeLine>:lines = raw list_init::<CodeLine>(256i64);
+    List<uint64>:ends = raw statement_ends(s);
+    StrId:last_name = NO_STR;
+    int64:last_line = 0i64;
+    int64:last_sec = 0i64;
+    for (int64:i in 1i64...s.stmts.count) {
+        Stmt:st = s.stmts[i];
+        if (ends[i] <= st.offset || s.sections[st.sec.i].base.i != 0i64) { continue; }
+        Place:p = raw place_of(s, is (s.opt.debug_macros == DEBUG_CALL) : st.loc : raw body_loc(s, st.loc));
+        if (p.line == last_line && p.name.i == last_name.i && st.sec.i == last_sec) { continue; }
+        last_line = p.line;
+        last_name = p.name;
+        last_sec = st.sec.i;
+        int64:file = 0i64;
+        while (file < (<-files).count && (<-files)[file].i != p.name.i) decreases (<-files).count - file { file += 1i64; }
+        if (file == (<-files).count) { drop list_push(files, p.name); }
+        if (raw is_code(s, st.sec.i)) { drop list_push(@lines, CodeLine{ sec: st.sec.i, file: file, off: st.offset, line: p.line }); }
+    }
+    if ((<-files).count == 0i64) { drop list_push(files, s.files[main_file.i].path); }
+    pass lines;
+};
+
+pub func:build_codeview = NIL(Session->:s, FileId:main_file, string:output) never fails {
+    List<StrId>:files = raw list_init::<StrId>(4i64);
+    List<CodeLine>:lines = raw code_lines(s, main_file, @files);
+    List<uint8>:out = raw list_init::<uint8>(1024i64);
+    drop app_u32(@out, 4u64);
+
+    // The names of the files, and what tells whether they've changed. `begins`
+    // is where each file's entry is, by which the lines know it.
+    List<uint8>:strings = raw list_init::<uint8>(256i64);
+    List<uint8>:sums = raw list_init::<uint8>(64i64);
+    List<int64>:begins = raw list_init::<int64>(files.count);
+    drop app_u8(@strings, 0u8);
+    for (int64:i in 0i64...files.count) {
+        string:path = raw name_of(s, files[i]);
+        drop list_push(@begins, sums.count);
+        drop app_u32(@sums, strings.count =>! uint64);
+        drop app_text(@strings, raw whole_path(s, path));
+        drop app_u8(@strings, 0u8);
+        // %line can name a file that isn't here. That has no digest.
+        Result<cstring>:name = to_cstring(path);
+        bool:read = false;
+        if (!name.is_error) {
+            Result<string>:content = read_file(name.value);
+            if (!content.is_error) {
+                read = true;
+                drop app_u8(@sums, 16u8);
+                drop app_u8(@sums, 1u8);
+                drop app_md5(@sums, content.value);
+            }
+        }
+        drop app_zeros(@sums, 2i64);
+    }
+    drop app_part(@out, PART_STRINGS, @strings, false);
+    drop app_part(@out, PART_CHECKSUMS, @sums, false);
+
+    // The lines, section by section, and in each file by file. There's a chain
+    // of them for each pair: `next` leads from one to the next, and 0 ends it.
+    List<int64>:first = raw list_init::<int64>(s.sections.count * files.count);
+    List<int64>:last = raw list_init::<int64>(s.sections.count * files.count);
+    List<int64>:count = raw list_init::<int64>(s.sections.count * files.count);
+    for (int64:i in 0i64...s.sections.count * files.count) {
+        discard(i);
+        drop list_push(@first, 0i64);
+        drop list_push(@last, 0i64);
+        drop list_push(@count, 0i64);
+    }
+    List<int64>:next = raw list_init::<int64>(lines.count);
+    for (int64:i in 0i64...lines.count) {
+        drop list_push(@next, 0i64);
+        int64:pair = lines[i].sec * files.count + lines[i].file;
+        if (count[pair] == 0i64) { first[pair] = i; } else { next[last[pair]] = i; }
+        last[pair] = i;
+        count[pair] += 1i64;
+    }
+    List<int64>:written = raw written_sections(s);
+    for (int64:w in 0i64...written.count) {
+        int64:sec = written[w];
+        if (!(raw is_code(s, sec))) { continue; }
+        List<uint8>:body = raw list_init::<uint8>(256i64);
+        bool:any_line = false;
+        bool:text = raw name_reads(s, s.sections[sec].name, ".text");     // which has a table in any case, and all the files in it
+        for (int64:f in 0i64...files.count) {
+            int64:pair = sec * files.count + f;
+            if (count[pair] == 0i64 && !text) { continue; }
+            if (!any_line) {
+                any_line = true;
+                drop app_place(s, @body, out.count + 8i64, SecId{ i: sec }, NO_SYM);
+                drop app_u16(@body, 0u64);
+                drop app_u32(@body, s.sections[sec].size);
+            }
+            drop app_u32(@body, begins[f] =>! uint64);
+            drop app_u32(@body, count[pair] =>! uint64);
+            drop app_u32(@body, (12i64 + 8i64 * count[pair]) =>! uint64);
+            int64:i = first[pair];
+            for (int64:k in 0i64...count[pair]) {
+                discard(k);
+                drop app_u32(@body, lines[i].off);
+                drop app_u32(@body, 080000000hexu64 | ((lines[i].line =>! uint64) & 0FFFFFFhexu64));     // a statement begins
+                i = next[i];
+            }
+        }
+        if (any_line) { drop app_part(@out, PART_LINES, @body, false); }
+    }
+
+    // The object, the assembler, and the labels.
+    List<uint8>:body = raw list_init::<uint8>(256i64);
+    string:object = raw whole_path(s, output);
+    drop app_u16(@body, (object.len + 7i64) =>! uint64);
+    drop app_u16(@body, S_OBJNAME);
+    drop app_u32(@body, 0u64);
+    drop app_text(@body, object);
+    drop app_u8(@body, 0u8);
+    drop app_u16(@body, (VERSION.len + 23i64) =>! uint64);
+    drop app_u16(@body, S_COMPILE2);
+    drop app_u32(@body, 04Ehexu64);         // the language, for which NASM has taken an N, and no flags
+    drop app_u16(@body, is (s.opt.format == OutFormat.Win64) : 0D0hexu64 : 6u64);     // the processor
+    drop app_zeros(@body, 6i64);            // the version of the part that reads the source,
+    drop app_u16(@body, 0u64);              // and of the one that writes: 0.1.0
+    drop app_u16(@body, 1u64);
+    drop app_u16(@body, 0u64);
+    drop app_text(@body, VERSION + "");
+    drop app_zeros(@body, 3i64);
+    List<int64>:sizes = raw label_sizes(s, false);
+    for (int64:k in 0i64...s.sym_order.count) {
+        SymId:id = s.sym_order[k];
+        AsmSym:sym = s.syms[id.i];
+        if ((sym.kind != SymKind.LabelSym && sym.kind != SymKind.EquSym) || sym.defined_at.v == 0i64) { continue; }
+        SymPlace:p = raw symbol_place(s, id);
+        if (p.at != Whereabouts.InSection || s.sections[p.sec.i].base.i != 0i64) { continue; }
+        string:name = raw full_name(s, sym);
+        if (raw is_code(s, p.sec.i)) {
+            drop app_u16(@body, (name.len + 10i64) =>! uint64);
+            drop app_u16(@body, S_LABEL32);
+            drop app_place(s, @body, out.count + 8i64, NO_SEC, id);
+            drop app_u8(@body, 0u8);
+        } else {
+            drop app_u16(@body, (name.len + 13i64) =>! uint64);
+            drop app_u16(@body, is (sym.bind != 0u8) : S_GDATA32 : S_LDATA32);
+            drop app_u32(@body, raw type_code(sizes[id.i]));
+            drop app_place(s, @body, out.count + 8i64, NO_SEC, id);
+        }
+        drop app_text(@body, name);
+        drop app_u8(@body, 0u8);
+    }
+    drop app_part(@out, PART_SYMBOLS, @body, true);
+    drop list_push(@s.aux_sections, AuxSection{
+        name: ".debug$S", sec_type: 1i64, flags: DISCARDABLE, align: 1i64, entsize: 0i64, part: 0i64, bytes: move(out) });
+
+    // A function that takes nothing and returns nothing: a list of no arguments, then it.
+    uint8[28]:types = [4u8, 0u8, 0u8, 0u8, 6u8, 0u8, 1u8, 012hexu8, 0u8, 0u8, 0u8, 0u8, 14u8, 0u8, 8u8, 010hexu8,
+                       3u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 010hexu8, 0u8, 0u8];
+    List<uint8>:type_bytes = raw list_init::<uint8>(28i64);
+    for (int64:i in 0i64...28i64) { drop app_u8(@type_bytes, types[i]); }
+    drop list_push(@s.aux_sections, AuxSection{
+        name: ".debug$T", sec_type: 1i64, flags: DISCARDABLE, align: 1i64, entsize: 0i64, part: 0i64, bytes: move(type_bytes) });
+    pass NIL;
+};

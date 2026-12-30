@@ -77,7 +77,7 @@ pub fixed int64:HINT_LOST = 3i64;
 // --- effective addresses and operands ----------------------------------------
 
 #[derive(Copy)]
-pub enum:WrtKind = { None; Plt; Got; GotPc; GotOff; Sym; GotTpOff; TpOff; TlsIe; };
+pub enum:WrtKind = { None; Plt; Got; GotPc; GotOff; Sym; GotTpOff; TpOff; TlsIe; ImageBase; SymTab; };
 
 // A displacement whose width the source fixed: Free lets layout choose.
 #[derive(Copy)]
@@ -306,6 +306,8 @@ pub struct:RepeatedInsn = { List<CopyWidth>:copies; };
 //
 // What follows `size` is for -f bin (doc 03 section 5).
 
+pub fixed int64:PICK_ASSOCIATIVE = 5i64;
+
 pub struct:Section = {
     StrId:name;
     ExprId:base;
@@ -325,6 +327,9 @@ pub struct:Section = {
     int64:valign;       // 0 when it wasn't said
     bool:has_align;     // whether align= was said
     bool:asked_align;   // whether anything was; -f bin has a default that this replaces
+    uint64:traits;      // COFF: its characteristics, but for the alignment
+    int64:comdat;       // COFF: the selection of a COMDAT section, or 0,
+    SymId:comdat_name;   // and its symbol, or the one it goes with
     SecId:start_of;     // not a section but where that one begins, or NO_SEC
     Loc:loc;            // where the source first named it
     uint64:place;       // worked out: where it stands in the file

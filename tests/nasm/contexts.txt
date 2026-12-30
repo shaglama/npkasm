@@ -2,7 +2,7 @@
 ;lines bin
 ;; which context a %$name is in: where it is used in the end
 %push c|%macro m 1|%push d|%1: dw 1|%pop|%endmacro|m %$abc|dw %$abc
-%push c|%macro m 1|%push d|%1: dw 1|dw %$abc|%pop|%endmacro|m %$abc
+~coff-narrow[win64] %push c|%macro m 1|%push d|%1: dw 1|dw %$abc|%pop|%endmacro|m %$abc
 %push c|%defstr s %$abc|db s
 %push c|%defstr s %$$abc|db s
 %push c|db %strlen(%str(%$abc))
@@ -12,9 +12,9 @@
 %push c|%ifid %$abc|db 1|%else|db 2|%endif
 %push c|%iftoken %$abc|db 1|%else|db 2|%endif
 %push c|db %isid(%$abc)
-%push c|%xdefine y %$abc|%push d|y: dw y|%pop|%defstr s y|db s
+~coff-narrow[win64] %push c|%xdefine y %$abc|%push d|y: dw y|%pop|%defstr s y|db s
 %push c|%define %$x 5|%push d|%xdefine y %$$x %$$z %$x|%defstr s y|db s
-%push c|%define %$x 5|%push d|%xdefine y %$$x %$$z %$x|%defstr s y|db s|%$z: dw %$z
+~coff-narrow[win64] %push c|%define %$x 5|%push d|%xdefine y %$$x %$$z %$x|%defstr s y|db s|%$z: dw %$z
 %defstr s %$abc|db s
 %xdefine y %$abc|db 1
 %xdefine y %$abc|db y
@@ -27,10 +27,10 @@ db %strlen(%str(%$abc))
 %macro m 1|db 1|%endmacro|m %$abc
 %macro m 1|db %1|%endmacro|m %$abc
 %push c|%define %$x 5|dw %$x%+6
-%push c|%$xy: dw %$x%+y
-%push c|%define f(a) %$%+a|f(xy): dw %$xy
-%push c|%define f(a) %$x%+a|f(y): dw %$xy
-%push c|%define f(a) %$x %+ a|f(y): dw %$xy
+~coff-narrow[win64] %push c|%$xy: dw %$x%+y
+~coff-narrow[win64] %push c|%define f(a) %$%+a|f(xy): dw %$xy
+~coff-narrow[win64] %push c|%define f(a) %$x%+a|f(y): dw %$xy
+~coff-narrow[win64] %push c|%define f(a) %$x %+ a|f(y): dw %$xy
 %push c|%define x abc|%$[x]: dw 1
 %push c|%define x abc|%$%[x]: dw 1
 %push c|foo%$abc: dw 1
@@ -39,14 +39,14 @@ db %strlen(%str(%$abc))
 %push c|%macro %$m 0|db 7|%endmacro|%$m
 %push c|%macro %$m 0|db 7|%endmacro|%push d|%$m
 %push c|%macro %$m 0|db 7|%endmacro|%push d|%$$m
-%push c|%macro m 0|db 7|%endmacro|%$abc: m|dw %$abc
-%push c|%macro m 0|db 7|%endmacro|%$abc m|dw %$abc
+~coff-narrow[win64] %push c|%macro m 0|db 7|%endmacro|%$abc: m|dw %$abc
+~coff-narrow[win64] %push c|%macro m 0|db 7|%endmacro|%$abc m|dw %$abc
 %push c|struc %$abc|.a: resb 4|endstruc|db %$abc_size|db %$abc.a
-%push c|struc abc|.a: resb 4|.b: resb 1|endstruc|%$i: istruc abc|at .b, db 5|iend|dw %$i
-%push c|%$abc:|%$abc.x: dw 1|dw %$abc.x
+~coff-narrow[win64] %push c|struc abc|.a: resb 4|.b: resb 1|endstruc|%$i: istruc abc|at .b, db 5|iend|dw %$i
+~coff-narrow[win64] %push c|%$abc:|%$abc.x: dw 1|dw %$abc.x
 %push c|%$abc: equ 5|db %$abc
 %push c|%assign %$i 0|%rep 3|db %$i|%assign %$i %$i+1|%endrep
-%push c|times 2 db %$abc|%$abc:
+~coff-narrow[win64] %push c|times 2 db %$abc|%$abc:
 %push c|%assign x %$abc|db 1
 %push c|%if %$abc|db 1|%endif
 %push c|db %eval(%$abc)
@@ -56,30 +56,30 @@ db %strlen(%str(%$abc))
 %push c|%define a(&x) x|db a(%$abc)
 %push c|%define a(&&x) x|db a(%$abc)
 %push c|%substr s "abc" %$abc|db s
-%push c|%repl d|%$abc: dw %$abc
+~coff-narrow[win64] %push c|%repl d|%$abc: dw %$abc
 %push c|%rotate %$abc|db 1
 %push c|%push %$abc|%ifctx %$abc|db 1|%else|db 2|%endif
 %push c|%error %$abc
 %push c|global %$abc|%$abc:
 %push c|jmp %$abc|%$abc:
 %push c|db %$abc - %$abc|%$abc:
-%push c|%$1: dw %$1
-%push c|%xdefine %$a %$b|%$b: dw %$a
-%push c|%xdefine %$a %$b|%push d|%$b: dw %$$a
-%push c|%xdefine z %tok("%$b")|%$b: dw z
-%push c|%deftok z "%$b"|%push d|%$b: dw z
+~coff-narrow[win64] %push c|%$1: dw %$1
+~coff-narrow[win64] %push c|%xdefine %$a %$b|%$b: dw %$a
+~coff-narrow[win64] %push c|%xdefine %$a %$b|%push d|%$b: dw %$$a
+~coff-narrow[win64] %push c|%xdefine z %tok("%$b")|%$b: dw z
+~coff-narrow[win64] %push c|%deftok z "%$b"|%push d|%$b: dw z
 %push c|%deftok z "%$b"|%ifid z|db 1|%else|db 2|%endif
 %push c|%macro m 0|%push d|%00: dw 1|%pop|%endmacro|%$abc: m|dw ..@2.abc
 %push c|%macro m 0|%push d|%00: dw 1|%pop|%endmacro|%$abc: m|dw %$abc
-%push c|%macro m 0|%push d|dw 1|%pop|%endmacro|%$abc: m|dw %$abc
+~coff-narrow[win64] %push c|%macro m 0|%push d|dw 1|%pop|%endmacro|%$abc: m|dw %$abc
 ~half-line %push c|dw %$
 %push c|dw 5 %$
 %push c|dw 5%$
 %push c|%$:
 %push c|%define a%$abc x|dw a
-%push c|%define %$abc 5|%define a%$abc x|x: dw a5
+~coff-narrow[win64] %push c|%define %$abc 5|%define a%$abc x|x: dw a5
 %push c|%define %$abc 5|%define a%$abc x|x: dw a
-%push c|%define z q|%define a%[z] x|x: dw aq
+~coff-narrow[win64] %push c|%define z q|%define a%[z] x|x: dw aq
 %define a%$abc x|dw 1
 %define a%$abc(x) x|dw 1
 %define __%$abc goodbye|dw 1
@@ -98,8 +98,8 @@ db %strlen(%str(%$abc))
 %macro m%$x 0|db 1|%endmacro|db 2
 %push c|%macro m%$x 0|db 1|%endmacro|db 2
 %push c|%define a%{$x} 3|db 1
-%macro m 0|%{%a}b: dw %%ab|%endmacro|m
-%macro m 0|%define %%a 5|%{%a}b: dw %%ab|%endmacro|m
+~coff-narrow[win64] %macro m 0|%{%a}b: dw %%ab|%endmacro|m
+~coff-narrow[win64] %macro m 0|%define %%a 5|%{%a}b: dw %%ab|%endmacro|m
 %macro m 0|%define %%a foo|%{%a}b: dw foob|%endmacro|m
 %macro m 0|%define %{%a}b 5|dw %%ab|%endmacro|m
 %macro m 0|%define %{%a}b 5|dw %%a|%endmacro|m
@@ -122,14 +122,14 @@ db %strlen(%str(%$abc))
 %push c|%defstr s %{$a}b|db s
 %push c|%strlen s %{$a}b|db s
 %push c|db %count(%{$a}b)
-%push c|db %tok("%{$a}b")|%$ab:
+~coff-narrow[win64] %push c|db %tok("%{$a}b")|%$ab:
 %push c|db %str(%{$a}b)
 %push c|%define f(x) %str(x)|db f(%{$a}b)
 %push c|%define %{$a}4 5|dw %$a4
-%push c|%{$a}4: dw %$a4
-%push c|%{$a}?: dw %$a?
-%push c|%{$a}$: dw %$a$
-%push c|%macro m 1|%{$a}%1: dw %$ab|%endmacro|m b
+~coff-narrow[win64] %push c|%{$a}4: dw %$a4
+~coff-narrow[win64] %push c|%{$a}?: dw %$a?
+~coff-narrow[win64] %push c|%{$a}$: dw %$a$
+~coff-narrow[win64] %push c|%macro m 1|%{$a}%1: dw %$ab|%endmacro|m b
 %push c|%macro m 1|%define %{$a}%1 5|dw %$ab|%endmacro|m b
 %push c|%macro m 1|%define %$a%1 5|dw %$ab|%endmacro|m b
 %push c|%macro m 1|%define %$a 7|%define %$a%1 5|dw %$a%1|%endmacro|m b
@@ -138,14 +138,14 @@ db %strlen(%str(%$abc))
 %push c|%define %$a 7|%define f(x) %$a%[x]|dw f(1)
 %push c|%define %$a 7|%define f(x) %{$a}x|dw f(1)
 %push c|%define %$a 7|%define f(x) %{$a}x|dw f(+1)
-%push c|%rep 2|%{$a}b: dw %$ab|%exitrep|%endrep
-%push c|%macro m 0|%{$a}b: dw %$ab|%endmacro|m
+~coff-narrow[win64] %push c|%rep 2|%{$a}b: dw %$ab|%exitrep|%endrep
+~coff-narrow[win64] %push c|%macro m 0|%{$a}b: dw %$ab|%endmacro|m
 %push c|%define %$a 7|%macro m 0|dw %{$a}1|%endmacro|m
 %macro m 0|%define %%a 7|dw %{%a}1|%endmacro|m
 %macro m 1|%define %%a 7|dw %{%a}%1|%endmacro|m 1
 %macro m 1|%define %%a 7|%%a%1: dw 1|%endmacro|m x
 %macro m 1|%define %%a 7|%{%a}%1: dw 1|%endmacro|m x
-%macro m 1|%{%a}%1: dw %%ax|%endmacro|m x
+~coff-narrow[win64] %macro m 1|%{%a}%1: dw %%ax|%endmacro|m x
 ;lines bin
 ;; the same, joined with what stands beside it, and handed to macros
 %push c|%define %$x 5|struc foo|.a: resb %$x|endstruc|db foo_size
@@ -160,15 +160,15 @@ db %strlen(%str(%$abc))
 %push c|%define %$x 5|struc foo|.a: resb 2|.b: resb 1|endstruc|istruc foo|at .b, db %$x|iend
 %push c|%define %$x 5|struc foo|.a: resb 2|.b: resb 1|endstruc|istruc foo|at .b, db %$$x|iend
 %push c|struc foo|.a: resb 2|.b: resb 1|endstruc|istruc foo|%$x: at .b, db 1|iend|dw %$x
-%push c|struc foo|.a: resb 2|.b: resb 1|endstruc|%$x: istruc foo|at .b, db 1|iend|dw %$x
+~coff-narrow[win64] %push c|struc foo|.a: resb 2|.b: resb 1|endstruc|%$x: istruc foo|at .b, db 1|iend|dw %$x
 %push c|%define %$x 5|align 8, db %$x|db 1|align 4, db %$x
 %push c|%define %$x 5|times %$x db %$x
 %push c|%$ foo
 %push c|%defstr s %$|db s
 %push c|%define %$ 5
 %push c|%define a %$|%defstr s a|db s
-%push c|%define a %$ %+ x|%$x: dw a
-%push c|%define f(a) %$$%+a|%push d|f(xy): dw %$$xy
+~coff-narrow[win64] %push c|%define a %$ %+ x|%$x: dw a
+~coff-narrow[win64] %push c|%define f(a) %$$%+a|%push d|f(xy): dw %$$xy
 %push c|%define f(a) %$%+a|%define %$xy 5|dw f(xy)
 %push c|%define f(a) %{$%+a}|%define %$xy 5|dw f(xy)
 %push c|%define %$f(x) x+1|db %map(%$f,1,2)
@@ -179,25 +179,25 @@ db %strlen(%str(%$abc))
 %push c|%$m: |%ifmacro %$m|db 1|%else|db 2|%endif
 %push c|%unmacro %$m 0|db 1
 %push c|%define %$x 3|%{$x}y: dw 1
-%push c|%{$x}y: dw %$xy
-%push c|%define a %{$x}|a%+y: dw %$xy
-%push c|%define a %{$x}|a %+ y: dw %$xy
-%push c|%define a(q) %{$x}q|a(y): dw %$xy
+~coff-narrow[win64] %push c|%{$x}y: dw %$xy
+~coff-narrow[win64] %push c|%define a %{$x}|a%+y: dw %$xy
+~coff-narrow[win64] %push c|%define a %{$x}|a %+ y: dw %$xy
+~coff-narrow[win64] %push c|%define a(q) %{$x}q|a(y): dw %$xy
 %push c|foo %+ %$x: dw foo..@0.x
 %push c|%define foo 1|%assign i 1|foo%$x: dw 1
-%push c|%$x%$y: dw %$x%$y
+~coff-narrow[win64] %push c|%$x%$y: dw %$x%$y
 %push c|dw %$x%$y - %$x%+%$y|%$x%$y:
 %push c|5%$x
-%push c|%$x %+ %$y: dw %$x%$y
-%push c|%macro m 1|%push d|%xdefine %%q %1|%push e|%%q: dw %%q|%pop|%pop|%endmacro|m %$abc
-%push c|%macro m 1-2 %$d|%push d|dw %2|%$d:|%pop|%endmacro|m 1
+~coff-narrow[win64] %push c|%$x %+ %$y: dw %$x%$y
+~coff-narrow[win64] %push c|%macro m 1|%push d|%xdefine %%q %1|%push e|%%q: dw %%q|%pop|%pop|%endmacro|m %$abc
+~coff-narrow[win64] %push c|%macro m 1-2 %$d|%push d|dw %2|%$d:|%pop|%endmacro|m 1
 %push c|%macro m 1-2 %$d|%push d|dw %2|%pop|%$d:|%endmacro|m 1
 %push c|%macro m 1|%push d|%define %$l 7|dw %1|%pop|%endmacro|%define %$l 3|m %$l
 %push c|%macro m 1|%push d|%define %$l 7|dw %1|%pop|%endmacro|%$l:|m %$l
 %push c|%macro m 1|%push d|%define %$l 7|dw %1|%pop|%endmacro|%$l:|m {%$l}
 %push c|%macro m 1+|%push d|%define %$l 7|dw %1|%pop|%endmacro|%$l:|m %$l, 1
-%push c|%rep 2|%push d|%$l: dw %$l|%pop|%endrep
-%push c|%macro m 1|%rep 2|%push d|%1: dw %1|%pop|%endrep|%endmacro|m %$l
+~coff-narrow[win64] %push c|%rep 2|%push d|%$l: dw %$l|%pop|%endrep
+~coff-narrow[win64] %push c|%macro m 1|%rep 2|%push d|%1: dw %1|%pop|%endrep|%endmacro|m %$l
 ;lines bin
 ;; struc and istruc have a context of their own
 struc foo|.a: resb 4|%pop|%$x: resb 1
@@ -208,7 +208,7 @@ struc foo|.a: resb 4|%push x|.b: resb 1|endstruc
 struc foo|.a: resb 4|%repl x|.b: resb 1|endstruc
 struc foo|.a: resb 4|%push x|.b: resb 1|%pop x|endstruc|db foo_size
 struc foo|.a: resb 4|%push x|.b: resb 1|%pop|endstruc|db foo_size
-struc foo|.a: resb 4|struc bar|.b: resb 1|endstruc|endstruc|db foo_size
+~coff-narrow[win64] struc foo|.a: resb 4|struc bar|.b: resb 1|endstruc|endstruc|db foo_size
 struc foo|.a: resb 4
 struc foo|.a: resb 4|endstruc|istruc foo
 struc foo|.a: resb 4|endstruc|istruc foo|%pop|iend
@@ -233,10 +233,10 @@ struc foo, 5|.a: resb 4|%ifdef %$strucoffset|%assign a 1|%endif|endstruc|%ifdef 
 ~struc-inside struc foo|.a: resb 4|%undef %$strucname|endstruc|db foo_size
 struc foo|.a: resb 4|struc bar|.b: resb 1|endstruc|endstruc|db bar_size
 struc foo|.a: resb 4|struc bar|.b: resb 1|endstruc|.c: resb 2|endstruc|db foo_size, foo.c
-struc foo|.a: resb 4|struc bar|.b: resb 1|endstruc|db 1|endstruc|db foo_size
-db 9,9,9|struc foo|.a: resb 4|struc bar|.b: resb 1|endstruc|endstruc|db foo_size
-struc foo|.a: resb 4|struc bar, 9|.b: resb 1|endstruc|endstruc|db foo_size,bar_size,bar.b
-struc foo, 7|.a: resb 4|struc bar, 9|.b: resb 1|endstruc|endstruc|db foo_size,bar_size,bar.b
+~coff-narrow[win64] struc foo|.a: resb 4|struc bar|.b: resb 1|endstruc|db 1|endstruc|db foo_size
+~coff-narrow[win64] db 9,9,9|struc foo|.a: resb 4|struc bar|.b: resb 1|endstruc|endstruc|db foo_size
+~coff-narrow[win64] struc foo|.a: resb 4|struc bar, 9|.b: resb 1|endstruc|endstruc|db foo_size,bar_size,bar.b
+~coff-narrow[win64] struc foo, 7|.a: resb 4|struc bar, 9|.b: resb 1|endstruc|endstruc|db foo_size,bar_size,bar.b
 struc foo, 7|.a: resb 4|db %$strucoffset|endstruc
 struc foo, 7|.a: resb 4|%assign a %$strucoffset|endstruc|db a
 struc foo, 7|.a: resb 4|%defstr a %$strucoffset|endstruc|db a
@@ -264,7 +264,7 @@ bar:|struc foo|.a: resb 4|%define %$strucname bar|endstruc|db bar_size
 %push c|%define %$n foo|struc foo|.a: resb 4|endstruc|istruc %$n|at .a, db 1|iend
 %push c|%define %$n foo|struc %$n|.a: resb 4|endstruc|istruc %$n|at .a, db 1|iend
 %push c|struc foo|.a: resb 4|endstruc|istruc foo|at .a, db %$m|iend|%$m:
-%push c|struc foo|.a: resb 4|endstruc|istruc foo|at .a, db %$$m|iend|%$m:
+~coff-narrow[win64] %push c|struc foo|.a: resb 4|endstruc|istruc foo|at .a, db %$$m|iend|%$m:
 ;lines bin
 ;; a %$name in a line that is no call
 %push|m %$x

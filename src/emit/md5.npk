@@ -1,0 +1,74 @@
+// MD5 (RFC 1321), which CodeView has for telling whether a source file is
+// still the one that was assembled. It's no good for anything that somebody
+// may want to forge.
+
+mod:md5;
+
+use "../../.nitpick/lib/nio.npk".*;
+use "./bytes.npk".*;
+
+// The whole part of 2^32 * |sin(i + 1)|.
+func:sines = uint32[64]() pure never fails {
+    pass [
+        0D76AA478hexu32, 0E8C7B756hexu32, 0242070DBhexu32, 0C1BDCEEEhexu32, 0F57C0FAFhexu32, 04787C62Ahexu32, 0A8304613hexu32, 0FD469501hexu32,
+        0698098D8hexu32, 08B44F7AFhexu32, 0FFFF5BB1hexu32, 0895CD7BEhexu32, 06B901122hexu32, 0FD987193hexu32, 0A679438Ehexu32, 049B40821hexu32,
+        0F61E2562hexu32, 0C040B340hexu32, 0265E5A51hexu32, 0E9B6C7AAhexu32, 0D62F105Dhexu32, 002441453hexu32, 0D8A1E681hexu32, 0E7D3FBC8hexu32,
+        021E1CDE6hexu32, 0C33707D6hexu32, 0F4D50D87hexu32, 0455A14EDhexu32, 0A9E3E905hexu32, 0FCEFA3F8hexu32, 0676F02D9hexu32, 08D2A4C8Ahexu32,
+        0FFFA3942hexu32, 08771F681hexu32, 06D9D6122hexu32, 0FDE5380Chexu32, 0A4BEEA44hexu32, 04BDECFA9hexu32, 0F6BB4B60hexu32, 0BEBFBC70hexu32,
+        0289B7EC6hexu32, 0EAA127FAhexu32, 0D4EF3085hexu32, 004881D05hexu32, 0D9D4D039hexu32, 0E6DB99E5hexu32, 01FA27CF8hexu32, 0C4AC5665hexu32,
+        0F4292244hexu32, 0432AFF97hexu32, 0AB9423A7hexu32, 0FC93A039hexu32, 0655B59C3hexu32, 08F0CCC92hexu32, 0FFEFF47Dhexu32, 085845DD1hexu32,
+        06FA87E4Fhexu32, 0FE2CE6E0hexu32, 0A3014314hexu32, 04E0811A1hexu32, 0F7537E82hexu32, 0BD3AF235hexu32, 02AD7D2BBhexu32, 0EB86D391hexu32
+    ];
+};
+
+// The 16 bytes of `data`'s digest, at the end of `out`.
+pub func:app_md5 = NIL(List<uint8>->:out, string:data) never fails {
+    uint32[64]:sine = raw sines();
+    uint32[16]:turns = [7u32, 12u32, 17u32, 22u32, 5u32, 9u32, 14u32, 20u32, 4u32, 11u32, 16u32, 23u32, 6u32, 10u32, 15u32, 21u32];
+    uint32[4]:sum = [067452301hexu32, 0EFCDAB89hexu32, 098BADCFEhexu32, 010325476hexu32];
+    // Behind the data come a 1 bit, zeros, and its length in bits, up to a multiple of 64 bytes.
+    int64:total = (data.len + 9i64 + 63i64) / 64i64 * 64i64;
+    uint64:bits = (data.len =>! uint64) *% 8u64;
+    uint32[16]:words = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32];
+    int64:at = 0i64;
+    while (at < total) unbounded {              // each turn takes 64 bytes
+        for (int64:w in 0i64...16i64) {
+            uint32:word = 0u32;
+            for (int64:k in 0i64...4i64) {
+                int64:i = at + w * 4i64 + k;
+                uint8:b = 0u8;
+                if (i < data.len) { b = data.ptr[i]; }
+                else if (i == data.len) { b = 080hexu8; }
+                else if (i >= total - 8i64) { b = (bits >> (((i - total + 8i64) * 8i64) =>! uint64)) =>! uint8; }
+                word = word | ((b => uint32) << ((k * 8i64) =>! uint32));
+            }
+            words[w] = word;
+        }
+        uint32:a = sum[0i64];
+        uint32:b = sum[1i64];
+        uint32:c = sum[2i64];
+        uint32:d = sum[3i64];
+        for (int64:i in 0i64...64i64) {
+            int64:round = i / 16i64;
+            uint32:mix = 0u32;
+            int64:w = 0i64;
+            if (round == 0i64) { mix = (b & c) | (~b & d); w = i; }
+            else if (round == 1i64) { mix = (d & b) | (~d & c); w = (5i64 * i + 1i64) % 16i64; }
+            else if (round == 2i64) { mix = b ^ c ^ d; w = (3i64 * i + 5i64) % 16i64; }
+            else { mix = c ^ (b | ~d); w = (7i64 * i) % 16i64; }
+            uint32:turned = a +% mix +% sine[i] +% words[w];
+            uint32:by = turns[round * 4i64 + i % 4i64];
+            a = d;
+            d = c;
+            c = b;
+            b = b +% ((turned << by) | (turned >> (32u32 - by)));
+        }
+        sum[0i64] = sum[0i64] +% a;
+        sum[1i64] = sum[1i64] +% b;
+        sum[2i64] = sum[2i64] +% c;
+        sum[3i64] = sum[3i64] +% d;
+        at += 64i64;
+    }
+    for (int64:i in 0i64...4i64) { drop app_u32(out, sum[i] => uint64); }
+    pass NIL;
+};

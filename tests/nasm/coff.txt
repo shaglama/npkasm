@@ -1,0 +1,114 @@
+;lines win64,win32,coff
+;; sections: the kinds, their alignment, what a later line can still say, long names
+section .text|nop
+section .text|nop|section .rdata|dd 1|section .xdata|dd 1|section .pdata|dd 1|section .bss|resb 1|section .data|dd 1
+section foo data align=64|db 1|section bar bss|resb 1|section qux text|section b text code|nop
+section .drectve info|db 1|section i info align=16|db 1
+section baz rdata align=1|db 1|section .rdata|dd 1
+section a DATA ALIGN=8|db 1
+section .text data|nop
+section .bss data|dd 1
+section b|nop|section b data|nop
+section foo align=16 data|section foo align=32|section foo align=8
+section d align=16384
+section d align=8192|nop
+section c align=3
+section .text align=32|nop
+section .text|nop|align 64|nop
+section .data|dd 1|align 32|dd 1|section .text|section .text align=64|section .text align=4
+section a data|align 16384|db 1
+section .text|align 8|db 1
+section averylongsectionname|nop|section z|global averylongsymbolname|averylongsymbolname: nop
+section averylongsectionname|nop|section averylonganothername|nop
+[section .foo data]|dd 1|section .text|__SECT__|nop
+;; COMDAT
+section .text$1 align=16 comdat=1:FirstFnc|nop|section .text$1 align=16 comdat=1:SecondFnc|nop|section .rdata align=32 comdat=5:FirstFnc|dd 1
+section .text$a comdat=2:foo|foo: ret|section .text$a comdat=2:bar|bar: ret|global foo|call foo|call bar
+section x comdat=7:q|nop
+section x comdat=0:q|nop
+~odd-place section x comdat=8:q|nop
+section x comdat=2|nop
+section x comdat=2:q|nop|section x|nop|section x comdat=2:q|cli|section x|sti
+~coff-bss section x bss comdat=2:q|resb 5
+section x comdat=2:q|dd y|y: dd 1
+section x comdat=2:q|dd y|y: dd 1|extern z|call z
+extern z|section x comdat=2:q|nop|section .text|call z
+extern z|section x comdat=2:q|nop|call z|y: nop
+section x comdat=2:q|nop|section w comdat=2:p|nop|y: nop|section .text|k: nop
+section x comdat=2:q|nop|section w comdat=2:p|nop|k equ 5
+section .text|nop|a:|section x comdat=2:q|nop|extern z|dd z|b: nop
+section x comdat=2:q|nop|call q
+~coff-comdat section x comdat=2:q|nop|section .text|extern q|a: call q
+section .rdata comdat=5:nobody|dd 1
+;; relocations and their addends
+extern e|global main|section .text|main: call e|mov eax,[rel e]|section .data|x: dd main, e, x+8, e-$
+section .text|extern e|dd e+4, e-5|call e+5|jmp e
+section .text|extern e|mov byte [e],1|mov word [e],1|mov dword [e+8],1
+section .text|extern e|mov byte [rel e],1|mov word [rel e],1|mov dword [rel e+8],1|cmp byte [rel x],1|section .data|x: dd 5
+section .text|a: dq a|extern e|dq e+4
+section .text|a: mov eax,a|push a|mov eax,[a+4]|call a|dd a-$$
+section .data|y: dd 1|section .text|x: dd y-$, $-y|call y
+section .text|nop|section .data|a: dd a-$|dd $$
+~coff-narrow[win64] extern e|section .text|dw e
+~coff-narrow[win64] extern e|section .text|db e
+extern e|section .text|dw e-$
+~coff-distance extern e|section .text|db e-$
+~coff-distance[win64] extern e|section .text|dq e-$
+~coff-distance extern e|section .text|jmp short e
+extern e|section .text|dt e
+~branch-number[elf64,elfx32] section .text|jmp 0x100
+section .pdata|a: dd a|section .xdata|b: dd b, a|dd b-$|section .text|dd a
+~wrt-here[elf32,elf64,elfx32] section .text|a: dd a wrt ..got
+~coff-seg[win64] section .text|a: mov ax, seg a
+;; symbols
+section .text|extern unused|extern used|common c 8|dd c|dd used|dd c+2|loc: nop|k equ 5|..@z: nop|.loc: nop
+section .text|global k|k equ 5|static s|s: nop|global g|g: nop
+section .text|global nowhere|nop
+common c 4:8
+section .text|global a:hidden|a: nop
+section .text|global a:data|a: nop
+extern a:weak|section .text|dd a
+section .text|foo:|section .data|global foo
+~coff-equ extern x|b equ x+5|section .text|dd b
+~coff-equ extern x|b equ x|section .text|call b
+section .text|resb 5|x: resd 1
+%pragma win32 gprefix _|%pragma win64 gprefix _|%pragma coff gprefix _|%pragma win lprefix L|global a|section .text|a: call a|b:
+;; without a section line NASM forgets that the symbols are here
+~coff-text main: nop
+~coff-text global main|main: ret|section .data|dd main
+nop
+nop|section .data|dd 5
+
+;; exports and safe exception handlers
+export a|global a|section .text|a: ret
+section .text|a: ret|export a|export b|export a
+export a,data|section .text|a: ret
+export a b|section .text|a: ret
+section .drectve info|db "xx "|section .text|a: ret|export a|nop
+[export a]|section .text|a: ret
+export $a|export a.b|export a@4|export 5
+section .text|export|nop
+section .text|export: nop
+%ifdef export|db 1|%endif|section .text|db 2
+safeseh h|section .text|h: ret|extern g|safeseh g|dd g
+section .text|h: ret|safeseh h|global h
+safeseh nobody|section .text|nop
+section .text|safeseh: nop
+@feat.00 equ 5|section .text|nop
+section .text|extern @feat.00|dd @feat.00
+org 5
+osabi 5
+;lines win64
+section .text|a: dd a wrt ..imagebase, b wrt ..imagebase|mov eax,a wrt ..imagebase|mov eax,[rbx+a wrt ..imagebase]|extern b
+~coff-manual[win32] section .text|a: dq a wrt ..imagebase
+~coff-narrow section .text|a: dw a wrt ..imagebase
+section .text|a: mov rax,[a]|mov eax,[abs a]|mov rax,a|mov rax,strict dword a
+~nasm-crashes[elf64,elfx32] section .text|global f|f: mov rax,[rel f wrt ..got]
+;lines win32
+~coff-manual section .text|a: dd a wrt ..imagebase
+;lines win32,win64
+~coff-manual global f:function|static g:function|section .text|f: ret|g: ret
+~coff-manual extern h:function|section .text|call h
+~coff-manual section .text|a: dd a wrt ..symtab
+section .text|global f:function hidden|f: ret
+section .text|global f:|f: ret

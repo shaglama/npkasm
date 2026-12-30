@@ -39,7 +39,7 @@ bits 32|nop|align 16|nop
 ;lines bin
 ;; names of sections' places are the assembler's own, and .bss can't ask for other files' symbols either
 section .bss|extern x|dd x
-section .bss|extern x|resb 1|mov eax,[x]
+~nobits-code[elf32,elf64,elfx32,coff,win32,win64] section .bss|extern x|resb 1|mov eax,[x]
 section .bss|extern x|times 0 dd x
 section .bss|extern x|dd x-x
 section .text|db 1|section .data|db 1|section..data.start:

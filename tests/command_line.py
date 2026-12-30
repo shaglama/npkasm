@@ -120,6 +120,11 @@ d.asm -@ r.txt
 -fsrec d.asm
 -fith -o x.hex d.asm
 -fith -F dwarf d.asm
+-fwin64 -M a.asm
+-fcoff -F cv8 a.asm
+-fwin64 -F dwarf a.asm
+-fwin32 -F stabs a.asm
+-fcoff -gcv8 a.asm
 -fbin d.asm
 d.asm
 -fbin -o out d.asm

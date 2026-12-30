@@ -456,6 +456,7 @@ default nobnd
  lea rax,[foo]
 foo:
 === seg operator
+;differs[win64]: coff-seg
  mov ax, seg foo
 foo:
 === wrt
@@ -489,12 +490,14 @@ section .text align=16
 section .data align=16
  db 2
 === bin follows bin
+;differs[win64]: coff-narrow
 section .text
  db 1
 section .foo follows=.text vstart=0x100
 x: db 2
  dw x
 === bin start bin
+;differs[win64]: coff-narrow
 section .text
  db 1
 section .foo start=0x20

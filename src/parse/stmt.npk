@@ -42,8 +42,46 @@ pub func:new_section = SecId(Session->:s, StrId:name, ExprId:base) never fails {
     drop list_push(@s.sections, Section{
         name: name, base: base, named: false, has_attrs: false, order: 0i64 - 1i64, sec_type: 1i64, flags: SHF_ALLOC,
         align: 1i64, entsize: 0i64, bytes: move(bytes), size: 0u64, start: NO_EXPR, vstart: NO_EXPR,
-        follows: NO_STR, vfollows: NO_STR, valign: 0i64, has_align: false, asked_align: false, start_of: NO_SEC, loc: NO_LOC, place: 0u64, address: 0u64 });
+        follows: NO_STR, vfollows: NO_STR, valign: 0i64, has_align: false, asked_align: false, traits: 0u64, comdat: 0i64, comdat_name: NO_SYM, start_of: NO_SEC, loc: NO_LOC, place: 0u64, address: 0u64 });
     pass SecId{ i: id };
+};
+
+// The kinds of COFF sections: which ELF attributes the other parts are to see
+// in one, how it's aligned, and what the file says of it.
+pub fixed int64:COFF_CODE  = 0i64;
+pub fixed int64:COFF_DATA  = 1i64;
+pub fixed int64:COFF_RDATA = 2i64;
+pub fixed int64:COFF_BSS   = 3i64;
+pub fixed int64:COFF_INFO  = 4i64;
+
+pub func:be_coff_kind = NIL(Session->:s, SecId:sec, int64:kind) never fails {
+    uint64[5]:flags = [SHF_ALLOC | SHF_EXEC, SHF_ALLOC | SHF_WRITE, SHF_ALLOC, SHF_ALLOC | SHF_WRITE, 0u64];
+    int64[5]:aligns = [16i64, 4i64, 8i64, 4i64, 1i64];
+    // IMAGE_SCN_: what's in it, and that it may be executed, read and written.
+    uint64[5]:traits = [060000020hexu64, 0C0000040hexu64, 040000040hexu64, 0C0000080hexu64, 0A00hexu64];
+    s.sections[sec.i].sec_type = is (kind == COFF_BSS) : SHT_NOBITS : 1i64;
+    s.sections[sec.i].flags = flags[kind];
+    s.sections[sec.i].align = aligns[kind];
+    s.sections[sec.i].traits = traits[kind];
+    if (s.opt.format == OutFormat.Coff) {       // which says nothing of either unless it's asked to
+        s.sections[sec.i].traits = traits[kind] & 0E0hexu64;
+        s.sections[sec.i].align = 1i64;
+    }
+    pass NIL;
+};
+
+func:coff_defaults = NIL(Session->:s, StrId:name, SecId:sec) never fails {
+    bool:x64 = s.opt.format == OutFormat.Win64;
+    bool:xdata = x64 && raw name_reads(s, name, ".xdata");
+    bool:pdata = x64 && raw name_reads(s, name, ".pdata");
+    int64:kind = COFF_CODE;
+    bool:plain = s.opt.format == OutFormat.Coff && raw name_reads(s, name, ".rdata");      // DJGPP knows no such kind
+    if (plain || raw name_reads(s, name, ".data")) { kind = COFF_DATA; }
+    else if (raw name_reads(s, name, ".bss")) { kind = COFF_BSS; }
+    else if (xdata || pdata || (raw is_windows(s.opt.format) && raw name_reads(s, name, ".rdata"))) { kind = COFF_RDATA; }
+    drop be_coff_kind(s, sec, kind);
+    if (pdata) { s.sections[sec.i].align = 4i64; }
+    pass NIL;
 };
 
 // The section of a name, made on first sight with the attributes NASM gives
@@ -53,6 +91,7 @@ pub func:ensure_section = SecId(Session->:s, StrId:name) never fails {
     if (known.i != 0i64) { pass known; }
     SecId:id = raw new_section(s, name, NO_EXPR);
     s.names[name.i].sec = id;
+    if (raw is_coff(s.opt.format)) { drop coff_defaults(s, name, id); pass id; }
     int64:which = raw known_section(s, name);
     if (which >= 0i64) {
         int64[13]:types  = [1i64, 1i64, 1i64, 1i64, 1i64, 8i64, 8i64, 1i64, 8i64, 1i64, 16i64, 14i64, 15i64];
@@ -199,11 +238,27 @@ pub func:warn_of_ptr = NIL(Session->:s, Tok:t) never fails {
     pass NIL;
 };
 
+// The COMDAT symbol of a section is a global one at its start, if the source
+// doesn't define it: in front of the section's first label, `label`.
+pub func:define_comdat = NIL(Session->:s, SecId:sec, SymId:label) never fails {
+    SymId:sym = s.sections[sec.i].comdat_name;
+    if (sym.i == label.i || s.syms[sym.i].defined || s.sections[sec.i].comdat == PICK_ASSOCIATIVE) { pass NIL; }
+    s.syms[sym.i].kind = SymKind.LabelSym;
+    s.syms[sym.i].sec = sec;
+    s.syms[sym.i].value = 0u64;
+    s.syms[sym.i].known = true;
+    s.syms[sym.i].defined = true;
+    s.syms[sym.i].bind = 1u8;
+    drop list_symbol(s, sym);
+    pass NIL;
+};
+
 // Defines the label a token names, here. What's returned is the symbol
 // that waits for a statement, or NO_SYM when it was defined before: the
 // two places are compared once layout knows them.
 pub func:define_label = SymId(Session->:s, Tok:t) never fails {
     SymId:sym = raw symbol_for(s, t);
+    if (s.sections[s.cur_sec.i].comdat != 0i64) { drop define_comdat(s, s.cur_sec, sym); }
     bool:local = raw is_local(s, t);
     if (local && !s.labelled) {
         drop err(s, t.loc, SYN_ORPHAN_LOCAL, raw tok_text(s, t));

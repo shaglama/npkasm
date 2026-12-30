@@ -376,6 +376,7 @@ pub fixed int64:FORM2_FLAGS  = 64i64;   // changes the flags, so {nf} asks for s
 pub enum:AsmRelocKind = {
     RelNone; Abs64; Pc32; Plt32; GotPcRel; Abs32; Abs32S; GotTpOff; TpOff32; Pc64;
     Got32; Abs16; Pc16; Abs8; Pc8; GotOff64; GotPc32; Got64; GotOff32; TlsIe; GotPcRel64;
+    ImageRel32; SecRel32; SecIdx16;      // of COFF: from the image's start, from the section's, and its number
 };
 
 // The number of a relocation kind in an ELF file for x86-64.
@@ -430,6 +431,7 @@ pub func:reloc_width = int64(AsmRelocKind:k) pure never fails {
         (AsmRelocKind.Pc8)      { pass 1i64; },
         (AsmRelocKind.Abs16)    { pass 2i64; },
         (AsmRelocKind.Pc16)     { pass 2i64; },
+        (AsmRelocKind.SecIdx16) { pass 2i64; },
         (AsmRelocKind.Abs64)    { pass 8i64; },
         (AsmRelocKind.Pc64)     { pass 8i64; },
         (AsmRelocKind.Got64)    { pass 8i64; },

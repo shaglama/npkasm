@@ -44,6 +44,7 @@ pub struct:Options = {
     bool:vc_places;             // -Xvc: file(line) and not file:line
     bool:no_line;               // --no-line
     bool:keep_all;              // --keep-all
+    bool:reproducible;          // --reproducible: no name of the source in a COFF file
     string:debug_prefix_was;    // --debug-prefix-map=<old>=<new>
     string:debug_prefix_now;
     string:gprefix;             // --gprefix and its kin
@@ -382,9 +383,14 @@ pub struct:AuxFixup = {
     uint64:off;
     AsmRelocKind:kind;
     SecId:sym_sec;
+    SymId:sym;          // or this symbol, unless it's NO_SYM
     int64:target_aux;
     int64:addend;
 };
+
+// A field that gets the index of a symbol in the object's symbol table.
+#[derive(Copy)]
+pub struct:IndexField = { SecId:sec; uint64:off; SymId:sym; };
 
 // One generated unwind or debug section handed to elf.npk.
 pub struct:AuxSection = {
@@ -567,6 +573,8 @@ pub struct:Session = {
     List<CfiOp>:cfi_ops;
     List<AuxSection>:aux_sections;
     List<AuxFixup>:aux_fixups;
+    List<IndexField>:index_fields;
+    List<StrId>:exports;        // the names that `export` has told the linker of
     List<uint8>:out_bytes;      // the file being put together
     List<BinPatch>:bin_patches;
     bool:listing_on;
@@ -648,7 +656,7 @@ pub func:new_session = Session(move Options:opt) never fails {
         fixups: raw list_init::<Fixup>(256i64),
         cfi_ops: raw list_init::<CfiOp>(64i64),
         aux_sections: raw list_init::<AuxSection>(8i64),
-        aux_fixups: raw list_init::<AuxFixup>(64i64),
+        aux_fixups: raw list_init::<AuxFixup>(64i64), index_fields: raw list_init::<IndexField>(1i64), exports: raw list_init::<StrId>(1i64),
         out_bytes: raw list_init::<uint8>(8192i64),
         bin_patches: raw list_init::<BinPatch>(64i64),
         listing_on: false, list_here: false, list_stmt: 0i64,
@@ -671,7 +679,7 @@ pub func:new_session = Session(move Options:opt) never fails {
     drop list_push(@s.sections, Section{
         name: NO_STR, base: NO_EXPR, named: false, has_attrs: false, order: 0i64 - 1i64, sec_type: 0i64, flags: 0u64,
         align: 0i64, entsize: 0i64, bytes: move(no_bytes), size: 0u64, start: NO_EXPR, vstart: NO_EXPR,
-        follows: NO_STR, vfollows: NO_STR, valign: 0i64, has_align: false, asked_align: false, start_of: NO_SEC, loc: NO_LOC, place: 0u64, address: 0u64 });
+        follows: NO_STR, vfollows: NO_STR, valign: 0i64, has_align: false, asked_align: false, traits: 0u64, comdat: 0i64, comdat_name: NO_SYM, start_of: NO_SEC, loc: NO_LOC, place: 0u64, address: 0u64 });
     drop list_push(@s.stmts, Stmt{
         kind: StmtKind.Empty, sec: NO_SEC, label: NO_SYM, insn: NO_INSN,
         data_first: 0i64, data_count: 0i64, times: NO_EXPR, elem_size: 0i64,

@@ -32,12 +32,12 @@ default fs: rel
 ~half-line default fs:bnd
 default fs 5
 ~negated-label[elf64,elfx32] x: dd -x
-~negated-label[elf64] x: dq -x
-~negated-label[elf64] x: dq 5-$
+~negated-label[elf64,win64] x: dq -x
+~negated-label[elf64,win64] x: dq 5-$
 ~negated-label[elf64,elfx32] x: mov eax,-x
 ~negated-label[elf64,elfx32] x: push -x
 x: nop|section .data|dd -x
-x: nop|section .data|dq x-$
+~coff-distance[win64] x: nop|section .data|dq x-$
 x: nop|section .data|dq $-x
 ^default rel fs
 default fs rel
@@ -118,7 +118,7 @@ incbin 't.asm',0,0
 ^incbin 't.asm',0,5000
 incbin 't.asm',-1
 ~nasm-crashes incbin 't.asm',1,-1
-x: incbin 't.asm',1,2|dw x
+~coff-narrow[win64] x: incbin 't.asm',1,2|dw x
 times 3 incbin 't.asm',1,2
 incbin t.asm
 incbin <t.asm>
@@ -401,7 +401,7 @@ section h,$|db 1
 section a,b
 section a , b
 section a $
-^~quoted-section[elf32,elf64,elfx32] section "a b"
+^~quoted-section[elf32,elf64,elfx32,coff,win32,win64] section "a b"
 section a.b$c
 section a+b
 section a b c
@@ -413,7 +413,7 @@ section a=b
 ^section .x align=8, nobits
 section .x,align=8
 section -
-^[elf32] section .bss|cell: resq 1|dq cell
+^[elf32,coff,win32] section .bss|cell: resq 1|dq cell
 ^section .bss|cell: resq 1|call cell
 .a|s
 .|s:|.
@@ -527,7 +527,7 @@ prefix a
 [unknown]
 rep
 repne
-~nasm-crashes[elf64,elfx32] o64
+~nasm-crashes[elf64,elfx32,win64] o64
 o16
 o32
 a32
@@ -549,7 +549,7 @@ bnd jmp $
 bnd call $
 bnd loop $
 bnd jrcxz $
-~nasm-crashes[elf64,elfx32] o64 rep
+~nasm-crashes[elf64,elfx32,win64] o64 rep
 nobnd nop
 rep bnd ret
 xacquire lock
@@ -577,7 +577,7 @@ lock lock
 xrelease lock rep
 {pn}
 {pt} lock
-^~notrack[elf32,elf64,elfx32] notrack
+^~notrack[elf32,elf64,elfx32,coff,win32,win64] notrack
 wait lock
 lock a: nop
 lock|nop
@@ -606,13 +606,13 @@ dt -1
 do foo
 dt foo
 dt "ab"
-section .data|x: db 1|section .text|nop|dd x-$, x-$$|dq x-$
-section .data|x: db 1|section .text|nop|db x-$
+~coff-distance[win64] section .data|x: db 1|section .text|nop|dd x-$, x-$$|dq x-$
+~coff-distance[coff,win32,win64] section .data|x: db 1|section .text|nop|db x-$
 x: dd x*2
 x: mov eax, x+x
 ~branch-number[elf64,elfx32] jmp 0x100
 ~branch-number[elf64,elfx32] call 0x100
-~branch-number[elf64,elfx32] jmp short 0x10
+~branch-number[elf64,elfx32] ~coff-distance[coff,win32,win64] jmp short 0x10
 ~branch-number[elf64,elfx32] jo 0x100
 mov eax,[rel 0x100]
 ~branch-number[elf64,elfx32] nop|jmp 0x100
@@ -669,7 +669,7 @@ static a:function hidden 5|a:
 ^static a:function hidden 5 6|a:
 static a:+|a:
 required a
-required a:function
+~coff-manual[win32,win64] required a:function
 required a:function foo
 required a:data hidden
 required a:function hidden 5
@@ -677,7 +677,7 @@ required a:weak
 extern a:foo 5
 ~type-words static a:foo 5|a:
 static a:5|a:
-static a:function|a:
+~coff-manual[win32,win64] static a:function|a:
 static a:function 5|a:
 ~type-words static a:function foo|a:
 ^static a:function 5 6|a:
@@ -699,8 +699,8 @@ required foo
 [required foo]
 [global a b]|a:
 global e:f|e:
-global e:function|e:
-global e:function,f|e: db 1|f:
+~coff-manual[win32,win64] global e:function|e:
+~coff-manual[win32,win64] global e:function,f|e: db 1|f:
 global e:function (5),f|e: db 1|f:
 global e:function (f-e),f|e: db 1|f:
 global e:(,f|e: db 1|f:
@@ -846,20 +846,20 @@ a64
 extern ptr
 global ptr|ptr: nop
 extern ptr|call ptr
-extern a|db a-$
+~coff-distance[coff,win32,win64] extern a|db a-$
 extern a|dw a-$
 extern a|dw a-$$, a-$
-extern a|dq a-$
-extern a|db a|dw a+3
-extern a|mov al,a
-extern a|mov ax,a
+~coff-distance[win64] extern a|dq a-$
+~coff-narrow[win64] extern a|db a|dw a+3
+~coff-narrow[win64] extern a|mov al,a
+~coff-narrow[win64] extern a|mov ax,a
 extern a|mov byte [a], 5
 extern a|add rax, a
 extern a|push a
-extern a|push word a
+~coff-narrow[win64] extern a|push word a
 extern a|mov eax, [rax+a]
-extern a|jmp short a
-extern a|jo short a
+~coff-distance[coff,win32,win64] extern a|jmp short a
+~coff-distance[coff,win32,win64] extern a|jo short a
 extern a|mov eax,[rel a+4], 
 extern a|mov dword [rel a+4], 5
 ~sym-addend[elf32] extern a|dd a wrt ..got, a+2 wrt ..sym
@@ -912,7 +912,7 @@ global a:,b|a:|b:
 ;; func isn't function.
 ~type-func global e:func|e
 ~type-func global e:func|e:
-global e:function|e
+~coff-manual[win32,win64] global e:function|e
 ~type-func global e:func|e: nop
 ~type-func global e:func|nop|e
 ~type-func global e:func|e nop
@@ -989,8 +989,8 @@ common c 4|global c:object
 a: nop|required a
 required a|a: nop
 a: nop|extern a:weak
-a: nop|extern a:function
-extern a:function|a: nop
+~coff-manual[win32,win64] a: nop|extern a:function
+~coff-manual[win32,win64] extern a:function|a: nop
 extern a:weak|a: nop
 a: nop|static a|extern a
 static a|a: nop|extern a
@@ -1045,12 +1045,12 @@ global b|global b|b:
 [warning -reloc-abs]|extern e|dd e|dd e-$
 [warning -reloc-abs-dword]|extern e|dd e|dd e-$|dq e
 ^extern e|[warning push]|[warning -reloc]|dd e|[warning pop]|dd e
-x: mov eax,x|db x|dw x|dd x|dq x|mov rax,x|mov eax,[abs x]|mov eax,[rel x]|mov rax,[qword abs x]
+~coff-narrow[win64] x: mov eax,x|db x|dw x|dd x|dq x|mov rax,x|mov eax,[abs x]|mov eax,[rel x]|mov rax,[qword abs x]
 extern x|call x|jmp x|mov eax,[rel x]|dd x-$|dq x-$|db x-$|dw x-$
 extern e|call e wrt ..plt|mov rax,[rel e wrt ..got]|dq e wrt ..sym|dd e wrt ..sym
 extern e|times 3 dd e|dd e,e|dd e, 5, e|mov dword [abs e], e|mov dword [rel e], e
 extern e|bits 32|call e|mov eax,[e]|bits 16|jmp e|mov ax,[e]|call dword e
-x: call x|call y|section .data|y: jmp x|jz x|loop x|dd x-$
+~coff-distance[coff,win32,win64] x: call x|call y|section .data|y: jmp x|jz x|loop x|dd x-$
 %macro m 1|dd %1|%endmacro|extern e|m e
 ;lines bin
 ;; symbols of other files that cancel out, and types
@@ -1058,7 +1058,7 @@ extern x|a: dd x==a
 extern x|a: dd x-x
 extern x|a: dd x-x+1
 a: nop|extern a:weak
-a: nop|extern a:function
+~coff-manual[win32,win64] a: nop|extern a:function
 extern a:weak
 common a 4
 ;lines bin,elf64
@@ -1072,26 +1072,26 @@ extern x|align 8|db (x-x)
 extern x|x: nop|dd x
 extern x|nop
 extern a:foo|nop
-global a:function|a: nop
-a: nop|global a:function
+~coff-manual[win32,win64] global a:function|a: nop
+~coff-manual[win32,win64] a: nop|global a:function
 global a:data hidden|a: nop
-static a:function|a: nop
+~coff-manual[win32,win64] static a:function|a: nop
 common a 4:8
 required a:weak|nop
 extern a:|nop
 extern x|b equ x
-extern x|b equ x|dd b
+~coff-equ[coff,win32,win64] extern x|b equ x|dd b
 extern x|b equ x|dd b-x
 extern x|b equ x-x|dd b
 extern x|dd x,x,x+1
-extern x|db x
-extern x|dw x+1
+~coff-narrow[win64] extern x|db x
+~coff-narrow[win64] extern x|dw x+1
 extern x|jmp x
 extern x|call x
-extern x|jmp short x
+~coff-distance[coff,win32,win64] extern x|jmp short x
 extern x|mov ax,[x]
 extern x|mov ax,[x+a]|a:
-extern x|mov al, x
+~coff-narrow[win64] extern x|mov al, x
 extern x|dd x-$
 extern x|dd $-x
 extern x|dd x*2
@@ -1106,13 +1106,13 @@ extern x|bits 64|mov rax,[rel x]
 extern x|bits 64|mov rax,[rel x-x]
 extern x|section .bss|resb 1|section .text|dd x-x
 extern x:function|nop
-extern x:function|dd x
-extern x:function|dd x-x
+~coff-manual[win32,win64] extern x:function|dd x
+~coff-manual[win32,win64] extern x:function|dd x-x
 ;lines elf64
 ;; equ for other files' symbols
 ~global-equ extern x|global b|b equ x+5
 ~global-equ extern x|global b|b equ x+5|dd b
-extern x|b equ x+5|dd b
+~coff-equ[coff,win32,win64] extern x|b equ x+5|dd b
 common z 8|b equ z+4
 extern x|b equ x-$
 section .data|a: dd 1|section .text|b equ a|c equ a+4
@@ -1158,7 +1158,7 @@ times .a-$$ nop|.a: nop|s: nop
 %warning foo|.a: nop|%warning bar|s: nop
 .a: nop|%if $-$$ > 0|nop|%endif|jmp s|times 130 nop|%if $-$$ > 131|nop|%endif|s: nop
 .: nop|s: nop
-global .:function|.: nop|s: nop
+~coff-manual[win32,win64] global .:function|.: nop|s: nop
 ~takes-more .a: nop|foo: foo2: nop
 jmp .a|.a: jmp .b|.b: ret|x: jmp .b|.b: ret
 jmp .a|.a: jmp .b|.b: ret|x: jmp .c|.c: ret
@@ -1185,7 +1185,7 @@ mov ax, .a|x: nop|.a equ 5
 .a: nop|%if $-$$ > 0|nop|%endif|jmp s|times 130 nop|%if $-$$ > 131|nop|%endif|s: nop|dd .a
 %warning one|jmp s|times 130 nop|%if $-$$ > 132|nop|%warning two|%endif|.a: nop|%warning three|s: nop|dd .a
 %warning one|.a: nop|%if .a|nop|%endif|%warning two|b: nop
-x equ .a|.a: nop|b: nop|dw x
+~coff-narrow[win64] x equ .a|.a: nop|b: nop|dw x
 .a: nop|..@z: nop|..@z.b: nop
 db .a - $$|.a: nop|b:|db .a-$$
 .a: nop|b equ 5|b.c equ 6|dw b.a

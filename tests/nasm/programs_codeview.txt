@@ -1,0 +1,62 @@
+=== in two files win64
+;options -g
+section .text
+nop
+%include "i.inc"
+a: ret
+%include "i.inc"
+%include "j.inc"
+;file i.inc: nop\ncli\n
+;file j.inc: nop\nb: ret\nsection .data\nc: dq a\n
+=== in two files win32
+;options -g
+section .text
+nop
+%include "i.inc"
+a: ret
+%include "i.inc"
+%include "j.inc"
+;file i.inc: nop\ncli\n
+;file j.inc: nop\nb: ret\nsection .data\nc: dq a\n
+=== data in another file win64
+;options -g
+section .text
+nop
+section .data
+%include "dat.inc"
+;file dat.inc: dd 1\n
+=== data in another file win32
+;options -g
+section .text
+nop
+section .data
+%include "dat.inc"
+;file dat.inc: dd 1\n
+=== data in a file before the code win64
+;options -g
+section .data
+%include "dat.inc"
+section .text
+nop
+;file dat.inc: dd 1\n
+=== data in a file before the code win32
+;options -g
+section .data
+%include "dat.inc"
+section .text
+nop
+;file dat.inc: dd 1\n
+=== no code win64
+;options -g
+section .text
+section .data
+dd 2
+%include "dat.inc"
+;file dat.inc: dd 1\n
+=== no code win32
+;options -g
+section .text
+section .data
+dd 2
+%include "dat.inc"
+;file dat.inc: dd 1\n

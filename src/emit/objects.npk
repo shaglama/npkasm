@@ -1,0 +1,183 @@
+// What the writers of object files have in common: which of the source's
+// sections are written and in what order, where each symbol is, what it's
+// called in the file, and which relocations belong to a section.
+
+mod:objects;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../contracts/formats.npk".*;
+use "../source/intern.npk".*;
+use "../source/diag.npk".*;
+use "../pp/expr_eval.npk".*;
+use "../parse/expr.npk".*;
+use "../layout/data_bytes.npk".*;
+use "./bytes.npk".*;
+
+// --- symbols -----------------------------------------------------------------
+
+#[derive(Copy)]
+pub enum:Whereabouts = {
+    Nowhere;        // it isn't in the table: nothing defines it, and no code needs it
+    Outside;        // another file has it
+    Number;
+    InSection;
+    Common;         // `value` is its alignment, or 0
+};
+
+#[derive(Copy)]
+pub struct:SymPlace = { Whereabouts:at; SecId:sec; uint64:value; };
+
+pub func:symbol_place = SymPlace(Session->:s, SymId:id) never fails {
+    AsmSym:sym = s.syms[id.i];
+    SymPlace:p = SymPlace{ at: Whereabouts.Nowhere, sec: NO_SEC, value: 0u64 };
+    if (sym.kind == SymKind.LabelSym || sym.kind == SymKind.EquSym) {
+        bool:label = sym.kind == SymKind.LabelSym;
+        ExprId:value = is (label) : raw sym_node(s, id, sym.defined_at) : sym.equ;
+        Value:v = raw eval_expr(s, value, sym.sec, sym.value);
+        // An equ that stands for another file's symbol is one nobody defines, as in NASM.
+        bool:here = v.class == ValueClass.Sec || v.class == ValueClass.Abs;
+        p.value = is (here) : v.bits : 0u64;
+        p.sec = v.sec;
+        if (v.class == ValueClass.Sec) { p.at = Whereabouts.InSection; }
+        else if (v.class == ValueClass.Abs) { p.at = Whereabouts.Number; }
+        else if (sym.bind != 0u8) {
+            drop err(s, sym.defined_at, EXP_CLASSES, raw name_of(s, sym.name) + " depends on another symbol, so it can't be global");
+        } else { p.at = Whereabouts.Outside; }
+    } else if (sym.kind == SymKind.CommonSym) {
+        p.at = Whereabouts.Common;
+        p.value = sym.common_align =>! uint64;
+    } else if (sym.kind == SymKind.ExternSym && (sym.said & (SAID_USED | SAID_REQUIRED)) != 0u8) { p.at = Whereabouts.Outside; }
+    pass p;
+};
+
+// A name as the symbol table shows it, with what [gprefix] and its kin put
+// around it. NASM's table has a common symbol among the local ones there.
+pub func:full_name = string(Session->:s, AsmSym:sym) never fails {
+    bool:outer = sym.kind != SymKind.CommonSym && (sym.bind != 0u8 || (sym.said & SAID_STATIC) != 0u8);
+    StrId:head = is (outer) : s.global_prefix : s.local_prefix;
+    StrId:tail = is (outer) : s.global_suffix : s.local_suffix;
+    if (head.i == 0i64 && tail.i == 0i64) { pass raw name_of(s, sym.name); }
+    pass raw name_of(s, head) + raw name_of(s, sym.name) + raw name_of(s, tail);
+};
+
+// For debug information, by symbol: how many bytes an element of the data has
+// that a label stands in front of, or 0. It's the last label before a line that
+// writes or reserves some, whatever is between them. The sizes of do and dy are
+// NASM's, 32 and 64, and dz has none. `numbers` says whether an equ that's a
+// plain number counts as a label, which gets nothing then but takes the place of the one before.
+pub func:label_sizes = List<int64>(Session->:s, bool:numbers) never fails {
+    List<int64>:sizes = raw list_init::<int64>(s.syms.count);
+    for (int64:i in 0i64...s.syms.count) { drop list_push(@sizes, 0i64); discard(i); }
+    SymId:label = NO_SYM;
+    for (int64:i in 1i64...s.stmts.count) {
+        Stmt:st = s.stmts[i];
+        if (st.label.i != 0i64 && (numbers || s.syms[st.label.i].kind == SymKind.LabelSym || (raw symbol_place(s, st.label)).at == Whereabouts.InSection)) {
+            label = st.label;
+        }
+        int64:size = is (st.kind == StmtKind.AlignStmt) : (is (st.elem_size % PAD_ONLY == PAD_ZEROS) : 1i64 : 0i64) : st.elem_size;
+        bool:data = st.kind == StmtKind.DataStmt || st.kind == StmtKind.ResStmt || st.kind == StmtKind.FillStmt;
+        if (label.i == 0i64 || size == 0i64 || (!data && st.kind != StmtKind.AlignStmt)) { continue; }
+        // What `times 0` leaves out doesn't count, though `resb 0` does.
+        if (data && st.times.i != 0i64 && (raw critical(s, st.times, st.sec, st.offset, st.loc)) == 0i64) { continue; }
+        bool:big = st.kind == StmtKind.DataStmt && size >= 16i64;
+        sizes[label.i] = is (big) : (is (size == 64i64) : 0i64 : size * 2i64) : size;
+        label = NO_SYM;
+    }
+    pass sizes;
+};
+
+// --- sections ----------------------------------------------------------------
+
+// Which sections are written: every one the source named, and the unnamed
+// .text once something stands in it or a symbol is counted from it. A space
+// that `absolute` or struc opened never is.
+func:kept_sections = List<bool>(Session->:s) never fails {
+    List<bool>:kept = raw list_init::<bool>(s.sections.count);
+    for (int64:i in 0i64...s.sections.count) {
+        drop list_push(@kept, s.sections[i].base.i == 0i64 && (s.sections[i].named || s.sections[i].size > 0u64));
+    }
+    for (int64:k in 0i64...s.sym_order.count) {
+        AsmSym:sym = s.syms[s.sym_order[k].i];
+        if (sym.kind == SymKind.LabelSym && s.sections[sym.sec.i].base.i == 0i64) { kept[sym.sec.i] = true; }
+        if (sym.kind == SymKind.EquSym && !kept[sym.sec.i]) {
+            Value:v = raw eval_expr(s, sym.equ, sym.sec, sym.value);
+            if (v.class == ValueClass.Sec) { kept[v.sec.i] = true; }
+        }
+    }
+    kept[0i64] = false;
+    pass kept;
+};
+
+// Those sections in the order the source names them; a .text it never named
+// comes last (doc 03 s.4.2).
+pub func:written_sections = List<int64>(Session->:s) never fails {
+    List<bool>:kept = raw kept_sections(s);
+    List<int64>:by_order = raw list_init::<int64>(s.order_counter + 1i64);
+    for (int64:i in 0i64...s.order_counter) { drop list_push(@by_order, 0i64); discard(i); }
+    for (int64:i in 0i64...s.sections.count) { if (s.sections[i].order >= 0i64) { by_order[s.sections[i].order] = i; } }
+    for (int64:i in 1i64...s.sections.count) { if (s.sections[i].order < 0i64) { drop list_push(@by_order, i); } }
+    List<int64>:written = raw list_init::<int64>(s.sections.count);
+    for (int64:k in 0i64...by_order.count) { if (kept[by_order[k]]) { drop list_push(@written, by_order[k]); } }
+    pass written;
+};
+
+// --- relocations --------------------------------------------------------------
+
+// The fixups by section, each section's in the order they were made: those of
+// section i are sorted[from[i]] to sorted[to[i]], without the last.
+pub struct:FixupOrder = { List<int64>:sorted; List<int64>:from; List<int64>:to; };
+
+pub func:fixup_order = FixupOrder(Session->:s) never fails {
+    List<int64>:count = raw list_init::<int64>(s.sections.count);
+    for (int64:i in 0i64...s.sections.count) { drop list_push(@count, 0i64); discard(i); }
+    for (int64:i in 0i64...s.fixups.count) { count[s.fixups[i].sec.i] += 1i64; }
+    List<int64>:from = raw list_init::<int64>(s.sections.count);
+    List<int64>:to = raw list_init::<int64>(s.sections.count);
+    int64:before = 0i64;
+    for (int64:i in 0i64...s.sections.count) {
+        drop list_push(@from, before);
+        drop list_push(@to, before);
+        before += count[i];
+    }
+    List<int64>:sorted = raw list_init::<int64>(s.fixups.count);
+    for (int64:i in 0i64...s.fixups.count) { drop list_push(@sorted, 0i64); discard(i); }
+    for (int64:i in 0i64...s.fixups.count) {
+        int64:sec = s.fixups[i].sec.i;
+        sorted[to[sec]] = i;
+        to[sec] += 1i64;
+    }
+    pass FixupOrder{ sorted: move(sorted), from: move(from), to: move(to) };
+};
+
+// What stands in the field of a relocation whose number to add is `addend`,
+// `off` bytes into its section. A distance is counted from the field in the
+// relocations npkasm makes; formats count it from elsewhere.
+func:in_field = int64(Session->:s, AsmRelocKind:kind, uint64:off, int64:addend) never fails {
+    bool:distance = kind == AsmRelocKind.Pc32;
+    if (!distance) { pass addend; }
+    if (s.opt.format == OutFormat.Win32 || s.opt.format == OutFormat.Win64) { pass addend +% 4i64; }     // from the field's end
+    if (s.opt.format == OutFormat.Coff) { pass addend -% (off =>! int64); }     // from the section's start
+    pass addend;
+};
+
+// Puts the addends into the fields, for a format that has them there.
+pub func:fill_addends = NIL(Session->:s) never fails {
+    if (!(raw adds_in_place(s.opt.format))) { pass NIL; }
+    for (int64:i in 0i64...s.fixups.count) {
+        Fixup:f = s.fixups[i];
+        if (s.sections[f.sec.i].sec_type == 8i64) { continue; }
+        // DJGPP's linker takes a common symbol's size off again.
+        if (s.opt.format == OutFormat.Coff && f.sym.i != 0i64 && s.syms[f.sym.i].kind == SymKind.CommonSym) { f.addend = f.addend +% (s.syms[f.sym.i].value =>! int64); }
+        drop set_bytes(@s.sections[f.sec.i].bytes, f.off =>! int64, (raw in_field(s, f.kind, f.off, f.addend)) =>! uint64, raw reloc_width(f.kind));
+    }
+    for (int64:i in 0i64...s.aux_fixups.count) {
+        AuxFixup:f = s.aux_fixups[i];
+        drop set_bytes(@s.aux_sections[f.aux_sec].bytes, f.off =>! int64, (raw in_field(s, f.kind, f.off, f.addend)) =>! uint64, raw reloc_width(f.kind));
+    }
+    pass NIL;
+};

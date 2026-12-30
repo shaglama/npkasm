@@ -1,13 +1,13 @@
 ;lines elf32,elfx32
 ;; relocations: the kinds, their addends, and what 32-bit addresses can't have
-extern e|global g|section .text|g: mov eax,[e]|call e|jmp g|call e+4|mov eax,g+3|section .data|x: dd g, e, e+5, x|dw e|db e|dq e|dd e-$|section .init_array|dd g|foo equ 5|section .note|db 1
+~coff-distance[win64] extern e|global g|section .text|g: mov eax,[e]|call e|jmp g|call e+4|mov eax,g+3|section .data|x: dd g, e, e+5, x|dw e|db e|dq e|dd e-$|section .init_array|dd g|foo equ 5|section .note|db 1
 extern e|global g|section .text|g: mov eax,[e wrt ..got]|call e wrt ..plt|add ebx,_G wrt ..gotpc|dd e wrt ..sym,g wrt ..sym|extern _G
 global g|g: lea eax,[g wrt ..gotoff]
 extern e|dq e-5
 extern e|dq e-5|dd e|section b pointer|dd 1
-global a|a: nop|dw a-5
+~coff-narrow[win64] global a|a: nop|dw a-5
 dq x-$|x:
-extern e|dq e-$
+~coff-distance[win64] extern e|dq e-$
 extern e|dt e
 extern e|do e
 extern e|dq e wrt ..got
@@ -28,24 +28,24 @@ extern e|dd e-$ wrt ..plt
 extern e|dd e-$ wrt ..got
 extern e|dd e-$ wrt ..gotpc
 extern e|dd e-$ wrt ..sym
-~tls-type[elfx32] extern e|dd e-$ wrt ..gottpoff
+~tls-type[elf64,elfx32] extern e|dd e-$ wrt ..gottpoff
 extern e|dd e-$ wrt ..gotoff
 extern e|dw e-$ wrt ..plt
 extern e|dd e+1-$ wrt ..plt
 extern e|call e+4 wrt ..plt
 extern e|call e wrt ..sym
-~wrt-distance[elfx32] extern a|nop|dd a-$ wrt ..got
+~wrt-distance[elf64,elfx32] extern a|nop|dd a-$ wrt ..got
 extern a|nop|dd a-$$ wrt ..got
 extern a|nop|dd a+1-$ wrt ..gotpc
-~wrt-here[elfx32] section x|dd 1|a: dd 1|section .text|dd a-$ wrt ..plt
+~wrt-here[elf64,elfx32] section x|dd 1|a: dd 1|section .text|dd a-$ wrt ..plt
 extern e|bits 64|mov rax,e
 bits 64|x: mov rax,x
 bits 64|extern e|mov eax,[rel e]
 bits 64|extern e|mov eax,[abs e]
-~tls-type[elfx32] bits 64|extern e|mov rax,[rel e wrt ..gottpoff]
+~tls-type[elf64,elfx32] bits 64|extern e|mov rax,[rel e wrt ..gottpoff]
 bits 64|extern e|mov rax,[rel e wrt ..got]
 extern e|dd e wrt ..gottpoff
-extern e|jmp short e
+~coff-distance[coff,win32,win64] extern e|jmp short e
 extern e|bits 16|jmp e|mov ax,e
 ~sym-addend[elf32] extern a|dd a+2 wrt ..sym
 ~sym-addend[elf32] extern a|mov eax,a+2 wrt ..sym
@@ -91,7 +91,7 @@ extern a|dd a+2 wrt ..got
 extern a|dq a+2 wrt ..got
 extern a|default rel|mov eax,[a+2 wrt ..got]
 extern a|mov eax,[ebx+a+2 wrt ..got]
-extern a|dd a+2 wrt ..sym
+~sym-addend[elf32] extern a|dd a+2 wrt ..sym
 ~wrt-here global a|a: nop|b: nop|dd b wrt ..sym
 %pragma preproc sane_empty_expansion|section foo,|nop
 ;lines elf64 -g
