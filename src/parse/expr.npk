@@ -500,7 +500,7 @@ func:parse_primary = Part(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop
     if (t.text_len == 3i64 && raw text_reads_ci(s, t.text_off, 3i64, "ptr") && !t.escaped) { drop err(s, t.loc, SYN_PTR, ""); }
     int64:kw = raw keyword(s, t);
     if (kw == KW_SEG) {
-        drop err(s, t.loc, REL_REFUSED, "neither format has segments");
+        drop err(s, t.loc, REL_REFUSED, "this format has no segments");
         pass raw parse_unary(s, toks, pos, stop);
     }
     if (raw never_name(kw)) {

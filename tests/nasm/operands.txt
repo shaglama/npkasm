@@ -92,9 +92,9 @@ org 0x100|nop|x: dd -x+x
 {pt} mov eax,1
 {pt} call $
 {pt} ret
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack jz $
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack mov eax,1
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack ret
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack jz $
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack mov eax,1
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack ret
 ~notrack bits 32|notrack jmp eax
 ~notrack bits 32|notrack call eax
 ~notrack bits 32|notrack jmp [eax]
@@ -377,7 +377,7 @@ bits 64|lea ax, near dword 5
 mov rax,rel [x]|x:
 mov rax,rel rbx
 jmp abs x|x:
-~branch-number[elf64,elfx32] call abs 5
+~branch-number[elf64,elfx32] ~aout-distance[as86] call abs 5
 push abs 4
 db abs 4
 mov eax,abs
@@ -413,23 +413,23 @@ jmp to x|x:
 movaps to xmm0,xmm1
 mov rax,far rbx
 add rax,far 5
-jmp abs 5
-~branch-number[elf64,elfx32] jmp abs dword 5
-jmp strict abs 5
-jmp abs strict 5
-^jmp abs 0x123456789abcdef0
-~branch-number[elf64,elfx32] bits 32|jmp abs 5
-cpu x64|jmp abs 5
+~aout-distance[as86] jmp abs 5
+~branch-number[elf64,elfx32] ~aout-distance[as86] jmp abs dword 5
+~aout-distance[as86] jmp strict abs 5
+~aout-distance[as86] jmp abs strict 5
+^~aout-distance[as86] jmp abs 0x123456789abcdef0
+~branch-number[elf64,elfx32] ~aout-distance[as86] bits 32|jmp abs 5
+~aout-distance[as86] cpu x64|jmp abs 5
 jmp far abs 5
-~branch-number[elf64,elfx32] ~coff-distance[coff,win32,win64] jmp short abs 5
-jmp abs near 5
-jmp near abs 5
-~branch-number[elf64,elfx32] bnd jmp abs 5
-^~notrack[elf32,elf64,elfx32,coff,win64,macho32,macho64] notrack jmp abs 5
-~branch-number[elf64,elfx32,win64,macho64] a32 jmp abs 5
-~o16-branch[elf64,elfx32,coff,win64,macho64] ~branch-number[elf32,macho32] o16 jmp abs 5
+~branch-number[elf64,elfx32] ~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] jmp short abs 5
+~aout-distance[as86] jmp abs near 5
+~aout-distance[as86] jmp near abs 5
+~branch-number[elf64,elfx32] ~aout-distance[as86] bnd jmp abs 5
+^~notrack[elf32,elf64,elfx32,coff,win64,macho32,macho64,aout,aoutb] ~aout-distance[as86] notrack jmp abs 5
+~branch-number[elf64,elfx32,win64,macho64] ~aout-distance[as86] a32 jmp abs 5
+~o16-branch[elf64,elfx32,coff,win64,macho64] ~branch-number[elf32,macho32,aout,aoutb] ~aout-distance[as86] o16 jmp abs 5
 ~takes-more[macho64] jmp abs $
-jmp abs x-$|x:
+~aout-distance[as86] jmp abs x-$|x:
 cpu 8086|jmpabs 5
 cpu 8086|jmpabs near 5
 cpu 8086|jmpabs qword 5
@@ -1154,24 +1154,24 @@ cs strict jz $
 {pn} {pt} jz $
 ~takes-more {pn} notrack jz $
 {pn} strict jz $
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack lock jz $
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack rep jz $
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack repe jz $
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack lock jz $
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack rep jz $
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack repe jz $
 ~repne-jcc notrack repne jz $
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack bnd jz $
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack nobnd jz $
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack xacquire jz $
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack xrelease jz $
-^~notrack[elf32,coff,win32,macho32] notrack a16 jz $
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack a32 jz $
-^~notrack[elf32,coff,win32,win64,macho32,macho64] ~o16-branch[elf64,elfx32] notrack o16 jz $
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack o32 jz $
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack wait jz $
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack es jz $
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack cs jz $
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack {pt} jz $
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack {pn} jz $
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack strict jz $
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack bnd jz $
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack nobnd jz $
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack xacquire jz $
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack xrelease jz $
+^~notrack[elf32,coff,win32,macho32,aout,aoutb,as86] notrack a16 jz $
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack a32 jz $
+^~notrack[elf32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] ~o16-branch[elf64,elfx32] notrack o16 jz $
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack o32 jz $
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack wait jz $
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack es jz $
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack cs jz $
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack {pt} jz $
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack {pn} jz $
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack strict jz $
 strict lock jz $
 strict rep jz $
 strict repe jz $
@@ -1443,8 +1443,8 @@ rep add eax,ebx
 repne add eax,ebx
 rep movsb
 repne movsb
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack nop
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack jmp $
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack nop
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack jmp $
 bits 32|{pt} jz $
 wait add eax,ebx
 o16 nop
@@ -1816,7 +1816,7 @@ extern e|dy e
 ~coff-narrow[win64] extern e|mov ax, e
 ~coff-narrow[win64] extern e|push byte e
 ~coff-narrow[win64] extern e|mov word [rel e], e
-~coff-distance[coff,win32,win64] extern e|jmp short e
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] extern e|jmp short e
 ~byte-disp extern e|mov rax, [byte rbx+e]
 extern e|mov rax, [abs e wrt ..got]
 extern e|mov rax, [rbx+e wrt ..got]

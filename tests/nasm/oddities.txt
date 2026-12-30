@@ -265,7 +265,7 @@ mov eax,%1
 %line 1 "a
 section h,$
 section .h $
-^[elf32,coff,win32,macho32] section .bss|cell resq 8|dq cell
+^[elf32,coff,win32,macho32,aout,aoutb,as86] section .bss|cell resq 8|dq cell
 ;lines elf64
 and r8,9,
 push rax,
@@ -283,7 +283,7 @@ common i`` 4
 common i' 4
 extern a,
 static a b
-global e:f
+~type-words[aout,aoutb] global e:f
 global e:data (f)
 global e:data (f)|e:
 global e:function f

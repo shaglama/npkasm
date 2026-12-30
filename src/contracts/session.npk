@@ -167,6 +167,8 @@ pub struct:AsmSym = {
     Loc:defined_at;
 };
 
+pub fixed uint8:VIS_WRONG     = 0FFhexu8;  // a `vis` for something behind the name that the format hasn't got
+
 pub fixed uint8:SAID_GLOBAL   = 1u8;
 pub fixed uint8:SAID_STATIC   = 2u8;
 pub fixed uint8:SAID_EXTERN   = 4u8;

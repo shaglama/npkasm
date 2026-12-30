@@ -85,17 +85,17 @@ section .bss|resb 5|x: resb 1|section .data|dd 1|y:|section .text|dd x-$, y-$
 section .text|nop|section .data|x: dd x-$, $-x|dd x-$$
 extern e|dd e-$, e+5-$|x: dd e-x|dd $-e
 extern e|dw e-$
-~coff-distance[coff,win32,win64] extern e|db e-$
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] extern e|db e-$
 ~coff-distance[win64] extern e|dq e-$
 ~coff-distance[win64] section .data|x: dd 1|section .text|dq x-$
-~coff-distance[coff,win32,win64] extern e|jmp short e
-~coff-distance[coff,win32,win64] extern e|loop e
-~coff-distance[coff,win32,win64] extern e|jecxz e
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] extern e|jmp short e
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] extern e|loop e
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] extern e|jecxz e
 x: jmp short x|loop x
-~branch-number[elf64,elfx32] e equ 5|jmp e|call e
-~branch-number[elf64,elfx32] e equ 3|f equ 9|jmp 5|jmp 9|jmp 100
-~branch-number[elf64,elfx32] struc q|.a: resb 5|.b: resb 1|endstruc|jmp 5
-~branch-number[elf64,elfx32] e equ 5|f equ 5|jmp 5
+~branch-number[elf64,elfx32] ~aout-distance[as86] e equ 5|jmp e|call e
+~branch-number[elf64,elfx32] ~aout-distance[as86] e equ 3|f equ 9|jmp 5|jmp 9|jmp 100
+~branch-number[elf64,elfx32] ~aout-distance[as86] struc q|.a: resb 5|.b: resb 1|endstruc|jmp 5
+~branch-number[elf64,elfx32] ~aout-distance[as86] e equ 5|f equ 5|jmp 5
 extern e|times 3 call e|section .data|times 2 dd e-$
 a: nop|a.b: nop|call a.b|call a+1
 default rel|section .data|x: dd 1|section .text|lea eax,[x]|mov eax,[x+2]
@@ -145,7 +145,7 @@ extern e|mov eax,e|mov eax,[e]|lea eax,[e+8]|push e
 extern e|dq e
 section .data|a: dd 1|b: dd 2|section .text|t: dd a, b, a+4, a+7, b+100, a-5
 section .data|dd 1|b: dd 2|section .text|dd b+3, b-3|dd $, $$
-~negated-label[elf64,elfx32] extern e|jmp 5|call e|dd 5-$
+~negated-label[elf64,elfx32] ~aout-distance[as86] extern e|jmp 5|call e|dd 5-$
 extern e|mov byte [e],1|mov dword [e+8],1|mov eax,[ebx+e]
 extern e|mov eax,[e wrt ..tlvp]|mov eax,[e+4 wrt ..tlvp]
 extern e|dd e wrt ..tlvp

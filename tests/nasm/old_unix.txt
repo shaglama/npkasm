@@ -1,0 +1,106 @@
+;lines aout,aoutb,as86
+;; the three sections, filled up in a.out, and .bss behind .data
+nop
+section .data|db 1|section .text|db 1,2,3|section .bss|resb 5
+~coff-narrow[win64] section .bss|resb 1|x: resb 1|section .data|db 1|y: dw x, y|section .text|dw x, y
+~coff-narrow[win64] section .bss|resb 300|a: resb 2|section .data|dw a
+section .bss|a:|section .data|b:|section .text|c:
+section .bss|db 1
+section .text|align 8|nop|align 8|nop|section .data|align 4|db 1|align 4|db 2|section .bss|alignb 8|resb 1|alignb 8|resb 1
+section .rodata|nop
+section foo|nop
+section .text align=16|nop
+section .data foo|nop
+section .text|nop|section .data|nop|section .text|cli|[section .bss]|resb 2|__SECT__|sti
+nop|resb 3|nop
+times 64 nop|times 65 nop|section .data|times 128 db 1|times 200 db 2
+org 5|nop
+;; symbols
+global f,d|extern e|section .text|f: nop|x: nop|section .data|d: dd f, x, e, d+1|k equ 5|section .bss|b: resb 5
+extern unused|global never|nop
+global k,b|k equ 5|b equ x+1|x: nop|section .data|m equ $|dd b, k, m
+k equ 300|j equ 70000|h equ -1|z equ 0|global k|nop
+common c 4|common b 0|common d 256|common g 70000|dd c, b, d, g+4
+common c 4:4|nop
+static s|s: nop|a:|.x: nop
+~coff-manual[win32,win64] global a:function|a:
+global a:data|section .data|a: dd 1
+global a:|a:
+~type-func[elf32,elf64,elfx32] global a:func|a:
+global a:object|a:
+global a:notype|a:
+global a:function hidden|a:
+global a:weak|a:
+~coff-manual[win32,win64] global a:function, b|a:|b:
+global a:foo|a:
+extern a:function|nop
+~coff-manual[win32,win64] extern a:function|call a
+extern a:foo|nop
+~coff-manual[win32,win64] a: nop|extern a:function
+[gprefix _]|global main|extern puts|main: call puts|loc: ret
+struc q|.a: resb 5|.b: resb 1|endstruc|dw q.b
+;; relocations, and what stands in their fields
+~coff-narrow[win64] a: nop|b: dw a, b, b+1|dd a, b
+~coff-narrow[win64] extern e|dw e, e+5, e-1, e+127, e+128, e+255, e+256, e+300|dd e, e-1, e+70000|db e, e+3
+extern e|dw e-$, e-$+4|dd e-$, e-$+4, e+4-$
+extern e|call e|jmp e|jz near e|call e+3|jmp e-1
+~coff-narrow[win64] extern e|mov eax,[e]|mov eax,e|mov ax,e|push e|mov byte [e],1|mov [e+4],eax
+section .data|x: dw 1|section .text|nop|call x|dw x-$, x, x+3|dd x-$, x-$$
+section .bss|b: resb 3|c: resw 1|section .data|dw 1,2|section .text|nop|t: dw b,c,c+1,t|dd b,t|db t|call t|call b|dw b-$|dd c-$,t
+~coff-narrow[win64] extern e|section .text|dw 1|dw e|dw 2|section .data|dw e|dd e|dw e|db e
+~coff-narrow[win64] extern e|times 3 dw e|times 2 call e
+extern e|dq e
+~coff-distance[win64] extern e|dq e-$
+extern e|dt e
+x: jmp short x|loop x|call x|dw $-x, x-$
+section .data|e: db 1|d: dd d-$, e|extern z|dw z-$|dd z+4-$
+~aout-distance extern e|db e-$
+~aout-distance extern e|jmp short e
+~aout-distance extern e|loop e
+~aout-distance section .data|d: dd 1|section .text|jmp short d
+extern e|dd e wrt ..foo
+~coff-seg[win64] extern e|mov ax,seg e
+global a|a: nop|global b|b: nop|call a|dd a
+;lines as86
+..start: nop
+nop|..start:|nop
+jmp ..start|..start: nop
+extern ..start|call ..start
+~takes-more ..start: nop|global ..start
+~aout-distance jmp 5|nop
+~aout-distance dw 5-$|nop
+~as86-size section .bss|resb 70000
+section .bss|resb 65535
+times 65535 db 0
+~coff-narrow[win64] extern a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,aa,ab,ac,ad,ae,af|%assign i 0|%rep 260|extern e%[i]|dw e%[i]|%assign i i+1|%endrep|dw e259+1|dd e0+1, e255, e256-1
+;lines aout,aoutb
+..start: nop
+~negated-label[elf64,elfx32] jmp 5|call 5|mov eax,[5]|dd 5-$
+bits 16|extern e|mov ax,e|jmp e|jz e|call e
+;lines aout
+global a:function 4|a:
+global a:data (b-a)|a: dd 1|b:
+extern e|dd e wrt ..got
+~dotdot-extern extern ..got|nop
+;lines aoutb
+global a:function 4|a: nop
+global a:data (b-a), b|section .data|a: dd 1,2|b:
+~wrt-here[elf32] extern e, _GLOBAL_OFFSET_TABLE_|f: nop|call e wrt ..plt|mov eax,[ebx+e wrt ..got]|add ebx,_GLOBAL_OFFSET_TABLE_+$$-$ wrt ..gotpc|lea eax,[ebx+d wrt ..gotoff]|section .data|d: dd e wrt ..sym, f wrt ..sym, d wrt ..gotoff, f wrt ..gotoff, d+4 wrt ..gotoff
+~wrt-distance[elf64,elfx32] extern _GLOBAL_OFFSET_TABLE_|nop|dd _GLOBAL_OFFSET_TABLE_ wrt ..gotpc|mov eax,_GLOBAL_OFFSET_TABLE_+5 wrt ..gotpc|dd _GLOBAL_OFFSET_TABLE_-$ wrt ..gotpc
+section .data|nop|a:|b:|c: dd 1|section .text|dd a+1 wrt ..gotoff, c wrt ..gotoff, c+9 wrt ..gotoff|x: dd x wrt ..gotoff
+section .data|global g|g: dd 1|a: dd 2|section .text|dd a wrt ..gotoff
+section .data|global g|g: dd 1|section .text|dd g wrt ..gotoff
+section .data|dd 1|section .text|dd $ wrt ..gotoff
+~nasm-crashes[elf32,elf64,elfx32] global f|f: dd f wrt ..sym|dd f+1 wrt ..sym|call f wrt ..plt|mov eax,[f wrt ..got]
+~nasm-crashes[elf32,elf64,elfx32] a: nop|dd a wrt ..sym|call a wrt ..plt
+extern e|dd e-$ wrt ..plt, e-$+4 wrt ..plt
+extern e|dd e wrt ..plt
+extern e|dd e-$ wrt ..got
+extern e|dd e+4 wrt ..got
+extern e|dw e wrt ..sym|db e wrt ..sym
+extern e|dd e wrt ..gotoff
+~wrt-tpoff[elf32,elf64,elfx32] extern e|dd e wrt ..tpoff
+extern e|dd e-$ wrt ..sym
+~aout-got extern e|dw e wrt ..got
+~aout-got a: nop|dd a wrt ..got
+~dotdot-extern[bin,ith,srec,coff,win32,win64,macho32,macho64] extern ..got|nop

@@ -77,7 +77,7 @@ fixed int64:OPTIONS = 72i64;
 func:opt_rows = OptRow[72]() never fails {
     pass [
         OptRow{ name: "", act: ACT_HEADING, takes: 0i64, word: "", help: "Output" },
-        OptRow{ name: "-f", act: ACT_FORMAT, takes: SHORT_ONE, word: "<format>", help: "the output format: bin (a flat binary, the default), elf64, elf32 (also elf), elfx32, win64, win32 (also win), coff (DJGPP), macho64, macho32 (also macho), ith (Intel Hex) or srec (S-records)" },
+        OptRow{ name: "-f", act: ACT_FORMAT, takes: SHORT_ONE, word: "<format>", help: "the output format: bin (a flat binary, the default), elf64, elf32 (also elf), elfx32, win64, win32 (also win), coff (DJGPP), macho64, macho32 (also macho), aout (early Linux), aoutb (the BSDs), as86 (Minix), ith (Intel Hex) or srec (S-records)" },
         OptRow{ name: "-o", act: ACT_OUTPUT, takes: SHORT_ONE, word: "<file>", help: "where to write it (default the input's name with .o, or with nothing for bin)" },
         OptRow{ name: "-l", act: ACT_LIST, takes: SHORT_ONE, word: "<file>", help: "write a listing too" },
         OptRow{ name: "-L", act: ACT_LISTFLAGS, takes: SHORT_ONE, word: "<flags>", help: "more in the listing: d sizes in decimal, e expanded lines, f .nolist macros too, F [list -] too, m macro calls, s single-line macros, + all of them" },

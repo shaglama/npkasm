@@ -6,13 +6,13 @@ global ..got|nop
 global ..got:data|nop
 static ..got|nop
 static ..foo|nop
-common ..got 4|nop
+~dotdot-extern[aout] common ..got 4|nop
 common ..foo 4|nop
-~dotdot-extern[ith,srec,coff,win32,win64,macho32,macho64] extern ..got|nop
-~dotdot-extern[ith,srec,coff,win32,win64,macho32,macho64] extern ..plt|nop
+~dotdot-extern[ith,srec,coff,win32,win64,macho32,macho64,aout,as86] extern ..got|nop
+~dotdot-extern[ith,srec,coff,win32,win64,macho32,macho64,aout,as86] extern ..plt|nop
 global ..@x|..@x: nop
-global ..sym|..sym: nop
-required ..got|nop
+~dotdot-extern[aout] global ..sym|..sym: nop
+~dotdot-extern[aout] required ..got|nop
 struc word|.a: resb 1|endstruc
 struc ax|.a: resb 1|endstruc
 struc mov|.a: resb 1|endstruc

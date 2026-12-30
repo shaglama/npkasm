@@ -620,7 +620,12 @@ func:check_symbols = NIL(Session->:s) never fails {
             drop err(s, sym.defined_at, SYN_STATIC_BIND, raw name_of(s, sym.name));
         }
         bool:used = sym.defined || (sym.kind == SymKind.ExternSym && (sym.said & SAID_USED) != 0u8);
-        if (used && (sym.said & SAID_TYPED) != 0u8) {
+        // a.out has types for the symbols that this file gives to others, `extern` or not.
+        bool:typed = (sym.said & SAID_TYPED) != 0u8 && !(raw is_aout(s.opt.format) && sym.defined && sym.vis != VIS_WRONG && (sym.said & SAID_STATIC) == 0u8);
+        if (sym.defined && sym.size_expr.i != 0i64 && s.opt.format == OutFormat.Aout) {
+            drop err(s, sym.defined_at, OUT_NOT_IN_BIN, "a symbol's size, and " + raw name_of(s, sym.name) + " has one");
+        }
+        if (used && typed) {
             drop err(s, sym.defined_at, OUT_NOT_IN_BIN, "a symbol's type, and " + raw name_of(s, sym.name) + " has one");
         }
         if (sym.size_expr.i == 0i64 || (!sym.defined && (sym.said & SAID_REQUIRED) == 0u8)) { continue; }

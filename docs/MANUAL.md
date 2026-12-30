@@ -110,6 +110,8 @@ has been deleted.
 | `coff` | An object for DJGPP, 32-bit DOS | 32 bits | `.o` |
 | `macho64` | An object for macOS on Intel processors | 64 bits | `.o` |
 | `macho32`, `macho` | An object for 32-bit programs there, up to macOS 10.14 | 32 bits | `.o` |
+| `aout`, `aoutb` | An object for Linux before 1995, or for the BSDs of that time | 32 bits | `.o` |
+| `as86` | An object for `ld86`, the linker of the 16-bit C compiler `bcc` and of Minix | 16 bits | `.o` |
 
 Each takes code of any mode after `bits`. `__?OUTPUT_FORMAT?__` is the name that `-f` was given, for `%ifidn`.
 
@@ -185,6 +187,12 @@ A section is called by its segment and its name, `section __DATA,__mine`, with 1
 | `build_version macos, 11, 0 sdk_version 14, 2` | What the program is for: `macos`, `iossimulator`, `tvossimulator` or `watchossimulator`, the oldest version it runs on, and the SDK's |
 
 The last three are also `%pragma macho subsections_via_symbols` and so on, which the other formats pass over.
+
+### Old Unix systems
+
+`aout`, `aoutb` and `as86` have the sections `.text`, `.data` and `.bss`, and no others, and nothing can stand behind their names. `aoutb` knows the
+`wrt` words of `elf32` but for thread-local variables, `global foo:function` and `global foo:data 4`; `aout` has the types without the sizes. In
+`as86` the label `..start` says where the program begins. None of them has debug information, or an address or a distance in 64 bits.
 
 ## A line of source
 
