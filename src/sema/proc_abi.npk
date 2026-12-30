@@ -88,25 +88,38 @@ func:do_proc = NIL(Session->:s, PpState->:pp) never fails {
         Tok:t = pp.line[pos];
         if (raw is_word(s, t, "saves")) {
             pos += 1i64;
+            if (pos == last || pp.line[pos].kind != TokKind.Reg) {
+                drop err(s, t.loc, MAC_SYNTAX, "saves needs a list of callee-saved registers");
+                pass NIL;
+            }
             while (pos < last) decreases last - pos {
                 Tok:r = pp.line[pos];
-                if (r.kind == TokKind.Reg) {
-                    int64:slot = raw saved_slot(Reg{ v: r.num =>! int64 });
-                    if (slot >= 0i64) { saves_mask = saves_mask | (1i64 << slot) =>! int64; }
-                    pos += 1i64;
-                    if (pos < last && pp.line[pos].kind == TokKind.Comma) { pos += 1i64; }
-                    continue;
+                if (r.kind != TokKind.Reg) { break; }
+                int64:slot = raw saved_slot(Reg{ v: r.num =>! int64 });
+                if (slot < 0i64) {
+                    drop err(s, r.loc, MAC_SYNTAX, "saves takes rbx, rbp and r12 through r15");
+                    pass NIL;
                 }
-                break;
+                saves_mask = saves_mask | (1i64 << slot) =>! int64;
+                pos += 1i64;
+                if (pos < last && pp.line[pos].kind == TokKind.Comma) {
+                    pos += 1i64;
+                    if (pos == last || pp.line[pos].kind != TokKind.Reg) {
+                        drop err(s, r.loc, MAC_SYNTAX, "saves needs a register after the comma");
+                        pass NIL;
+                    }
+                }
             }
             continue;
         }
         if (raw is_word(s, t, "locals")) {
             pos += 1i64;
-            if (pos < last && pp.line[pos].kind == TokKind.Number) {
-                locals = pp.line[pos].num =>! int64;
-                pos += 1i64;
+            if (pos == last || pp.line[pos].kind != TokKind.Number || (pp.line[pos].num =>! int64) < 0i64) {
+                drop err(s, t.loc, MAC_SYNTAX, "locals needs a nonnegative byte count");
+                pass NIL;
             }
+            locals = pp.line[pos].num =>! int64;
+            pos += 1i64;
             continue;
         }
         if (raw is_word(s, t, "nounwind")) { nounwind = true; pos += 1i64; continue; }
@@ -114,7 +127,7 @@ func:do_proc = NIL(Session->:s, PpState->:pp) never fails {
         break;
     }
     // The procedure's name stands here as a global function symbol.
-    SymId:sym = raw symbol_of(s, raw tok_name(s, name_tok));
+    SymId:sym = raw symbol_for(s, name_tok);
     if (s.syms[sym.i].defined) {
         drop err(s, name_tok.loc, SYN_REDEFINED, raw name_of(s, s.syms[sym.i].name));
     } else {
@@ -164,10 +177,19 @@ func:do_jumps_to = NIL(Session->:s, PpState->:pp) never fails {
     int64:first = s.jump_names.count;
     int64:pos = 1i64;
     int64:last = pp.line.count - 1i64;
+    if (pos == last || last % 2i64 != 0i64) {
+        drop err(s, pp.line[0i64].loc, MAC_SYNTAX, "%jumps_to needs a comma-separated list of labels");
+        pass NIL;
+    }
     while (pos < last) decreases last - pos {
         Tok:t = pp.line[pos];
-        if (t.kind == TokKind.Ident) { drop list_push(@s.jump_names, raw tok_name(s, t)); }
-        pos += 1i64;
+        if (t.kind != TokKind.Ident || (pos + 1i64 < last && pp.line[pos + 1i64].kind != TokKind.Comma)) {
+            drop err(s, t.loc, MAC_SYNTAX, "%jumps_to needs a comma-separated list of labels");
+            pass NIL;
+        }
+        // Qualify .local at the directive, while the parent label is known.
+        drop list_push(@s.jump_names, raw symbol_name(s, t));
+        pos += 2i64;
     }
     drop list_push(@s.jump_marks, s.stmts.count);
     drop list_push(@s.jump_marks, first);
@@ -179,17 +201,21 @@ func:do_callalign = NIL(Session->:s, PpState->:pp) never fails {
     drop expand_line(s, @pp.line, @pp.work);
     drop name_contexts(s, @pp.line);
     drop settle(s, @pp.line);
-    int64:n = 16i64;
-    if (pp.line.count > 2i64 && pp.line[1i64].kind == TokKind.Number) {
-        n = pp.line[1i64].num =>! int64;
+    if (pp.line.count != 3i64 || pp.line[1i64].kind != TokKind.Number || (pp.line[1i64].num =>! int64) <= 0i64) {
+        drop err(s, pp.line[0i64].loc, MAC_SYNTAX, "%callalign needs a positive byte count");
+        pass NIL;
     }
     drop list_push(@s.align_marks, s.stmts.count);
-    drop list_push(@s.align_marks, n);
+    drop list_push(@s.align_marks, pp.line[1i64].num =>! int64);
     pass NIL;
 };
 
 // This unit's directives.
 pub func:do_proc_directive = NIL(Session->:s, PpState->:pp, int64:word) never fails {
+    if ((word == PW_JUMPS_TO || word == PW_CALLALIGN) && s.in_proc.i == 0i64) {
+        drop err(s, pp.line[0i64].loc, MAC_BALANCE, "this directive belongs inside a %proc");
+        pass NIL;
+    }
     if (word == PW_PROC) { drop do_proc(s, pp); }
     if (word == PW_ENDPROC) { drop do_endproc(s, pp); }
     if (word == PW_JUMPS_TO) { drop do_jumps_to(s, pp); }
@@ -697,8 +723,9 @@ func:analyze_proc = NIL(Session->:s, ProcId:proc_id, List<uint8>->:roles, List<i
                 if (bk == 2i64 && note >= 0i64) {
                     // %jumps_to names this jump's targets.
                     for (int64:k in 0i64...s.jump_marks[note + 2i64]) {
-                        SymId:ts = raw symbol_of(s, s.jump_names[s.jump_marks[note + 1i64] + k]);
-                        int64:at = is (ts.i < (<-label_stmt).count) : (<-label_stmt)[ts.i] - first : 0i64 - 1i64;
+                        StrId:name = s.jump_names[s.jump_marks[note + 1i64] + k];
+                        SymId:ts = s.names[name.i].sym;
+                        int64:at = (<-label_stmt)[ts.i] - first;
                         if (at >= 0i64 && at < n && raw flow_to(@states, at, post)) { changed = true; }
                     }
                 }
@@ -727,8 +754,8 @@ func:analyze_proc = NIL(Session->:s, ProcId:proc_id, List<uint8>->:roles, List<i
         if (role == DOES_CALL) {
             int64:want = align_of[i];
             if (pre.depth_known) {
-                if (((pre.depth % want) + want) % want != 0i64) {
-                    drop err(s, st.loc, ABI_MISALIGNED, `depth is &{pre.depth} bytes here`);
+                if (pre.depth % want != 0i64) {
+                    drop err(s, st.loc, ABI_MISALIGNED, `depth is &{pre.depth} bytes here, expected a multiple of &{want}`);
                 }
             } else if (want != 16i64 || pre.depth_mod != 0i64) {
                 drop err(s, st.loc, ABI_UNKNOWN_DEPTH, "");
@@ -742,8 +769,19 @@ func:analyze_proc = NIL(Session->:s, ProcId:proc_id, List<uint8>->:roles, List<i
             int64:bk = raw branch_kind(s, st, label_stmt, first, n, @to_stmt);
             if (bk == 1i64) {
                 drop check_ret(s, st, pre, "at this tail call");
-            } else if (bk == 2i64 && jump_note[i] < 0i64) {
-                drop err(s, st.loc, ABI_INDIRECT, "");
+            } else if (bk == 2i64) {
+                int64:note = jump_note[i];
+                if (note < 0i64) { drop err(s, st.loc, ABI_INDIRECT, "use %jumps_to before the jump"); continue; }
+                bool:tail = false;
+                for (int64:k in 0i64...s.jump_marks[note + 2i64]) {
+                    StrId:name = s.jump_names[s.jump_marks[note + 1i64] + k];
+                    SymId:ts = s.names[name.i].sym;
+                    int64:at = (<-label_stmt)[ts.i];
+                    if (at < 0i64 && s.syms[ts.i].kind != SymKind.ExternSym) {
+                        drop err(s, st.loc, ABI_INDIRECT, raw name_of(s, name));
+                    } else if (at < first || at >= last) { tail = true; }
+                }
+                if (tail) { drop check_ret(s, st, pre, "at this indirect tail call"); }
             }
         }
     }

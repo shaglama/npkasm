@@ -38,14 +38,14 @@ sum.asm:3:1: error: no form of this instruction takes these operands [NPKASM-ENC
        | ^
 ```
 
-If the place came out of a macro, lines below say which calls led there. `--json-diag` gives the same as
-JSON, `-Xvc` writes places as `sum.asm(3,1)`, `-s` sends messages to standard output and `-Zfile` to a file.
+For a macro expansion, the primary location points to the outer call. [`--json-diag`](MANUAL.md#warnings-and-errors)
+includes the expansion trace. `-Xvc` writes places as `sum.asm(3,1)`, `-s` sends messages to standard output and `-Zfile` to a file.
 
 | | |
 |---|---|
-| **error** | nothing is written, and the exit code is 1 (2 if the command line or a file is to blame) |
-| **warning** | the output is written; the message ends with its class, as in `-w+number-overflow` |
-| **note** | says more about the message above it, or is a `%note` |
+| **error** | Assembly failed. See [exit codes and file cleanup](MANUAL.md#running-it) |
+| **warning** | Assembly can continue. The message ends with its class, as in `-w+number-overflow` |
+| **note** | Extra context, `%note` or, in JSON reports, messages from `--info` or `--trace-macro` |
 
 ## Warning classes
 

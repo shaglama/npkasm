@@ -341,12 +341,12 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == EA_CUT) { pass "this displacement is cut to fit"; }
     if (code == EA_RIP_FORM) { pass "write [rel symbol] for a RIP-relative address"; }
     if (code == STR_FILL) { pass "this at goes backwards, or its value is longer than its place"; }
-    if (code == ABI_MISALIGNED) { pass "rsp isn't a multiple of 16 from the frame's start at this call"; }
+    if (code == ABI_MISALIGNED) { pass "the stack is misaligned at this call"; }
     if (code == ABI_NOT_RESTORED) { pass "a callee-saved register isn't as it was at entry"; }
     if (code == ABI_UNKNOWN_DEPTH) { pass "the stack's depth isn't known here"; }
     if (code == ABI_UNKNOWN_CFA) { pass "the frame's start isn't known, so no unwind record can be right"; }
     if (code == ABI_FALL_OFF) { pass "control falls off the end of this %proc"; }
-    if (code == ABI_INDIRECT) { pass "this jump's targets aren't listed with %jumps_to"; }
+    if (code == ABI_INDIRECT) { pass "this jump has an unknown target"; }
     if (code == ABI_SAVES) { pass "the saves list and the body disagree"; }
     if (code == ENC_NO_FORM) { pass "no form of this instruction takes these operands"; }
     if (code == ENC_PREFIX) { pass "this prefix doesn't go with this instruction"; }

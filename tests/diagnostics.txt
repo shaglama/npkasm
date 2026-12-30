@@ -63,7 +63,7 @@ A place in the source is kept as 31 bits for the file or macro call, and 32 bits
 --- !
 
 === LIM-002
-Most often a file that includes itself. `%pragma once` or an `%ifndef` guard keeps a file from being read twice; `--limit-include-depth` sets the limit (64).
+Check for a file that includes itself, directly or through another file. Use `%require` or an `%ifndef` guard to prevent repeated inclusion. `--limit-include-depth` sets the limit (64).
 --- -f bin
 %include "t.asm"
 
@@ -645,7 +645,7 @@ istruc pair
 iend
 
 === ABI-001
-The System V ABI wants rsp to be a multiple of 16 at every call; a callee that keeps SSE registers on the stack crashes otherwise. At entry the frame is 8 bytes deep, so an odd number of pushes, or `sub rsp, 8`, makes it right.
+System V AMD64 requires 16-byte stack alignment before a call. At entry the frame is 8 bytes deep, so an odd number of 64-bit pushes or `sub rsp, 8` makes it right. If the call has a stricter requirement, specify it with `%callalign` before the call.
 --- -f elf64
 %proc f
   call g
@@ -692,7 +692,7 @@ The last instruction isn't a `ret`, a `jmp`, or anything else that never goes on
 %endproc
 
 === ABI-006
-The state of the stack at the targets is taken from the jump, so they have to be known: `%jumps_to a, b` in front of it.
+Put `%jumps_to .a, .b` before an indirect jump so the checker can follow each path. Check the spelling and scope of each label. An external target counts as a tail call.
 --- -f elf64
 %proc f
   jmp rax

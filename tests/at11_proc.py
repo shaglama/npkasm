@@ -17,7 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 import diff_nasm
 
-NPKASM = os.path.join(ROOT, "build", "npkasm")
+NPKASM = os.environ.get("NPKASM", os.path.join(ROOT, "build", "npkasm"))
 
 GOOD = """
 extern mix
@@ -137,6 +137,33 @@ def every_end(tmp):
         assert said == wanted, f"{body}: {said or 'nothing'} instead of {wanted or 'nothing'}"
 
 
+def annotations(tmp):
+    def check(body, wanted="", code=0, options=()):
+        r = run(tmp, "extern other\n%proc f\n" + body.replace("|", "\n") + "\n%endproc\n", options)
+        said = " ".join(re.findall(r"NPKASM-([A-Z]+-\d+)", r.stdout + r.stderr))
+        assert (r.returncode, said) == (code, wanted), (body, r.returncode, r.stdout, r.stderr)
+        return r.stderr
+
+    # The targets are read before their labels, in the scope of f. A bad
+    # return down either path must be visible, even if the first path is fine.
+    prefix = "sub rsp, 8|%jumps_to .left, .right|jmp rax|.left: add rsp, 8|ret|.right: "
+    check(prefix + "add rsp, 8|ret")
+    check(prefix + "ret", "ABI-002")
+    check(prefix + "ret", "ABI-002", 1, ("--abi-check=error",))
+    check(prefix + "ret", options=("--abi-check=off",))
+    check("sub rsp, 8|%jumps_to other|jmp rax", "ABI-002")
+    assert "f.missing" in check("%jumps_to .missing|jmp rax", "ABI-006")
+    for args in ("", " 0", " nonnumber", " -1", " 16, 32", " 0xffffffffffffffff"):
+        check("sub rsp, 8|%callalign" + args + "|call other|add rsp, 8|ret", "MAC-010", 1)
+    for args in ("", " .a,", " .a .b", " rax"):
+        check("%jumps_to" + args + "|jmp rax", "MAC-010 ABI-006", 1)
+    assert "multiple of 32" in check("sub rsp, 8|%callalign 32|call other|add rsp, 8|ret", "ABI-001")
+    check("sub rsp, 24|%callalign 32|call other|add rsp, 24|ret")
+    for option in ("saves", "saves rax", "saves rbx,", "locals"):
+        r = run(tmp, f"%proc f {option}\nret\n%endproc\n")
+        assert r.returncode == 1 and "NPKASM-MAC-010" in r.stderr, (option, r.stderr)
+
+
 def every_instruction():
     writer = diff_nasm.Writer("at11", 64)
     lines = [writer.line(f) for f in diff_nasm.load_rows() if f.modes & 4 for _ in range(3)]
@@ -180,6 +207,7 @@ def main():
         r = run(tmp, MISALIGNED, ("--abi-check=off",))
         assert r.returncode == 0 and "ABI-" not in r.stdout + r.stderr
         every_end(tmp)
+        annotations(tmp)
 
     count = every_instruction()
     print(f"AT-11 pass: %proc findings stand where the recipe puts them, at warn, error and off; {count} instructions followed")

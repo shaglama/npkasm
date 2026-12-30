@@ -11,14 +11,14 @@ sum.asm:3:1: error: no form of this instruction takes these operands [NPKASM-ENC
        | ^
 ```
 
-If the place came out of a macro, lines below say which calls led there. `--json-diag` gives the same as
-JSON, `-Xvc` writes places as `sum.asm(3,1)`, `-s` sends messages to standard output and `-Zfile` to a file.
+For a macro expansion, the primary location points to the outer call. [`--json-diag`](MANUAL.md#warnings-and-errors)
+includes the expansion trace. `-Xvc` writes places as `sum.asm(3,1)`, `-s` sends messages to standard output and `-Zfile` to a file.
 
 | | |
 |---|---|
-| **error** | nothing is written, and the exit code is 1 (2 if the command line or a file is to blame) |
-| **warning** | the output is written; the message ends with its class, as in `-w+number-overflow` |
-| **note** | says more about the message above it, or is a `%note` |
+| **error** | Assembly failed. See [exit codes and file cleanup](MANUAL.md#running-it) |
+| **warning** | Assembly can continue. The message ends with its class, as in `-w+number-overflow` |
+| **note** | Extra context, `%note` or, in JSON reports, messages from `--info` or `--trace-macro` |
 
 ## Warning classes
 
@@ -225,7 +225,7 @@ A place in the source is kept as 31 bits for the file or macro call, and 32 bits
 
 **too many files are open at once** (error)
 
-Most often a file that includes itself. `%pragma once` or an `%ifndef` guard keeps a file from being read twice; `--limit-include-depth` sets the limit (64).
+Check for a file that includes itself, directly or through another file. Use `%require` or an `%ifndef` guard to prevent repeated inclusion. `--limit-include-depth` sets the limit (64).
 
 ```nasm
 %include "t.asm"
@@ -1367,9 +1367,9 @@ iend
 
 ### NPKASM-ABI-001
 
-**rsp isn't a multiple of 16 from the frame's start at this call** (warning `abi-align`)
+**the stack is misaligned at this call** (warning `abi-align`)
 
-The System V ABI wants rsp to be a multiple of 16 at every call; a callee that keeps SSE registers on the stack crashes otherwise. At entry the frame is 8 bytes deep, so an odd number of pushes, or `sub rsp, 8`, makes it right.
+System V AMD64 requires 16-byte stack alignment before a call. At entry the frame is 8 bytes deep, so an odd number of 64-bit pushes or `sub rsp, 8` makes it right. If the call has a stricter requirement, specify it with `%callalign` before the call.
 
 With `-f elf64`:
 
@@ -1449,9 +1449,9 @@ With `-f elf64`:
 
 ### NPKASM-ABI-006
 
-**this jump's targets aren't listed with %jumps_to** (warning `abi-indirect`)
+**this jump has an unknown target** (warning `abi-indirect`)
 
-The state of the stack at the targets is taken from the jump, so they have to be known: `%jumps_to a, b` in front of it.
+Put `%jumps_to .a, .b` before an indirect jump so the checker can follow each path. Check the spelling and scope of each label. An external target counts as a tail call.
 
 With `-f elf64`:
 
