@@ -115,10 +115,13 @@ pub fixed int64:KW_EXPORT  = 101i64;
 pub fixed int64:KW_BY_SYMBOLS = 102i64;     // subsections_via_symbols, of Mach-O,
 pub fixed int64:KW_KEEP_ALIVE = 103i64;     // no_dead_strip
 pub fixed int64:KW_BUILD_VERSION = 104i64;  // and build_version
-fixed int64:KEYWORDS = 104i64;
+pub fixed int64:KW_GROUP     = 105i64;      // of OMF, which has `export` too
+pub fixed int64:KW_UPPERCASE = 106i64;
+pub fixed int64:KW_IMPORT    = 107i64;
+fixed int64:KEYWORDS = 107i64;
 
 func:keyword_text = string(int64:i) never fails {
-    string[104]:words = [
+    string[107]:words = [
         "db", "dw", "dd", "dq", "dt", "do", "dy", "dz",
         "resb", "resw", "resd", "resq", "rest", "reso", "resy", "resz", "incbin", "times",
         "lock", "rep", "repe", "repz", "repne", "repnz", "xacquire", "xrelease", "bnd", "nobnd", "notrack", "wait",
@@ -131,7 +134,8 @@ func:keyword_text = string(int64:i) never fails {
         "gsuffix", "gpostfix", "lprefix", "lsuffix", "lpostfix", "pragma",
         "equ", "byte", "word", "dword", "qword", "tword", "oword", "yword", "zword",
         "strict", "short", "near", "far", "to", "rel", "abs", "nosplit", "wrt", "seg", "dup", "__?masm_ptr?__",
-        "safeseh", "export", "subsections_via_symbols", "no_dead_strip", "build_version" ];
+        "safeseh", "export", "subsections_via_symbols", "no_dead_strip", "build_version",
+        "group", "uppercase", "import" ];
     pass words[i - 1i64] + "";
 };
 
@@ -147,6 +151,8 @@ pub func:is_directive = bool(Session->:s, Tok:t) never fails {
     int64:kw = raw keyword(s, t);
     if ((kw >= KW_DB && kw <= KW_DZ) || (kw >= KW_RESB && kw <= KW_RESZ) || kw == KW_INCBIN || kw == KW_EQU) { pass true; }
     if (kw == KW_MAP) { pass raw is_flat(s.opt.format); }
+    if (raw is_omf(s.opt.format) && kw >= KW_GROUP && kw <= KW_IMPORT) { pass true; }
+    if (kw == KW_EXPORT || (kw == KW_SAFESEH && s.opt.format == OutFormat.Win32)) { pass true; }
     pass (kw >= KW_SECTION && kw <= KW_COMMON) || kw == KW_BITS || kw == KW_ORG || kw == KW_OSABI || kw == KW_DEFAULT || kw == KW_SECTALIGN || kw == KW_CPU ||
          kw == KW_FLOAT || kw == KW_LIST || kw == KW_WARNING || kw == KW_DEBUG || kw == KW_DOLLARHEX || (kw >= KW_PREFIX && kw <= KW_PRAGMA);
 };
@@ -176,7 +182,9 @@ pub func:enter_keywords = NIL(Session->:s) never fails {
     // A directive of another output format is a name like any other.
     if (!(raw is_flat(s.opt.format))) { drop forget_keyword(s, KW_ORG); }
     if (!(raw is_elf(s.opt.format))) { drop forget_keyword(s, KW_OSABI); }
-    if (!(raw is_coff(s.opt.format))) { drop forget_keyword(s, KW_SAFESEH); drop forget_keyword(s, KW_EXPORT); }
+    if (!(raw is_coff(s.opt.format))) { drop forget_keyword(s, KW_SAFESEH); }
+    if (!(raw is_coff(s.opt.format)) && !(raw is_omf(s.opt.format))) { drop forget_keyword(s, KW_EXPORT); }
+    if (!(raw is_omf(s.opt.format))) { for (int64:kw in KW_GROUP...KW_IMPORT + 1i64) { drop forget_keyword(s, kw); } }
     if (!(raw is_macho(s.opt.format))) { for (int64:kw in KW_BY_SYMBOLS...KW_BUILD_VERSION + 1i64) { drop forget_keyword(s, kw); } }
     pass NIL;
 };

@@ -164,7 +164,7 @@ section .text start=0x10|nop
 section .text align=16|nop
 section ,x|nop
 section a,b start=16|nop
-^[elf32,elf64,elfx32] section e align=4+4|dw 1|nop
+^[elf32,elf64,elfx32] ~half-line[obj,obj2] section e align=4+4|dw 1|nop
 ~forward-align section e align=n|n equ 8|nop
 section e align=8 + 8|nop
 ^section e align=8,16|nop
@@ -384,11 +384,11 @@ section e align = 8|nop
 section e align =8|nop
 section e align= 8|nop
 section e align=8 nobits|nop
-^section e align=4+4|nop
-^section e align=(8)|nop
+^~half-line[obj,obj2] section e align=4+4|nop
+^~takes-more[obj,obj2] section e align=(8)|nop
 ^section e align=x|nop
 section e align=3|nop
-section e align=0|nop
+~omf-default[obj2] section e align=0|nop
 section e align=|nop
 section e align|nop
 section e nobits,align=8|nop
@@ -407,7 +407,7 @@ section e 'write'|nop
 section e write'|nop
 section e nowrite|nop
 section e WRITE|nop
-section e align=8 align=16|nop
+^[obj,obj2] section e align=8 align=16|nop
 section e align=16 align=8|nop
 ^section e word*2+1|nop
 ^section e word*(2)|nop
@@ -455,7 +455,7 @@ section .shstrtab|nop
 section .symtab|nop
 section .data foo|nop
 section .data progbits|nop
-section .data align=0|nop
+~omf-default[obj2] section .data align=0|nop
 ^section .data align=x|nop
 section .data w*0|nop
 section .text exec|nop
@@ -679,13 +679,13 @@ section e merge nomerge|nop
 ~takes-more[coff,win32,win64] section e align=0b100|nop
 ^section e align=4k|nop
 section e align=-4|nop
-^section e align=+4|nop
+^~takes-more[obj,obj2] section e align=+4|nop
 section e align=1_0|nop
 ^section e align='a'|nop
 ^section e align='8'|nop
 ~takes-more[coff,win32,win64] section e align=8h|nop
 ^section e align=16,4|nop
-^~takes-more[coff,win32,win64] section e align==8|nop
+^~takes-more[coff,win32,win64,obj,obj2] section e align==8|nop
 section e align= |nop
 section e align = 8 write|nop
 section e align=4096|nop
@@ -862,10 +862,10 @@ section e dd:3|nop
 ;; A section's name in quotes.
 ;lines bin -w+all
 ;; Relocations a flat binary settles itself
-~branch-number[win64] ~coff-distance[win64] x: call x|mov eax,x|dd x-$|dw x|section .data|call x|y: dd y|dd x
+~branch-number[win64] ~coff-distance[win64] ~omf-default[obj] x: call x|mov eax,x|dd x-$|dw x|section .data|call x|y: dd y|dd x
 org 0x100|x: dw x|mov ax,x|mov ax,[x]|jmp 5|call 0x500|dd 5|mov si,x+4|push word x
 %pragma bin zork|%pragma elf64 zork
-~coff-narrow[win64] a equ x|x: dw a|absolute 0x40|q: resb 1|section .text|mov ax,[q]|dw q
+~coff-narrow[win64] ~omf-default[obj] a equ x|x: dw a|absolute 0x40|q: resb 1|section .text|mov ax,[q]|dw q
 ;lines bin,elf64
 ;; names with a dollar sign
 section $foo|db 1
@@ -889,7 +889,7 @@ section .foo:$bar|db 1|%defstr s __?SECT?__|db s
 section $foo exec|db 1|absolute 5|resb 1|__?SECT?__|db s|s equ 5
 [gprefix $x]|global a|a: db 1
 [gprefix x$y]|global a|a: db 1
-[lprefix $x]|a: db 1
+~omf-default[obj] [lprefix $x]|a: db 1
 [gprefix $]|global a|a: db 1
 [gprefix $$x]|global a|a: db 1
 [list $+]|db 1
@@ -899,7 +899,7 @@ section .b start=5 follows=.$c|db 2|section .$c|db 3
 ;lines bin
 ;; names with a dollar sign
 section .text$x|nop
-^~quoted-section[elf32,elf64,elfx32,coff,win32,win64] section .a"b"|db 1
+^~quoted-section[elf32,elf64,elfx32,coff,win32,win64,obj,obj2] section .a"b"|db 1
 ;lines elf64
 ;; names with a dollar sign
 ~quoted-section section .a"b"|db 1

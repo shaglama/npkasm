@@ -96,6 +96,7 @@ NASM has the class; [NASM.md](NASM.md) lists the few of NASM's that npkasm never
 | `reloc-rel-dword` | off | [REL-008](#npkasm-rel-008) |
 | `reloc-rel-qword` | off | [REL-009](#npkasm-rel-009) |
 | `reloc-rel-word` | off | [REL-007](#npkasm-rel-007) |
+| `section-alignment-rounded` | on | [SYN-020](#npkasm-syn-020) |
 | `size-guessed` | on | [ENC-009](#npkasm-enc-009) |
 | `struc-open` | off | [MAC-035](#npkasm-mac-035) |
 | `unknown-warning` | off | [CLI-006](#npkasm-cli-006) |
@@ -1031,6 +1032,18 @@ With `-w+all`:
 
 ```nasm
 %pragma limit rep many
+```
+
+### NPKASM-SYN-020
+
+**this format has no such alignment, so the next bigger one is taken** (warning `section-alignment-rounded`)
+
+An OMF segment begins at a multiple of 1, 2, 4, 16, 256 or 4096.
+
+With `-f obj`:
+
+```nasm
+segment code align=32
 ```
 
 ## Expressions

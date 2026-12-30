@@ -229,6 +229,13 @@ func:write_zeros = NIL(Session->:s, SecId:sec, int64:n) never fails {
     pass NIL;
 };
 
+// Zeros for room that's only reserved. OMF leaves them out of the file.
+func:write_room = NIL(Session->:s, SecId:sec, int64:n) never fails {
+    int64:from = s.sections[sec.i].bytes.count;
+    if (raw is_omf(s.opt.format) && n > 0i64) { drop list_push(@s.holes, Hole{ sec: sec, from: from, to: from + n }); }
+    pass raw write_zeros(s, sec, n);
+};
+
 func:here_in = uint64(Session->:s, SecId:sec) never fails { pass s.sections[sec.i].bytes.count =>! uint64; };
 
 // One number of `width` bytes at `at`. It's cut to the width, with a warning
@@ -279,7 +286,7 @@ func:write_item = NIL(Session->:s, int64:stmt_id, Stmt:st, DataItem:it, bool:lis
             drop write_byte(s, st.sec, b);
         }
     } else if (it.kind == DataKind.HoleItem) {
-        drop write_zeros(s, st.sec, width);
+        drop write_room(s, st.sec, width);
     } else {
         bool:decimal = it.kind == DataKind.BcdItem || it.kind == DataKind.MinusBcd;
         bool:ok = false;
@@ -321,7 +328,7 @@ func:write_items = NIL(Session->:s, int64:stmt_id, Stmt:st, int64:first, int64:c
         if (times == 0i64) { i += it.str_len; continue; }
         if (!quiet) {
             int8:holes = is (group) : raw holes_only(s, i, it.str_len) : is (it.kind == DataKind.HoleItem) : it.width : 0i8;
-            if (holes != 0i8 && holes != before) {
+            if (holes != 0i8 && holes != before && !(raw is_omf(s.opt.format))) {
                 drop err(s, it.loc, SYN_RESB_PROGBITS, raw name_of(s, s.sections[st.sec.i].name));
             }
             before = holes;
@@ -358,6 +365,11 @@ func:write_padding = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
         pass NIL;
     }
     if (raw has_no_room(s, st)) { pass NIL; }
+    if (how == PAD_ZEROS && raw is_omf(s.opt.format)) {
+        if (listed) { drop list_add_res(s, stmt_id, st.offset, pad); }
+        drop write_room(s, st.sec, pad);
+        pass NIL;
+    }
     if (how < PAD_SMART) { drop write_run(s, stmt_id, st, is (how == PAD_ZEROS) : 0u8 : 090hexu8, pad); pass NIL; }
     int64:from = s.sections[st.sec.i].bytes.count;
     DataItem:smart = s.data_items[st.data_first];
@@ -390,8 +402,8 @@ pub func:write_data = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
         int64:total = count * st.elem_size * times;
         if (listed && total > 0i64) { drop list_add_res(s, stmt_id, cur, total); }
         if (total > 0i64 && s.sections[st.sec.i].sec_type != SHT_NOBITS) {
-            drop err(s, st.loc, SYN_RESB_PROGBITS, raw name_of(s, s.sections[st.sec.i].name));
-            drop write_zeros(s, st.sec, total);
+            if (!(raw is_omf(s.opt.format))) { drop err(s, st.loc, SYN_RESB_PROGBITS, raw name_of(s, s.sections[st.sec.i].name)); }
+            drop write_room(s, st.sec, total);
         }
         pass NIL;
     }

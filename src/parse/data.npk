@@ -167,6 +167,7 @@ func:parse_value = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, i
         if (!(raw is_over(toks, <-pos, stop))) { drop parse_list(s, toks, pos, stop, width, raw as_count(s, e, loc, false), loc); }
         pass NIL;
     }
+    e = raw with_frame(s, toks, pos, stop, e);
     if (width > 8i64) { drop err(s, loc, SYN_TOKEN, "an integer fills at most 8 bytes: a float or a string was wanted here"); }
     drop push_value(s, width, e, loc);
     int64:at = s.data_items.count - 1i64;

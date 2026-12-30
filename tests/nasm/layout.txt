@@ -211,7 +211,7 @@ b: times $-b+1 nop
 times e-$$ nop|e equ $$+3
 times a-b nop|a equ 5|b equ 2
 times a-b nop|a equ 5|b:
-times a-b nop|a:|section .data|b:
+~omf-default[obj] times a-b nop|a:|section .data|b:
 x: times b-x nop|b:
 resb e-$$|e equ $$+3
 resb b*2|b equ 2
@@ -237,8 +237,8 @@ times b-c incbin "t.asm"|c: nop|b:
 resb a|%assign n $-$$|a equ 5|db n
 times b-c nop|%assign n $-$$|c: nop|b:|db n
 resb foo.bar|foo: nop|.bar equ 4
-resb s_size|struc s|.a resd 2|endstruc
-resb s.a|struc s|.z resb 1|.a resd 2|endstruc
+~omf-default[obj] resb s_size|struc s|.a resd 2|endstruc
+~omf-default[obj] resb s.a|struc s|.z resb 1|.a resd 2|endstruc
 times b nop|b:
 db b-c dup (5)|c: nop|b:
 db c-$$ dup (5)|c:
@@ -385,21 +385,21 @@ bits 16|org 0|jmp 0x9000
 ~branch-number[elf64,elfx32] ~aout-distance[as86] bits 16|times 40000 db 0|jmp 0
 bits 32|section .text|l:|section .data align=16 vstart=0x12345678|jmp l
 ~branch-size bits 32|section .text|l:|section .data align=16 vstart=0x12345678|o16 jmp l
-nop|section .data|db 1|section .text|nop|section .x|db 1
-nop|section .data|db 1|section .x|db 1
-nop|section .data|db 1|section .x|db 1|section .text
-nop|section .data|db 1|section .text|section .x|db 1
-nop|section .data|db 1|dq $$|section .x|db 1
-l:nop|section .data|db 1|dq l|section .x|db 1
-nop|section .data|db 1|section .text align=32|nop
-nop|section .data|db 1
+~omf-default[obj] nop|section .data|db 1|section .text|nop|section .x|db 1
+~omf-default[obj] nop|section .data|db 1|section .x|db 1
+~omf-default[obj] nop|section .data|db 1|section .x|db 1|section .text
+~omf-default[obj] nop|section .data|db 1|section .text|section .x|db 1
+~omf-default[obj] nop|section .data|db 1|dq $$|section .x|db 1
+~omf-default[obj] l:nop|section .data|db 1|dq l|section .x|db 1
+~omf-default[obj] nop|section .data|db 1|section .text align=32|nop
+~omf-default[obj] nop|section .data|db 1
 section .data|db 1|section .x|align 8
 section .bss|resb 1|section .bss
-l:|section .data|db 1
+~omf-default[obj] l:|section .data|db 1
 absolute 5|l:|section .data|db 1
-nop|absolute 5|l: resb 1|section .data|db 1
+~omf-default[obj] nop|absolute 5|l: resb 1|section .data|db 1
 struc x|.a: resb 1|endstruc|section .data|db 1|section .text|nop
-nop|struc x|.a: resb 1|endstruc|section .data|db 1
+~omf-default[obj] nop|struc x|.a: resb 1|endstruc|section .data|db 1
 nop
 push f|f:
 push f-l1|f:
@@ -674,7 +674,7 @@ common x a|a equ 4
 ~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] bits 16|extern e|o32 loope word e
 ~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] bits 16|extern e|o16 loope word e, ecx
 ~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] bits 16|extern e|o32 loope dword e, ecx
-global l|l:|section .data|db 1
+~omf-default[obj] global l|l:|section .data|db 1
 add word [r12+f-g], 5|f: nop|g:
 add word [r12+f-g], 500|f: nop|g:
 add rax, f-g|f: nop|g:

@@ -32,6 +32,7 @@ use "./emit/codeview.npk".*;
 use "./emit/macho.npk".*;
 use "./emit/aout.npk".*;
 use "./emit/as86.npk".*;
+use "./emit/omf.npk".*;
 use "../.nitpick/lib/nfs.npk".*;
 use "./emit/eh_frame.npk".*;
 use "./emit/debug_sections.npk".*;
@@ -200,6 +201,8 @@ func:assemble_once = int32(Session->:s) never fails {
             drop emit_macho(s);
         } else if (raw is_aout(s.opt.format)) {
             drop emit_aout(s);
+        } else if (raw is_omf(s.opt.format)) {
+            drop emit_omf(s, s.opt.input + "", VERSION + "");
         } else if (s.opt.format == OutFormat.As86) {
             drop emit_as86(s, s.opt.input + "");
         } else {

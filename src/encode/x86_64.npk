@@ -138,7 +138,7 @@ func:takes_notrack = bool(int64:rows, int64:row) never fails {
 // Only a target that can be patched here can use a short branch by itself:
 // no linker checks whether one byte is enough.
 pub func:local_target = bool(Session->:s, Value:v, SecId:sec) never fails {
-    pass v.class == ValueClass.Sec && v.sec.i == sec.i &&
+    pass v.class == ValueClass.Sec && v.sec.i == sec.i && v.frame.i == 0i64 &&
          (v.sym.i == 0i64 || s.syms[v.sym.i].bind != 2u8);
 };
 

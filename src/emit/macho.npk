@@ -305,7 +305,7 @@ pub func:emit_macho = NIL(Session->:s) never fails {
         int64:from = is (p.aux >= 0i64) : 0i64 : order.from[p.sec];
         while (to > from) decreases to - from {
             to -= 1i64;
-            Fixup:f = Fixup{ sec: NO_SEC, off: 0u64, kind: AsmRelocKind.RelNone, sym: NO_SYM, sym_sec: NO_SEC, addend: 0i64, past: 0i64 };
+            Fixup:f = Fixup{ sec: NO_SEC, off: 0u64, kind: AsmRelocKind.RelNone, sym: NO_SYM, sym_sec: NO_SEC, addend: 0i64, past: 0i64, frame: NO_SYM };
             if (p.aux >= 0i64) {
                 AuxFixup:made = s.aux_fixups[to];
                 if (made.aux_sec != p.aux) { continue; }
@@ -314,7 +314,7 @@ pub func:emit_macho = NIL(Session->:s) never fails {
                     drop set_bytes(@s.aux_sections[p.aux].bytes, made.off =>! int64, made.addend =>! uint64, raw reloc_width(made.kind));
                     continue;
                 }
-                f = Fixup{ sec: NO_SEC, off: made.off, kind: made.kind, sym: made.sym, sym_sec: made.sym_sec, addend: made.addend, past: 0i64 };
+                f = Fixup{ sec: NO_SEC, off: made.off, kind: made.kind, sym: made.sym, sym_sec: made.sym_sec, addend: made.addend, past: 0i64, frame: NO_SYM };
             } else { f = s.fixups[order.sorted[to]]; }
             int64:width = raw reloc_width(f.kind);
             bool:pc = f.kind == AsmRelocKind.Pc8 || f.kind == AsmRelocKind.Pc16 || f.kind == AsmRelocKind.Pc32 || f.kind == AsmRelocKind.Pc64 ||

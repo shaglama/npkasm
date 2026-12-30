@@ -29,7 +29,7 @@ func:types_round_trip = bool() never fails {
     if (e.op != ExprOp.Add || e.lhs.i != 1i64) { pass false; }
 
     Value:v = Value{ class: ValueClass.Sec, bits: 8u64, sec: SecId{ i: 2i64 },
-                     sym: SymId{ i: 5i64 }, place: t.loc };
+                     sym: SymId{ i: 5i64 }, place: t.loc, frame: NO_SYM };
     if (v.class != ValueClass.Sec || v.bits != 8u64 || v.sec.i != 2i64) { pass false; }
 
     EffAddr:ea = NO_EA;
@@ -52,7 +52,7 @@ func:types_round_trip = bool() never fails {
     if (st.kind != StmtKind.InsnStmt || st.bits != 64i64) { pass false; }
 
     Fixup:f = Fixup{ sec: SecId{ i: 1i64 }, off: 12u64, kind: AsmRelocKind.Pc32,
-                     sym: SymId{ i: 9i64 }, sym_sec: NO_SEC, addend: 0i64 - 4i64, past: 4i64 };
+                     sym: SymId{ i: 9i64 }, sym_sec: NO_SEC, addend: 0i64 - 4i64, past: 4i64, frame: NO_SYM };
     if (f.kind != AsmRelocKind.Pc32 || f.addend != (0i64 - 4i64)) { pass false; }
 
     CfiOp:c = CfiOp{ proc: ProcId{ i: 1i64 }, after_off: 1u64, op: CfiOpKind.OffsetReg,

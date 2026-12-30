@@ -397,6 +397,7 @@ y equ 4
 %endif
  db __?BITS?__
 === sect
+;differs[obj2]: omf-default
 %ifidn __SECT__,[section .text]
  db 1
 %endif

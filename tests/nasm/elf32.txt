@@ -4,7 +4,7 @@
 extern e|global g|section .text|g: mov eax,[e wrt ..got]|call e wrt ..plt|add ebx,_G wrt ..gotpc|dd e wrt ..sym,g wrt ..sym|extern _G
 global g|g: lea eax,[g wrt ..gotoff]
 extern e|dq e-5
-extern e|dq e-5|dd e|section b pointer|dd 1
+~omf-default[obj] extern e|dq e-5|dd e|section b pointer|dd 1
 ~coff-narrow[win64] global a|a: nop|dw a-5
 dq x-$|x:
 ~coff-distance[win64] extern e|dq e-$
@@ -71,7 +71,7 @@ org 5
 times 20 nop|align 32|nop
 %use smartalign|alignmode generic, 32|db 1|align 16|db 2
 %use smartalign|alignmode generic, 100|db 1|align 64|db 2
-resb 5|section .bss|resb 5|section .text|nop
+~omf-default[obj] resb 5|section .bss|resb 5|section .text|nop
 section a|db 1|section b|db 1|section c|db 1|section d|db 1
 ;lines elf64
 ;; the same corners in elf64

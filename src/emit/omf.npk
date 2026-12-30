@@ -1,0 +1,363 @@
+// The writer of OMF objects, which MASM, TASM and the C compilers of DOS and
+// OS/2 made: obj, and obj2 with other defaults for OS/2. A file is a row of
+// records with a type, a length and a checksum: the names, the segments and
+// groups, the symbols, then the bytes of each segment, with the places to be
+// filled in right behind them.
+//
+// Each address has two parts, and the linker works out both: how far it is
+// from the start of a segment or group, its frame, and where that is.
+
+mod:omf;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../contracts/formats.npk".*;
+use "../source/intern.npk".*;
+use "../source/diag.npk".*;
+use "../pp/expr_eval.npk".*;
+use "./bytes.npk".*;
+use "./objects.npk".*;
+
+fixed int64:MOST = 1021i64;         // the bytes of a record without its checksum
+
+fixed uint8:THEADR = 080hexu8;
+fixed uint8:COMENT = 088hexu8;
+fixed uint8:MODEND = 08Ahexu8;      // these are one more when a number in them has 32 bits
+fixed uint8:EXTDEF = 08Chexu8;
+fixed uint8:PUBDEF = 090hexu8;
+fixed uint8:LNAMES = 096hexu8;
+fixed uint8:SEGDEF = 098hexu8;
+fixed uint8:GRPDEF = 09Ahexu8;
+fixed uint8:FIXUPP = 09Chexu8;
+fixed uint8:LEDATA = 0A0hexu8;
+fixed uint8:COMDEF = 0B0hexu8;
+
+fixed uint8:FRAME_GROUP  = 010hexu8;    // how a fixup says its frame; a segment is 0
+fixed uint8:FRAME_TARGET = 050hexu8;    // the same as its target
+fixed uint8:TARGET_SEGMENT  = 4u8;      // and its target, with no number behind it
+fixed uint8:TARGET_GROUP    = 5u8;
+fixed uint8:TARGET_EXTERNAL = 6u8;
+
+// Writes a record, and empties the list for the next.
+func:put = NIL(Session->:s, uint8:kind, List<uint8>->:body) never fails {
+    int64:from = s.out_bytes.count;
+    drop app_u8(@s.out_bytes, kind);
+    drop app_u16(@s.out_bytes, ((<-body).count + 1i64) =>! uint64);
+    drop app_all(@s.out_bytes, body);
+    uint8:sum = 0u8;
+    for (int64:i in from...s.out_bytes.count) { sum = sum +% s.out_bytes[i]; }
+    drop app_u8(@s.out_bytes, 0u8 -% sum);
+    drop list_clear(body);
+    pass NIL;
+};
+
+// A number of a name, a segment, a group or a symbol: one byte up to 127, and else two.
+func:app_index = NIL(List<uint8>->:b, int64:n) never fails {
+    if (n >= 128i64) { drop app_u8(b, (n / 256i64 + 128i64) =>! uint8); }
+    drop app_u8(b, (n % 256i64) =>! uint8);
+    pass NIL;
+};
+
+// A name with its length in front, in capitals if the source says `uppercase`.
+func:app_name = NIL(Session->:s, List<uint8>->:b, string:name) never fails {
+    int64:n = is (name.len > 255i64) : 255i64 : name.len;
+    drop app_u8(b, n =>! uint8);
+    for (int64:i in 0i64...n) {
+        uint8:c = name.ptr[i];
+        drop app_u8(b, is (s.uppercase && c >= 97u8 && c <= 122u8) : c - 32u8 : c);
+    }
+    pass NIL;
+};
+
+// What goes behind a common symbol's name for its size.
+func:app_length = NIL(List<uint8>->:b, uint64:n) never fails {
+    if (n <= 128u64) { drop app_u8(b, n =>! uint8); }
+    else if (n <= 0FFFFhexu64) { drop app_u8(b, 081hexu8); drop app_u16(b, n); }
+    else if (n <= 0FFFFFFhexu64) { drop app_u8(b, 084hexu8); drop app(b, n, 3i64); }
+    else { drop app_u8(b, 088hexu8); drop app_u32(b, n); }
+    pass NIL;
+};
+
+// Two in a record's place: `more` goes into `body`, which is written first when they don't fit together.
+func:add_to = NIL(Session->:s, uint8:kind, List<uint8>->:body, List<uint8>->:more) never fails {
+    if ((<-body).count + (<-more).count > MOST) { drop put(s, kind, body); }
+    drop app_all(body, more);
+    drop list_clear(more);
+    pass NIL;
+};
+
+func:align_code = uint8(int64:align) never fails {
+    if (align <= 2i64) { pass align =>! uint8; }
+    if (align == 4i64) { pass 5u8; }
+    pass is (align <= 16i64) : 3u8 : (is (align <= 256i64) : 4u8 : 6u8);
+};
+
+// The number of a section among the segments, and its frame: the segment itself or its group.
+func:app_frame = uint8(Session->:s, List<uint8>->:b, SymId:frame, List<int64>->:number) never fails {
+    if (frame.i == 0i64) { pass FRAME_TARGET; }
+    SegBase:base = s.bases[s.syms[frame.i].value =>! int64];
+    if (base.group != 0i64) { drop app_index(b, base.group); pass FRAME_GROUP; }
+    if (base.sec.i != 0i64) { drop app_index(b, (<-number)[base.sec.i]); pass 0u8; }
+    pass FRAME_TARGET;
+};
+
+// One fixup: where it is in the record of bytes in front, what kind of number, and what it's about.
+func:fixup = NIL(Session->:s, List<uint8>->:out, Fixup:f, int64:at, List<int64>->:number, List<int64>->:outer) never fails {
+    int64:width = raw reloc_width(f.kind);
+    bool:pc = f.kind == AsmRelocKind.Pc16 || f.kind == AsmRelocKind.Pc32;
+    uint64:location = is (f.kind == AsmRelocKind.SegBase16) : 2u64 : (is (width == 4i64) : 9u64 : 1u64);
+    uint64:head = 08000hexu64 | (is (pc) : 0u64 : 04000hexu64) | (location << 10u64) | (at =>! uint64);
+    drop app_u8(out, (head >> 8u64) =>! uint8);
+    drop app_u8(out, (head & 255u64) =>! uint8);
+    int64:method_at = (<-out).count;
+    drop app_u8(out, 0u8);
+    SegBase:base = s.bases[is (f.kind == AsmRelocKind.SegBase16) : s.syms[f.sym.i].value =>! int64 : 0i64];
+    if (f.kind == AsmRelocKind.SegBase16) {
+        // The start of a segment or group, or of whatever segment a symbol is in.
+        uint8:how = raw app_frame(s, out, f.frame, number);
+        (<-out)[method_at] = how | (is (base.group != 0i64) : TARGET_GROUP : (is (base.sec.i != 0i64) : TARGET_SEGMENT : TARGET_EXTERNAL));
+        drop app_index(out, is (base.group != 0i64) : base.group : (is (base.sec.i != 0i64) : (<-number)[base.sec.i] : (<-outer)[base.symbol.i]));
+        pass NIL;
+    }
+    SymId:frame = f.frame;
+    if (f.sym.i != 0i64) {
+        if (frame.i == 0i64) { frame = raw symbol_frame(s, f.sym); }
+        uint8:how = raw app_frame(s, out, frame, number);
+        (<-out)[method_at] = how | TARGET_EXTERNAL;
+        drop app_index(out, (<-outer)[f.sym.i]);
+        pass NIL;
+    }
+    // A segment that isn't in a group is the frame anyway.
+    if (frame.i == 0i64 && s.omf[s.sections[f.sym_sec.i].traits =>! int64].group != 0i64) { frame = raw section_frame(s, f.sym_sec); }
+    uint8:how = raw app_frame(s, out, frame, number);
+    (<-out)[method_at] = how | TARGET_SEGMENT;
+    drop app_index(out, (<-number)[f.sym_sec.i]);
+    pass NIL;
+};
+
+// A section's bytes, each record with the fixups that go with it.
+func:put_bytes = NIL(Session->:s, int64:sec, FixupOrder->:order, List<int64>->:number, List<int64>->:outer) never fails {
+    List<Hole>:holes = raw list_init::<Hole>(16i64);
+    for (int64:i in 0i64...s.holes.count) { if (s.holes[i].sec.i == sec) { drop list_push(@holes, s.holes[i]); } }
+    List<uint8>:body = raw list_init::<uint8>(MOST);
+    List<uint8>:fixes = raw list_init::<uint8>(MOST);
+    List<uint8>:one = raw list_init::<uint8>(16i64);
+    bool:wide = s.omf[s.sections[sec].traits =>! int64].wide;
+    int64:next = (<-order).from[sec];
+    int64:last = (<-order).to[sec];
+    int64:hole = 0i64;
+    int64:at = 0i64;
+    int64:total = s.sections[sec].bytes.count;
+    while (at < total) unbounded {
+        if (hole < holes.count && at >= holes[hole].from) { at = holes[hole].to; hole += 1i64; continue; }
+        bool:long = at > 0FFFFhexi64;
+        int64:to = at + (MOST - (is ((<-number)[sec] >= 128i64) : 2i64 : 1i64) - (is (long) : 4i64 : 2i64));
+        if (to > total) { to = total; }
+        if (hole < holes.count && to > holes[hole].from) { to = holes[hole].from; }
+        // No field is cut in two.
+        int64:k = next;
+        while (k < last) decreases last - k {
+            Fixup:f = s.fixups[(<-order).sorted[k]];
+            int64:off = f.off =>! int64;
+            if (off >= to) { break; }
+            if (off + raw reloc_width(f.kind) > to) { to = off; break; }
+            k += 1i64;
+        }
+        drop app_index(@body, (<-number)[sec]);
+        drop app(@body, at =>! uint64, is (long) : 4i64 : 2i64);
+        for (int64:i in at...to) { drop app_u8(@body, s.sections[sec].bytes[i]); }
+        drop put(s, is (long) : LEDATA + 1u8 : LEDATA, @body);
+        // Distances of 16 bits don't stand in one record with those of 32. In a
+        // 16-bit segment a record's type goes by those in it.
+        uint8:kind = is (wide) : FIXUPP + 1u8 : FIXUPP;
+        AsmRelocKind:distance = AsmRelocKind.RelNone;
+        for (int64:i in next...k) {
+            Fixup:f = s.fixups[(<-order).sorted[i]];
+            bool:pc = f.kind == AsmRelocKind.Pc16 || f.kind == AsmRelocKind.Pc32;
+            drop fixup(s, @one, f, (f.off =>! int64) - at, number, outer);
+            if (fixes.count + one.count > MOST || (pc && distance != AsmRelocKind.RelNone && distance != f.kind)) {
+                drop put(s, kind, @fixes);
+                kind = is (wide) : FIXUPP + 1u8 : FIXUPP;
+                distance = AsmRelocKind.RelNone;
+            }
+            if (pc) {
+                distance = f.kind;
+                kind = is (wide || f.kind == AsmRelocKind.Pc32) : FIXUPP + 1u8 : FIXUPP;
+            }
+            drop app_all(@fixes, @one);
+            drop list_clear(@one);
+        }
+        if (fixes.count > 0i64) { drop put(s, kind, @fixes); }
+        next = k;
+        at = to;
+    }
+    pass NIL;
+};
+
+// The symbols this file gives to others, those of one section after another. `sec` 0 is for plain numbers.
+func:put_public = NIL(Session->:s, int64:sec, List<int64>->:number) never fails {
+    List<uint8>:body = raw list_init::<uint8>(MOST);
+    List<uint8>:one = raw list_init::<uint8>(64i64);
+    bool:was_long = false;
+    for (int64:i in 0i64...s.sym_order.count) {
+        SymId:id = s.sym_order[i];
+        if (s.syms[id.i].bind == 0u8) { continue; }
+        SymPlace:p = raw symbol_place(s, id);
+        if ((is (sec == 0i64) : p.at != Whereabouts.Number : p.at != Whereabouts.InSection || p.sec.i != sec)) { continue; }
+        bool:long = p.value > 0FFFFhexu64;
+        drop app_name(s, @one, raw full_name(s, s.syms[id.i]));
+        drop app(@one, p.value, is (long) : 4i64 : 2i64);
+        drop app_u8(@one, 0u8);
+        uint8:kind = is (was_long) : PUBDEF + 1u8 : PUBDEF;
+        if (body.count > 0i64 && (long != was_long || body.count + one.count > MOST)) { drop put(s, kind, @body); }
+        if (body.count == 0i64) {
+            drop app_index(@body, is (sec == 0i64) : 0i64 : s.omf[s.sections[sec].traits =>! int64].group);
+            drop app_index(@body, is (sec == 0i64) : 0i64 : (<-number)[sec]);
+            if (sec == 0i64) { drop app_u16(@body, 0u64); }
+        }
+        was_long = long;
+        drop app_all(@body, @one);
+        drop list_clear(@one);
+    }
+    if (body.count > 0i64) { drop put(s, is (was_long) : PUBDEF + 1u8 : PUBDEF, @body); }
+    pass NIL;
+};
+
+pub func:emit_omf = NIL(Session->:s, string:source, string:maker) never fails {
+    List<uint8>:body = raw list_init::<uint8>(MOST);
+    List<uint8>:one = raw list_init::<uint8>(64i64);
+    drop fill_addends(s);
+    drop list_clear(@s.out_bytes);
+    drop app_name(s, @body, source);
+    drop put(s, THEADR, @body);
+    drop app_u16(@body, 0u64);
+    drop app_name(s, @body, maker);
+    drop put(s, COMENT, @body);
+    for (int64:i in 0i64...s.dll_names.count) {
+        // What `import` and `export` said.
+        DllName:d = s.dll_names[i];
+        drop app_u16(@body, 0A0C0hexu64);
+        drop app_u8(@body, is (d.import) : 1u8 : 2u8);
+        drop app_u8(@body, d.flags);
+        drop app_name(s, @body, raw name_of(s, d.first));
+        drop app_name(s, @body, raw name_of(s, d.second));
+        if (d.import && (d.flags & 1u8) == 0u8) { drop app_name(s, @body, raw name_of(s, d.third)); }
+        if (d.ordinal >= 0i64) { drop app_u16(@body, d.ordinal =>! uint64); }
+        drop put(s, COMENT, @body);
+    }
+
+    // The segments, in the order of their first lines; what stands in front of any comes first.
+    List<int64>:written = raw written_sections(s);
+    List<int64>:segments = raw list_init::<int64>(written.count);
+    List<int64>:number = raw list_init::<int64>(s.sections.count);
+    for (int64:i in 0i64...s.sections.count) { drop list_push(@number, 0i64); discard(i); }
+    for (int64:turn in 0i64...2i64) {
+        for (int64:i in 0i64...written.count) {
+            if ((s.sections[written[i]].order < 0i64) != (turn == 0i64)) { continue; }
+            drop list_push(@segments, written[i]);
+            number[written[i]] = segments.count;
+        }
+    }
+    drop app_u8(@body, 0u8);                    // the first name is an empty one
+    for (int64:i in 0i64...segments.count) {
+        OmfSeg:o = s.omf[s.sections[segments[i]].traits =>! int64];
+        drop app_name(s, @one, raw name_of(s, s.sections[segments[i]].name));
+        drop add_to(s, LNAMES, @body, @one);
+        if (o.class.i != 0i64) { drop app_name(s, @one, raw name_of(s, o.class)); drop add_to(s, LNAMES, @body, @one); }
+        if (o.overlay.i != 0i64) { drop app_name(s, @one, raw name_of(s, o.overlay)); drop add_to(s, LNAMES, @body, @one); }
+    }
+    for (int64:i in 1i64...s.groups.count) { drop app_name(s, @one, raw name_of(s, s.groups[i])); drop add_to(s, LNAMES, @body, @one); }
+    if (body.count > 1i64) { drop put(s, LNAMES, @body); } else { drop list_clear(@body); }
+    int64:name = 1i64;
+    bool:wide = false;
+    for (int64:i in 0i64...segments.count) {
+        OmfSeg:o = s.omf[s.sections[segments[i]].traits =>! int64];
+        uint64:size = s.sections[segments[i]].size;
+        bool:full = size == 010000hexu64 && !o.wide;        // 64 KiB, which 16 bits can't say
+        bool:long = size > 0FFFFhexu64 && !full;
+        uint8:align = is (o.absolute >= 0i64) : 0u8 : raw align_code(s.sections[segments[i]].align);
+        drop app_u8(@body, (align << 5u8) | ((o.combine =>! uint8) << 2u8) | (is (full) : 2u8 : 0u8) | (is (o.wide) : 1u8 : 0u8));
+        if (o.absolute >= 0i64) { drop app_u16(@body, o.absolute =>! uint64); drop app_u8(@body, 0u8); }
+        drop app(@body, is (full) : 0u64 : size, is (long) : 4i64 : 2i64);
+        name += 1i64;
+        drop app_index(@body, name);
+        if (o.class.i != 0i64) { name += 1i64; }
+        drop app_index(@body, is (o.class.i != 0i64) : name : 1i64);
+        if (o.overlay.i != 0i64) { name += 1i64; }
+        drop app_index(@body, is (o.overlay.i != 0i64) : name : 1i64);
+        drop put(s, is (long) : SEGDEF + 1u8 : SEGDEF, @body);
+        wide = wide || o.wide;
+    }
+    List<int64>:members = raw list_init::<int64>(s.group_turns);        // by turn
+    for (int64:i in 0i64...s.group_turns) { drop list_push(@members, 0i64); discard(i); }
+    for (int64:i in 0i64...s.group_members.count) { members[s.group_members[i].turn] = i; }
+    for (int64:g in 1i64...s.groups.count) {
+        name += 1i64;
+        drop app_index(@body, name);
+        for (int64:turn in 0i64...s.group_turns) {
+            GroupMember:m = s.group_members[members[turn]];
+            if (m.group != g) { continue; }
+            drop app_u8(@body, 0FFhexu8);
+            drop app_index(@body, number[s.names[m.name.i].sec.i]);
+        }
+        drop put(s, GRPDEF, @body);
+    }
+
+    for (int64:i in 0i64...segments.count) { drop put_public(s, segments[i], @number); }
+    drop put_public(s, 0i64, @number);
+    List<int64>:outer = raw list_init::<int64>(s.syms.count);
+    for (int64:i in 0i64...s.syms.count) { drop list_push(@outer, 0i64); discard(i); }
+    int64:count = 0i64;
+    uint8:kind = EXTDEF;
+    for (int64:i in 0i64...s.sym_order.count) {
+        SymId:id = s.sym_order[i];
+        SymPlace:p = raw symbol_place(s, id);
+        if (p.at != Whereabouts.Outside && p.at != Whereabouts.Common) { continue; }
+        AsmSym:sym = s.syms[id.i];
+        if (sym.kind == SymKind.EquSym) { continue; }           // of a segment, or of another file's symbol
+        uint8:now = is (p.at == Whereabouts.Common) : COMDEF : EXTDEF;
+        if (now != kind && body.count > 0i64) { drop put(s, kind, @body); }
+        kind = now;
+        count += 1i64;
+        outer[id.i] = count;
+        drop app_name(s, @one, raw full_name(s, sym));
+        drop app_u8(@one, 0u8);
+        if (kind == COMDEF) {
+            // A near one is so many bytes, and a far one so many elements of so many.
+            drop app_u8(@one, is (sym.vis == VIS_NEAR) : 062hexu8 : 061hexu8);
+            uint64:element = is (sym.common_align > 0i64) : sym.common_align =>! uint64 : 1u64;
+            drop app_length(@one, sym.value / element);
+            if (sym.vis != VIS_NEAR) { drop app_length(@one, element); }
+        }
+        drop add_to(s, kind, @body, @one);
+    }
+    if (body.count > 0i64) { drop put(s, kind, @body); }
+    if (s.errors != 0i64) { pass NIL; }
+
+    // A linker that only wants the symbols can stop here, unless this file says where the program begins.
+    SymId:start = s.names[(raw intern(s, "..start")).i].sym;
+    SymPlace:begin = is (start.i != 0i64 && s.syms[start.i].defined) : raw symbol_place(s, start) : SymPlace{ at: Whereabouts.Nowhere, sec: NO_SEC, value: 0u64 };
+    if (begin.at != Whereabouts.InSection) {
+        drop app_u16(@body, 0A240hexu64);
+        drop app_u8(@body, 1u8);
+        drop put(s, COMENT, @body);
+    }
+    FixupOrder:order = raw fixup_order(s);
+    for (int64:i in 0i64...segments.count) { drop put_bytes(s, segments[i], @order, @number, @outer); }
+    if (begin.at != Whereabouts.InSection) { drop app_u8(@body, 0u8); }
+    else {
+        drop app_u8(@body, 0C1hexu8);
+        int64:group = s.omf[s.sections[begin.sec.i].traits =>! int64].group;
+        drop app_u8(@body, is (group != 0i64) : FRAME_GROUP : 0u8);
+        drop app_index(@body, is (group != 0i64) : group : number[begin.sec.i]);
+        drop app_index(@body, number[begin.sec.i]);
+        wide = s.omf[s.sections[begin.sec.i].traits =>! int64].wide;
+        drop app(@body, begin.value, is (wide) : 4i64 : 2i64);
+    }
+    drop put(s, is (wide) : MODEND + 1u8 : MODEND, @body);
+    pass NIL;
+};

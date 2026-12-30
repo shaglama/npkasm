@@ -161,7 +161,7 @@ db %strlen(%str(%$abc))
 %push c|%define %$x 5|struc foo|.a: resb 2|.b: resb 1|endstruc|istruc foo|at .b, db %$$x|iend
 %push c|struc foo|.a: resb 2|.b: resb 1|endstruc|istruc foo|%$x: at .b, db 1|iend|dw %$x
 ~coff-narrow[win64] %push c|struc foo|.a: resb 2|.b: resb 1|endstruc|%$x: istruc foo|at .b, db 1|iend|dw %$x
-%push c|%define %$x 5|align 8, db %$x|db 1|align 4, db %$x
+~omf-default[obj] %push c|%define %$x 5|align 8, db %$x|db 1|align 4, db %$x
 %push c|%define %$x 5|times %$x db %$x
 %push c|%$ foo
 %push c|%defstr s %$|db s

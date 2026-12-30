@@ -490,6 +490,11 @@ Each `[warning pop]` goes with a `[warning push]` above it.
 --- -f bin -w+all
 %pragma limit rep many
 
+=== SYN-020
+An OMF segment begins at a multiple of 1, 2, 4, 16, 256 or 4096.
+--- -f obj
+segment code align=32
+
 === EXP-001
 The divisor of `/`, `//`, `%` or `%%` is zero.
 --- -f bin

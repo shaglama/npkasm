@@ -37,8 +37,8 @@ default fs 5
 ~negated-label[elf64,elfx32] ~aout-distance[as86] x: mov eax,-x
 ~negated-label[elf64,elfx32] ~aout-distance[as86] x: push -x
 x: nop|section .data|dd -x
-~coff-distance[win64] x: nop|section .data|dq x-$
-x: nop|section .data|dq $-x
+~coff-distance[win64,obj] x: nop|section .data|dq x-$
+~negated-label[obj] x: nop|section .data|dq $-x
 ^default rel fs
 default fs rel
 ^default rel gs fs
@@ -296,7 +296,7 @@ org
 [org]
 uppercase
 [uppercase]
-uppercase:
+~half-line[obj,obj2] uppercase:
 warning
 warning:
 options
@@ -344,7 +344,7 @@ export
 [export]
 export:
 group
-[group]
+~half-line[obj,obj2] [group]
 group:
 map
 [map]
@@ -401,7 +401,7 @@ section h,$|db 1
 section a,b
 section a , b
 section a $
-^~quoted-section[elf32,elf64,elfx32,coff,win32,win64] section "a b"
+^~quoted-section[elf32,elf64,elfx32,coff,win32,win64,obj,obj2] section "a b"
 section a.b$c
 section a+b
 section a b c
@@ -577,7 +577,7 @@ lock lock
 xrelease lock rep
 {pn}
 {pt} lock
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] ~omf-default[obj] notrack
 wait lock
 lock a: nop
 lock|nop
@@ -626,7 +626,7 @@ common a 5:foo
 common a
 common a foo
 common a 5:3
-common a 5:0
+~odd-place[obj,obj2] common a 5:0
 common a 5,b 6
 extern a:foo
 extern a:function
@@ -1013,7 +1013,7 @@ extern a|global a
 global b|global b|b:
 %pragma asm zork
 %pragma asm gprefix a
-%pragma output options
+^[obj,obj2] %pragma output options
 %pragma elf zork
 %pragma elf64 zork x
 %pragma elf32 zork
@@ -1050,7 +1050,7 @@ extern x|call x|jmp x|mov eax,[rel x]|dd x-$|dq x-$|db x-$|dw x-$
 extern e|call e wrt ..plt|mov rax,[rel e wrt ..got]|dq e wrt ..sym|dd e wrt ..sym
 extern e|times 3 dd e|dd e,e|dd e, 5, e|mov dword [abs e], e|mov dword [rel e], e
 extern e|bits 32|call e|mov eax,[e]|bits 16|jmp e|mov ax,[e]|call dword e
-~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] x: call x|call y|section .data|y: jmp x|jz x|loop x|dd x-$
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] ~branch-number[obj] x: call x|call y|section .data|y: jmp x|jz x|loop x|dd x-$
 %macro m 1|dd %1|%endmacro|extern e|m e
 ;lines bin
 ;; symbols of other files that cancel out, and types
@@ -1068,7 +1068,7 @@ extern x|mov eax, [ebx+x-x]
 extern x,y|dd x-y
 extern x|dd x
 extern x|times x-x+1 nop
-extern x|align 8|db (x-x)
+~omf-default[obj] extern x|align 8|db (x-x)
 extern x|x: nop|dd x
 extern x|nop
 extern a:foo|nop
@@ -1149,8 +1149,8 @@ extern .e|a: dd .e|c: dd .e
 %define q .a|q: nop|s: dd q
 .a: nop|%%x: nop
 .a: nop|s equ 5|dd .a
-.a: nop|struc s|.m: resb 1|endstruc|dd .a
-.a: nop|struc s|.m: resb 1|endstruc|dd s.a
+~omf-default[obj] .a: nop|struc s|.m: resb 1|endstruc|dd .a
+~omf-default[obj] .a: nop|struc s|.m: resb 1|endstruc|dd s.a
 struc s|.m: resb 1|endstruc|.a: nop
 .a: nop|times .a-$+3 nop|s: nop
 .a: nop|times (.a-$+3) nop|s: nop|db s.a-$$
@@ -1166,7 +1166,7 @@ common .c 4|a: dd .c
 static .c|a: dd .c|.c:
 global .c|global a.c|a:|.c:
 .a: nop|s: nop|s: nop
-.a: nop|[section .data]|s: nop|dd .a
+~omf-default[obj] .a: nop|[section .data]|s: nop|dd .a
 .a: nop|call undefined|s: nop
 .a: foo bar baz|s: nop
 .a: nop|b: nop|.a: nop|c: nop|.a: nop

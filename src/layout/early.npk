@@ -57,7 +57,7 @@ func:guess_names = NIL(Session->:s, ExprId:e, List<Guess>->:guessed) never fails
             sym.sec = is (last.sec.i < s.sections.count) : last.sec : NO_SEC;
             if (last.plain) {
                 sym.kind = SymKind.EquSym;
-                drop equ_is(s, n.sym, Value{ class: ValueClass.Abs, bits: last.value, sec: NO_SEC, sym: NO_SYM, place: NO_LOC });
+                drop equ_is(s, n.sym, Value{ class: ValueClass.Abs, bits: last.value, sec: NO_SEC, sym: NO_SYM, place: NO_LOC, frame: NO_SYM });
             }
         }
         s.syms[n.sym.i] = sym;

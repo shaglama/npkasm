@@ -380,6 +380,149 @@ func:macho_attrs = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:stop, Se
     pass NIL;
 };
 
+// An OMF segment's attributes, which only its first line can have. Words that mean nothing are passed over with a warning.
+func:omf_attrs = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:stop, SecId:sec, bool:fresh, Loc:loc) never fails {
+    int64:which = s.sections[sec.i].traits =>! int64;
+    OmfSeg:o = s.omf[which];
+    if (!fresh) {
+        if (from < stop) { drop err(s, loc, SYN_ATTRIBUTE, "what's behind the name of a segment that's here already"); }
+        s.bits = is (o.wide) : 32i64 : 16i64;
+        pass NIL;
+    }
+    drop name_segment(s, sec, loc);
+    o.base = s.omf[which].base;
+    bool:flat = false;
+    int64[4]:combine = [PRIVATE, PUBLIC, COMMON, STACK];
+    int64:at = from;
+    while (at < stop) unbounded {               // each turn takes a word
+        Tok:t = (<-toks)[at];
+        int64:fin = raw word_end(toks, at, stop);
+        int64:w = is (fin == at + 1i64) : raw word_in(s, t, "private public common stack use16 use32 flat") : 0i64 - 1i64;
+        int64:pos = at + 2i64;
+        uint64:v = 0u64;
+        if (w >= 0i64 && w <= 3i64) { o.combine = combine[w]; }
+        else if (w == 4i64 || w == 5i64) { o.wide = w == 5i64; }
+        else if (w == 6i64) { flat = true; }
+        else if (raw is_attr(s, toks, at, fin, "class")) { o.class = raw joined_name(s, toks, @pos, fin, true); }
+        else if (raw is_attr(s, toks, at, fin, "overlay")) { o.overlay = raw joined_name(s, toks, @pos, fin, true); }
+        else if (raw is_attr(s, toks, at, fin, "absolute")) {
+            if (raw parse_number(s, toks, @pos, fin, @v)) {
+                if (v > 0FFFFhexu64) { drop wrong(s, t, "a segment's address has 16 bits"); } else { o.absolute = v =>! int64; o.align = 1i64; }
+            }
+        } else if (raw is_attr(s, toks, at, fin, "align")) {
+            Tok:number = raw peek(toks, pos, fin);
+            if (raw parse_number(s, toks, @pos, fin, @v) && v != 0u64 && raw is_alignment(s, number, v)) {
+                if (v > 4096u64) { drop wrong(s, number, "a segment can be aligned to 4096 at most"); }
+                else {
+                    o.align = v =>! int64;
+                    o.absolute = 0i64 - 1i64;
+                    int64:real = is (o.align <= 4i64) : o.align : (is (o.align <= 16i64) : 16i64 : (is (o.align <= 256i64) : 256i64 : 4096i64));
+                    if (real != o.align) { drop err(s, t.loc, SYN_ALIGN_ROUNDED, int_to_string(real)); }
+                }
+            }
+        } else { drop err(s, t.loc, SYN_ATTRIBUTE, raw tok_text(s, t)); }
+        at = fin;
+    }
+    if (flat && !o.wide) { drop wrong(s, (<-toks)[from], "a flat segment has 32-bit code: use32 flat"); }
+    if (flat && s.opt.format != OutFormat.Omf2) { o.group = raw group_named(s, raw intern(s, "FLAT"), loc); }
+    if (o.absolute >= 0i64 && o.base.i != 0i64) {
+        // Its name is a plain number then.
+        s.syms[o.base.i].kind = SymKind.EquSym;
+        ExprId:place = raw const_node(s, o.absolute =>! uint64, loc);
+        s.syms[o.base.i].equ = place;
+    }
+    s.sections[sec.i].align = o.align;
+    s.omf[which] = o;
+    drop make_flat(s, sec, loc);
+    drop join_groups(s, sec);
+    s.bits = is (o.wide) : 32i64 : 16i64;
+    pass NIL;
+};
+
+// group name segment...: segments that one segment register can reach together.
+func:do_group = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:loc) never fails {
+    if (pos >= stop) { drop wrong(s, raw peek(toks, pos, stop), "a name was wanted here"); pass NIL; }
+    StrId:called = raw joined_name(s, toks, @pos, stop, true);
+    int64:group = raw group_named(s, raw omf_name(s, called), loc);
+    while (pos < stop) unbounded {              // each turn takes a name
+        Loc:at = (<-toks)[pos].loc;
+        StrId:name = raw omf_name(s, raw joined_name(s, toks, @pos, stop, true));
+        if (group != 0i64) { drop list_push(@s.group_members, GroupMember{ group: group, name: name, loc: at, turn: 0i64 - 1i64 }); }
+        if (s.names[name.i].sec.i != 0i64) { drop join_groups(s, s.names[name.i].sec); }
+    }
+    pass NIL;
+};
+
+// What stands behind `extern name:` and `common name size:`. Another file's
+// symbol can have the frame that it counts from; a common one can be near, or
+// so many elements of so many bytes.
+func:omf_words = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, SymId:sym, bool:common) never fails {
+    while ((<-pos) < stop && (<-toks)[<-pos].kind != TokKind.Comma) unbounded {      // each turn takes a word
+        Tok:t = (<-toks)[<-pos];
+        int64:kw = raw keyword(s, t);
+        if (kw == KW_WRT) {
+            ExprId:frame = raw parse_frame(s, toks, pos, stop);
+            s.syms[sym.i].equ = frame;
+        }
+        else if (t.kind == TokKind.Colon) { <-pos += 1i64; }
+        else if (common && (kw == KW_NEAR || kw == KW_FAR)) { s.syms[sym.i].vis = is (kw == KW_NEAR) : VIS_NEAR : 0u8; <-pos += 1i64; }
+        else if (common && t.kind != TokKind.Ident) {
+            uint64:element = 0u64;
+            if (!(raw parse_number(s, toks, pos, stop, @element))) { pass NIL; }
+            if (element == 0u64) { drop wrong(s, t, "an element has a byte at least"); pass NIL; }
+            s.syms[sym.i].common_align = element =>! int64;
+        } else if (common) { drop wrong(s, t, "a common symbol can be near or far, or have the size of its elements or a wrt"); pass NIL; }
+        else {
+            s.syms[sym.i].said = s.syms[sym.i].said | SAID_TYPED;
+            <-pos += 1i64;
+        }
+    }
+    pass NIL;
+};
+
+// import name library [name there, or its number]
+func:do_import = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    DllName:d = DllName{ import: true, flags: 0u8, first: NO_STR, second: NO_STR, third: NO_STR, ordinal: 0i64 - 1i64 };
+    if (pos + 1i64 >= stop) { drop wrong(s, raw peek(toks, stop, stop), "import wants a symbol and a library"); pass NIL; }
+    d.first = raw joined_name(s, toks, @pos, stop, true);
+    if (pos >= stop) { drop wrong(s, raw peek(toks, pos, stop), "import wants a library behind the symbol"); pass NIL; }
+    d.second = raw joined_name(s, toks, @pos, stop, true);
+    if (pos < stop && (<-toks)[pos].kind == TokKind.Number) {
+        d.flags = 1u8;
+        d.ordinal = ((<-toks)[pos].num & 0FFFFhexu64) =>! int64;
+        pos += 1i64;
+    } else if (pos < stop) { d.third = raw joined_name(s, toks, @pos, stop, true); }
+    drop expect_end(s, toks, pos, stop);
+    drop list_push(@s.dll_names, d);
+    pass NIL;
+};
+
+// export name [name outside [number] [resident] [nodata] [parm=n]]
+func:do_omf_export = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    DllName:d = DllName{ import: false, flags: 0u8, first: NO_STR, second: NO_STR, third: NO_STR, ordinal: 0i64 - 1i64 };
+    if (pos >= stop) { drop wrong(s, raw peek(toks, pos, stop), "a name was wanted here"); pass NIL; }
+    d.first = raw joined_name(s, toks, @pos, stop, true);
+    if (pos < stop) {
+        d.second = d.first;
+        d.first = raw joined_name(s, toks, @pos, stop, true);
+    }
+    while (pos < stop) unbounded {              // each turn takes a word
+        Tok:t = (<-toks)[pos];
+        int64:fin = raw word_end(toks, pos, stop);
+        int64:w = raw word_in(s, t, "resident nodata parm");
+        uint64:v = 0u64;
+        int64:at = pos + 2i64;
+        if (t.kind == TokKind.Number) { d.flags = d.flags | 080hexu8; d.ordinal = (t.num & 0FFFFhexu64) =>! int64; }
+        else if (w == 0i64) { d.flags = d.flags | 040hexu8; }
+        else if (w == 1i64) { d.flags = d.flags | 020hexu8; }
+        else if (raw is_attr(s, toks, pos, fin, "parm") && raw parse_number(s, toks, @at, fin, @v)) { d.flags = d.flags | ((v & 31u64) =>! uint8); }
+        else { drop wrong(s, t, "export has the words resident, nodata, parm=n, and a number"); pass NIL; }
+        pos = fin;
+    }
+    drop list_push(@s.dll_names, d);
+    pass NIL;
+};
+
 // The directives that only Mach-O has, which can also be a %pragma macho.
 func:do_macho = NIL(Session->:s, List<Tok>->:toks, int64:kw, int64:pos, int64:stop) never fails {
     if (kw == KW_BY_SYMBOLS) { s.by_symbols = true; drop expect_end(s, toks, pos, stop); pass NIL; }
@@ -481,6 +624,8 @@ func:do_section = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:
         }
         drop expect_end(s, toks, pos, stop);
     }
+    StrId:plain = name;
+    if (raw is_omf(s.opt.format)) { name = raw omf_name(s, name); }
     int64:chosen = 0i64;
     SymId:pick_name = NO_SYM;
     if (raw is_coff(s.opt.format)) { drop comdat_of(s, toks, pos, stop, @chosen, @pick_name); }
@@ -506,6 +651,7 @@ func:do_section = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:
     if (fresh) { s.sections[sec.i].loc = loc; }
     if (flat) { drop bin_attrs(s, toks, pos, stop, sec); }
     else if (raw is_macho(s.opt.format)) { drop macho_attrs(s, toks, pos, stop, sec); }
+    else if (raw is_omf(s.opt.format)) { drop omf_attrs(s, toks, pos, stop, sec, fresh, loc); }
     else if (raw is_coff(s.opt.format)) { drop coff_attrs(s, toks, pos, stop, sec, loc); }
     else if (raw is_old_unix(s.opt.format)) { }             // these have no attributes
     else { drop elf_attrs(s, toks, pos, stop, sec, loc); }
@@ -513,7 +659,9 @@ func:do_section = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:
     if (!bracketed) {
         s.sect_sec = sec;
         s.sect_base = NO_EXPR;
-        drop keep_line(s, "section", toks, from, stop);
+        // NASM's obj2 changes a Unix name with a macro, so __SECT__ has the new one.
+        if (s.opt.format == OutFormat.Omf2 && plain.i != name.i) { drop keep_line(s, "section " + raw name_of(s, name), toks, pos, stop); }
+        else { drop keep_line(s, "section", toks, from, stop); }
     }
     pass NIL;
 };
@@ -632,12 +780,22 @@ func:do_names = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, int64:
                 s.syms[sym.i].kind = SymKind.ExternSym;
                 s.syms[sym.i].defined_at = t.loc;
                 drop list_symbol(s, sym);
+                drop name_outer(s, sym);
                 if (s.syms[sym.i].bind == 0u8) { s.syms[sym.i].bind = 1u8; }
             } else if (s.syms[sym.i].defined && s.syms[sym.i].bind == 0u8) { s.syms[sym.i].bind = 1u8; }    // it's here, for the other files
         }
         typed = (raw peek(toks, pos, stop)).kind == TokKind.Colon;
         if (typed) { pos += 1i64; }
         bool:empty = pos >= stop || (raw peek(toks, pos, stop)).kind == TokKind.Comma;
+        if (typed && raw is_omf(s.opt.format) && (kw == KW_EXTERN || kw == KW_REQUIRED)) {
+            drop omf_words(s, toks, @pos, stop, sym, false);
+            typed = false;
+        }
+        if (typed && raw is_omf(s.opt.format) && kw == KW_STATIC) {
+            // Nothing of it gets into the file.
+            while (pos < stop && (raw peek(toks, pos, stop)).kind != TokKind.Comma) decreases stop - pos { pos += 1i64; }
+            typed = false;
+        }
         // Microsoft's linkers want to know what's a function.
         if (typed && raw is_windows(s.opt.format) && raw tok_is(s, raw peek(toks, pos, stop), "function") &&
             (pos + 1i64 >= stop || (raw peek(toks, pos + 1i64, stop)).kind == TokKind.Comma)) {
@@ -718,6 +876,7 @@ func:tell_linker = NIL(Session->:s, string:text, Loc:loc) never fails {
 
 // export name: a symbol that a DLL gives to others.
 func:do_export = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:loc) never fails {
+    if (raw is_omf(s.opt.format)) { drop do_omf_export(s, toks, pos, stop); pass NIL; }
     if (pos >= stop) { drop wrong(s, raw peek(toks, pos, stop), "a name was wanted here"); pass NIL; }
     StrId:name = raw joined_name(s, toks, @pos, stop, true);
     drop expect_end(s, toks, pos, stop);
@@ -744,6 +903,9 @@ func:do_common = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never
             pass NIL;
         }
         if (!(raw parse_number(s, toks, @pos, stop, @size))) { pass NIL; }
+        int64:words = pos;
+        bool:worded = raw is_omf(s.opt.format) && (raw peek(toks, pos, stop)).kind == TokKind.Colon;
+        if (worded) { while (pos < stop && (<-toks)[pos].kind != TokKind.Comma) decreases stop - pos { pos += 1i64; } }
         if ((raw peek(toks, pos, stop)).kind == TokKind.Colon) {
             if (!(raw is_elf(s.opt.format))) { drop err(s, t.loc, OUT_NOT_IN_BIN, "a common symbol's alignment"); pass NIL; }
             pos += 1i64;
@@ -754,6 +916,11 @@ func:do_common = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never
         if (s.syms[sym.i].kind == SymKind.CommonSym && s.syms[sym.i].value == size) {
             // The same again. Only one of the two has to say how it's aligned.
             int64:was = s.syms[sym.i].common_align;
+            if (worded) {
+                drop omf_words(s, toks, @words, stop, sym, true);
+                if (was != 0i64 && s.syms[sym.i].common_align != was) { drop clash(s, sym, t.loc, "its elements had another size"); }
+                was = s.syms[sym.i].common_align;
+            }
             if (align != 0u64 && was != 0i64 && was != (align =>! int64)) { drop clash(s, sym, t.loc, "its alignment was another"); }
             drop err(s, t.loc, SYN_AGAIN, raw tok_text(s, t));
             if (align != 0u64) { s.syms[sym.i].common_align = align =>! int64; }
@@ -774,6 +941,8 @@ func:do_common = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never
         s.syms[sym.i].value = size;
         s.syms[sym.i].size = size;
         s.syms[sym.i].defined_at = t.loc;
+        drop name_outer(s, sym);
+        if (worded) { drop omf_words(s, toks, @words, stop, sym, true); }
         if ((raw peek(toks, pos, stop)).kind != TokKind.Comma) { break; }
         pos += 1i64;
     }
@@ -839,6 +1008,7 @@ pub func:do_pragma = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:stop) 
     bool:ours = raw tok_is(s, space, "output");
     ours = ours || raw tok_is(s, space, s.opt.format_name + "") || raw tok_is(s, space, raw pragma_name(s.opt.format)) || (s.opt.format == OutFormat.Elf32 && raw tok_is(s, space, "elf32"));
     int64:kw = raw keyword(s, what);
+    if (ours && raw is_omf(s.opt.format) && raw tok_is(s, what, "nodepend")) { pass NIL; }       // npkasm never writes what the file depends on
     if (ours && raw is_macho(s.opt.format) && kw >= KW_BY_SYMBOLS && kw <= KW_BUILD_VERSION) { drop do_macho(s, toks, kw, pos + 1i64, stop); pass NIL; }
     if (ours && kw >= KW_PREFIX && kw <= KW_LPOSTFIX) { drop do_affix(s, toks, pos + 1i64, stop, kw); pass NIL; }
     if (raw tok_is(s, space, "list") && raw tok_is(s, what, "options")) {
@@ -1085,6 +1255,9 @@ pub func:run_directive = NIL(Session->:s, List<Tok>->:toks, int64:kw, int64:pos,
                 if (!(raw is_flat(s.opt.format))) { drop err(s, loc, SYN_UNKNOWN, "map"); } else { drop do_map(s, toks, pos, stop); }
             }
             else if (kw >= KW_BY_SYMBOLS && kw <= KW_BUILD_VERSION) { drop do_macho(s, toks, kw, pos, stop); }
+            else if (kw == KW_GROUP) { drop do_group(s, toks, pos, stop, loc); }
+            else if (kw == KW_UPPERCASE) { s.uppercase = true; drop expect_end(s, toks, pos, stop); }
+            else if (kw == KW_IMPORT) { drop do_import(s, toks, pos, stop); }
             else if (kw == KW_EXPORT) { drop do_export(s, toks, pos, stop, loc); }
             else if (kw == KW_SAFESEH) { drop do_safeseh(s, toks, pos, stop, loc); }
             else if (kw == KW_OSABI) { drop do_osabi(s, toks, pos, stop); }
