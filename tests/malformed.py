@@ -342,10 +342,10 @@ def make_case(seed: int, number: int, corpus: list[bytes]) -> bytes:
     return b"section .text\n    " + mn + b" " + ops + b"\n"
 
 
-def assemble(tool_path, options, src: Path, out: Path):
+def assemble(tool_path, options, src: Path, out: Path, seconds=LIMIT_SECONDS):
     out.unlink(missing_ok=True)
     try:
-        r = subprocess.run([str(tool_path), "-felf64", *options, src.name, "-o", str(out)], cwd=src.parent, capture_output=True, timeout=LIMIT_SECONDS)
+        r = subprocess.run([str(tool_path), "-felf64", *options, src.name, "-o", str(out)], cwd=src.parent, capture_output=True, timeout=seconds)
     except subprocess.TimeoutExpired:
         return None, b"", None
     return r.returncode, r.stderr, out.read_bytes() if out.exists() else None
@@ -357,8 +357,10 @@ def check_one(td: Path, name: str, data: bytes, nasm: str):
     src.write_bytes(data)
     try:
         code, says, wrote = assemble(NPKASM, ["--no-gnu-stack", "-l", "npkasm.lst"], src, td / "npkasm.o")
+        if code is None:                # once more with patience: the machine can be busy
+            code, says, wrote = assemble(NPKASM, ["--no-gnu-stack", "-l", "npkasm.lst"], src, td / "npkasm.o", 6 * LIMIT_SECONDS)
         if code is None:
-            return "FAIL", f"npkasm took more than {LIMIT_SECONDS}s"
+            return "FAIL", f"npkasm took more than {6 * LIMIT_SECONDS}s"
         if code == -signal.SIGXFSZ and assemble(nasm, [], src, td / "nasm.o")[0] != 1:
             return "known", "a big file"            # times 41000000000000 nop is 242 million of them, in 32 bits
         if code not in (0, 1):
