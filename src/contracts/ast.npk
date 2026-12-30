@@ -95,6 +95,7 @@ pub struct:EffAddr = {
     DispWidth:width;
     int64:addr_size;    // 8, 4 or 2 bytes
     int64:said_size;    // the same where a word in the brackets said it, or 0
+    bool:idle_size;     // a size stands in the brackets that only a moffs, if anything, takes note of
     int64:alone;        // a single register's scale when it's the index as written, or 0
 };
 
@@ -121,7 +122,7 @@ pub struct:Operand = {
 
 pub fixed EffAddr:NO_EA = EffAddr{
     base: NO_REG, index: NO_REG, scale: 1i64, disp: NO_EXPR, rel: false,
-    wrt: WrtKind.None, seg: 0i64 - 1i64, width: DispWidth.Free, addr_size: 8i64, said_size: 0i64, alone: 0i64 };
+    wrt: WrtKind.None, seg: 0i64 - 1i64, width: DispWidth.Free, addr_size: 8i64, said_size: 0i64, idle_size: false, alone: 0i64 };
 
 pub fixed Operand:NO_OPERAND = Operand{
     kind: OperandKind.ImmOp, reg: NO_REG, ea: NO_EA, imm: NO_EXPR,
@@ -150,6 +151,7 @@ pub fixed int32:PFX_NOTTAKEN = 32768i32;    // {pn}: 2E
 pub fixed int32:PFX_SEG      = 65536i32;
 pub fixed int32:PFX_SEG_MASK = 7i32;
 pub fixed int32:PFX_AUTO_BND = 524288i32;   // `default bnd`: only where it can stand
+pub fixed int32:PFX_NOBND    = 1048576i32;  // no byte, but a form that could have bnd
 
 // What the {decorations} on a line and its operands come to.
 #[derive(Copy)]
@@ -160,6 +162,7 @@ pub struct:Deco = {
     int8:round;         // 0 none, 1 {sae}, then {rn-sae} {rd-sae} {ru-sae} {rz-sae}
     int8:enc;           // an EncWanted
     bool:nf;            // {nf}: leave the flags alone
+    bool:zu;            // {zu}: clear the register's upper part
 };
 
 pub fixed int8:WANT_ANY  = 0i8;
@@ -170,7 +173,7 @@ pub fixed int8:WANT_EVEX = 4i8;
 pub fixed int8:WANT_REX  = 5i8;
 pub fixed int8:WANT_REX2 = 6i8;
 
-pub fixed Deco:NO_DECO = Deco{ mask: 0i8, zero: false, bcst: 0i8, round: 0i8, enc: 0i8, nf: false };
+pub fixed Deco:NO_DECO = Deco{ mask: 0i8, zero: false, bcst: 0i8, round: 0i8, enc: 0i8, nf: false, zu: false };
 
 // No Copy: it holds an array of operands, and is read where it stands.
 pub struct:Insn = {
@@ -204,7 +207,7 @@ pub struct:StoredInsn = {
     int32:deco;         // into Session.decos; 0 is NO_DECO
     int32:prefixes;
     int8:op_count;
-    int8:cpu;           // the `cpu` level it's under
+    uint16:cpu;         // the `cpu` level and flags it's under
     Loc:loc;
 };
 

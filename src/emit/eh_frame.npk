@@ -122,6 +122,7 @@ pub func:build_eh_frame = NIL(Session->:s) never fails {
     int64:eh_idx = s.aux_sections.count;
     List<uint8>:bytes = raw list_init::<uint8>(24i64 + fde_count * 48i64);
     drop emit_cie(@bytes);
+    int64:ci = 0i64;                    // the rows are in the order of the procedures
 
     for (int64:p in 1i64...s.procs.count) {
         Proc:pr = s.procs[p];
@@ -143,8 +144,7 @@ pub func:build_eh_frame = NIL(Session->:s) never fails {
         drop app_u8(@bytes, 0u8);                           // augmentation_data_length = 0
 
         uint64:cur_off = 0u64;
-        int64:ci = 0i64;
-        while (ci < s.cfi_ops.count) decreases s.cfi_ops.count - ci {
+        while (ci < s.cfi_ops.count && s.cfi_ops[ci].proc.i <= p) decreases s.cfi_ops.count - ci {
             CfiOp:op = s.cfi_ops[ci];
             if (op.proc.i != p) { ci += 1i64; continue; }
             if (op.after_off > cur_off) {

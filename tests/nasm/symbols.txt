@@ -249,7 +249,7 @@ struc
 [struc]
 struc:
 [endstruc]
-^endstruc:
+endstruc:
 istruc
 [istruc]
 ~half-line istruc:
@@ -257,7 +257,7 @@ at
 [at]
 at:
 [iend]
-^iend:
+iend:
 align
 [align]
 align:
@@ -279,20 +279,20 @@ absolute:
 bits:
 use16
 [use16]
-^use16:
+use16:
 use32
 [use32]
-^use32:
+use32:
 use64
 [use64]
-^use64:
+use64:
 default:
 float
 [float]
 float:
 cpu
 cpu:
-^org
+org
 [org]
 uppercase
 [uppercase]
@@ -351,8 +351,8 @@ map
 map:
 debug
 debug:
-^osabi
-~half-line osabi:
+osabi
+osabi:
 safeseh
 [safeseh]
 safeseh:
@@ -461,7 +461,7 @@ org 5,
 absolute 5,
 ^absolute 5,,
 section .text,
-^section .text,,
+section .text,,
 ^section ,
 struc a,|endstruc
 struc a|endstruc,
@@ -471,8 +471,8 @@ struc a 4|endstruc
 struc a, 4, 5|endstruc
 ^struc a,4 5|endstruc
 struc a|.x resw 1|endstruc|istruc a,|at .x, dw 1|iend
-^struc a|.x resw 1|endstruc|istruc a|at .x,|iend
-^struc a|.x resw 1|endstruc|istruc a|at .x, dw 1,|iend
+struc a|.x resw 1|endstruc|istruc a|at .x,|iend
+struc a|.x resw 1|endstruc|istruc a|at .x, dw 1,|iend
 struc a|.x resw 1|endstruc|istruc a|at .x, dw 1|iend,
 struc a|.x resw 1|endstruc|istruc a b|iend
 struc a|.x resw 1|endstruc|istruc a:|iend
@@ -480,10 +480,10 @@ incbin "a.bin",
 incbin "a.bin",1,
 incbin "a.bin",1,1,
 incbin "a.bin",1,1,1
-^align 4,
-^align 4,db 1,
+align 4,
+align 4,db 1,
 align 4,db 1,2
-^alignb 4,
+alignb 4,
 sectalign 4,
 sectalign on,
 alignmode p6,
@@ -539,8 +539,8 @@ rep lock es
 o16 a32 fs rep
 xacquire
 xrelease
-~takes-more bnd
-~takes-more nobnd
+bnd
+nobnd
 bnd nop
 bnd mov eax,1
 bnd ret
@@ -550,12 +550,12 @@ bnd call $
 bnd loop $
 bnd jrcxz $
 o64 rep
-~takes-more nobnd nop
+nobnd nop
 rep bnd ret
 xacquire lock
 o64 o16
 o64 o16 nop
-~takes-more {evex}
+{evex}
 fs gs
 fs fs
 a32 a64
@@ -563,8 +563,8 @@ o32 o16 nop
 fs nop
 fs gs nop
 ptr: nop
-^ptr equ 5
-^ptr equ 5|dd ptr
+ptr equ 5
+ptr equ 5|dd ptr
 PTR: nop
 $ptr: nop
 .ptr: nop
@@ -587,7 +587,7 @@ lock|nop
 %ifusable altreg x|db 1|%endif
 %ifusing altreg x|db 1|%endif
 %ifenv "HOME" x|db 1|%endif
-~takes-more %iffile x y|db 1|%endif
+%iffile x y|db 1|%endif
 %ifenv HOME x|db 1|%endif
 %ifdirective db x|db 1|%endif
 %ifctx a b|db 1|%endif
@@ -628,9 +628,9 @@ common a foo
 common a 5:3
 common a 5:0
 common a 5,b 6
-^extern a:foo
+extern a:foo
 extern a:function
-^extern a:function foo
+extern a:function foo
 extern a:function,b
 global a:function foo|a:
 global a:foo|a:
@@ -640,7 +640,7 @@ global a:function (5)|a:
 global a:data hidden 5+3|a:
 global a:object default|a:
 extern a:weak
-^extern a:weak foo
+extern a:weak foo
 required a:foo
 ~type-words static a:foo|a:
 extern a:function 5
@@ -648,7 +648,7 @@ extern a:5
 extern a:hidden
 extern a:function hidden
 extern a:object default 5+3
-^extern a:foo bar
+extern a:foo bar
 extern a:function 5 6
 extern a:weak function
 extern a:weak strong
@@ -656,11 +656,11 @@ extern a:function data
 extern a:
 extern a:,b
 extern a: function, b: 5, c
-^extern a:foo|call a
+extern a:foo|call a
 extern a:5+
 extern a:(5
 extern a:"str"
-^extern a:tls 4
+extern a:tls 4
 required a:function 5
 required a:5
 ^required a:function 5 6
@@ -674,7 +674,7 @@ required a:function foo
 required a:data hidden
 required a:function hidden 5
 required a:weak
-^extern a:foo 5
+extern a:foo 5
 ~type-words static a:foo 5|a:
 static a:5|a:
 static a:function|a:
@@ -710,7 +710,7 @@ global e:1+|e: db 1|f:
 global e:data hidden|e: db 1|f:
 static e:data|e: db 1
 extern e:data
-^extern e:foo
+extern e:foo
 required e:foo
 common e 4:4
 common e 4
@@ -801,7 +801,7 @@ global a:4 + 4, b|a:|b:
 global a, |a:
 global ,a|a:
 global a,,b|a:|b:
-^extern a:foo, b
+extern a:foo, b
 ^common a 4 5
 common a 4, b 4
 common a 4,, b 4
@@ -820,7 +820,7 @@ global 'a'|a:
 extern a+b
 extern a.b
 extern .b
-~local-first global .b|a: nop|.b:
+global .b|a: nop|.b:
 ^section .bss|cell: resq 1|mov rcx,[rel cell]
 ^section .bss|extern x|mov ecx,x
 ^section .bss|extern x|mov ecx,x|db 1|y: resb 1
@@ -880,7 +880,7 @@ extern foo|mov rax, strict qword foo wrt ..gotpc
 extern b
 global main, helper
 global data1:data 4
-^struc st
+struc st
 .x: resb 4
 .y: resd 1
 K equ 5
@@ -895,3 +895,303 @@ common c1 8:4
 static zz:function
 zz: nop
 global K
+;lines elf64
+;; What stands behind a symbol's type.
+global a:data=|a:
+global a:data =|a:
+~type-words global a :data|a:
+global a:data 5|a:
+global a:data x|x: a:
+global a:data,b|a:|b:
+global a:data=5|a:
+global a:data hidden=|a:
+global a:=|a:
+global a:data:5|a:
+global a:,b|a:|b:
+;lines elf64
+;; func isn't function.
+~type-func global e:func|e
+~type-func global e:func|e:
+global e:function|e
+~type-func global e:func|e: nop
+~type-func global e:func|nop|e
+~type-func global e:func|e nop
+global e|e
+global e:data|e
+~type-func global e:func|e|nop
+global e:func|nop
+global e:func
+~type-func global e:func |e
+~type-func global e:func hidden|e
+~type-func global e:func 5|e
+~type-func global e:func (f-e)|e:|f:
+~type-func global e:func (f-e)|e|f:
+~type-func [global e:func]|e
+~type-func static e:func|e
+common e 4:4|e
+extern e|e
+e
+~type-func global e:func|e equ 5
+~type-func global e:func|e|  
+~type-func global ab:func|ab
+~type-func global enter1:func|enter1
+~type-func global entry:func|entry
+global entry:foo|entry
+global ab:foo|ab
+;lines elf64
+;; A label that's there already, and a word that means nothing behind it
+.x: re
+.x|.x: re
+.x:|.x: re
+.x: nop|.x: re
+a:|.x:|.x: re
+a|a: re
+a:|a: re
+a:|a: nop
+~takes-more a:|a: a: nop
+a:|a: a
+a:|a: section
+a:|a: rep
+a:|a: 5
+a:|a: equ 0
+.x|.x: r|a:
+;lines elf64
+;; Names that are declared and defined, or declared twice
+.a:|b:|.a:|.a:
+common c 4|common c 4
+common c 4|common c 8
+common c 4:4|common c 4:8
+common c 4|extern c
+extern c|common c 4
+common c 4|c: nop
+common c 4|global c
+global c|common c 4
+common c 4|c equ 4
+common c 4|common c 4:8
+a: nop|extern a
+extern a|a: nop
+a equ 5|extern a
+a: nop|extern a|dd a
+a: nop|extern a|call a
+a: nop|extern a|global a|call a
+section .bss|a: resb 1|extern a
+common c 4:4|common c 4:8|common c 4:4
+common c 4:8|common c 4
+common c 4, c 4
+common c 4, c 4, d 5
+^common c 4|common c 4 garbage
+common c 4|static c
+static c|common c 4
+common c 4|required c
+common c 4|weak c
+common c 4|common c 4|dd c
+common c 4|global c:object
+a: nop|required a
+required a|a: nop
+a: nop|extern a:weak
+a: nop|extern a:function
+extern a:function|a: nop
+extern a:weak|a: nop
+a: nop|static a|extern a
+static a|a: nop|extern a
+~weak-directive a: nop|weak a|extern a
+a: nop|global a:weak|extern a
+a: nop|global a|extern a
+a: nop|extern a, b|call b
+.x: nop|extern .x
+a:|.x: nop|extern a.x
+a:|.x: nop|extern .x
+extern a|extern a|a: nop
+absolute 5|a: resb 1|extern a
+;lines elf64 -w+all
+;; Warnings that are off unless asked for
+a:|a:
+a equ 5|a equ 5
+extern a|extern a
+extern a|extern a, a
+extern a|global a
+global b|global b|b:
+%pragma asm zork
+%pragma asm gprefix a
+%pragma output options
+%pragma elf zork
+%pragma elf64 zork x
+%pragma elf32 zork
+%pragma list options -s
+%pragma list zork
+%pragma limit zork 5
+%pragma limit rep
+%pragma limit rep zz
+%pragma limit rep 5
+%pragma limit rep unlimited
+%pragma limit rep -5
+%pragma debug zork
+%pragma dwarf zork
+%pragma file x
+%pragma input x
+%pragma preproc x
+%pragma asm 5
+%pragma null x
+%pragma zork x
+[warning +zork]
+[warning -zork]
+[warning zork]
+[warning *zork]
+[warning error=zork]
+[warning +forward]|[warning +phase]|[warning +pragma]|[warning +reloc]|[warning +reloc-abs]|[warning +zext-reloc]
+[warning +pp-foo]
+[warning -unknown-warning]|[warning +zork]
+[warning -reloc]|extern e|dd e
+[warning -reloc-abs]|extern e|dd e|dd e-$
+[warning -reloc-abs-dword]|extern e|dd e|dd e-$|dq e
+^extern e|[warning push]|[warning -reloc]|dd e|[warning pop]|dd e
+x: mov eax,x|db x|dw x|dd x|dq x|mov rax,x|mov eax,[abs x]|mov eax,[rel x]|mov rax,[qword abs x]
+extern x|call x|jmp x|mov eax,[rel x]|dd x-$|dq x-$|db x-$|dw x-$
+extern e|call e wrt ..plt|mov rax,[rel e wrt ..got]|dq e wrt ..sym|dd e wrt ..sym
+extern e|times 3 dd e|dd e,e|dd e, 5, e|mov dword [abs e], e|mov dword [rel e], e
+extern e|bits 32|call e|mov eax,[e]|bits 16|jmp e|mov ax,[e]|call dword e
+x: call x|call y|section .data|y: jmp x|jz x|loop x|dd x-$
+%macro m 1|dd %1|%endmacro|extern e|m e
+;lines bin
+;; symbols of other files that cancel out, and types
+extern x|a: dd x==a
+extern x|a: dd x-x
+extern x|a: dd x-x+1
+a: nop|extern a:weak
+a: nop|extern a:function
+extern a:weak
+common a 4
+;lines bin,elf64
+;; symbols of other files that cancel out, and types
+extern x|mov eax, x-x+5
+extern x|mov eax, [ebx+x-x]
+extern x,y|dd x-y
+extern x|dd x
+extern x|times x-x+1 nop
+extern x|align 8|db (x-x)
+extern x|x: nop|dd x
+extern x|nop
+extern a:foo|nop
+global a:function|a: nop
+a: nop|global a:function
+global a:data hidden|a: nop
+static a:function|a: nop
+common a 4:8
+required a:weak|nop
+extern a:|nop
+extern x|b equ x
+extern x|b equ x|dd b
+extern x|b equ x|dd b-x
+extern x|b equ x-x|dd b
+extern x|dd x,x,x+1
+extern x|db x
+extern x|dw x+1
+extern x|jmp x
+extern x|call x
+extern x|jmp short x
+extern x|mov ax,[x]
+extern x|mov ax,[x+a]|a:
+extern x|mov al, x
+extern x|dd x-$
+extern x|dd $-x
+extern x|dd x*2
+extern x|dd -x
+extern x|resb x
+extern x|resb x-x+1
+extern x|times x nop
+extern x|%if x-x|nop|%endif
+extern x|a: nop|jmp x-x+a
+extern x|dd x wrt x
+extern x|bits 64|mov rax,[rel x]
+extern x|bits 64|mov rax,[rel x-x]
+extern x|section .bss|resb 1|section .text|dd x-x
+extern x:function|nop
+extern x:function|dd x
+extern x:function|dd x-x
+;lines elf64
+;; equ for other files' symbols
+~global-equ extern x|global b|b equ x+5
+~global-equ extern x|global b|b equ x+5|dd b
+extern x|b equ x+5|dd b
+common z 8|b equ z+4
+extern x|b equ x-$
+section .data|a: dd 1|section .text|b equ a|c equ a+4
+;lines elf64
+;; sizes of commons, and locals before any label
+~common-size common foo eax
+common foo rbx
+~common-size common foo eax 5
+~common-size common foo eax:4
+common foo bar
+common foo es
+common foo xmm1
+common foo byte
+~common-size common foo 'a'
+.a: nop|s: nop
+.a: nop|s: nop|dd .a
+section .text|dd .a|.a: nop|s: nop
+;lines bin,elf64
+;; a .local before any label belongs to the last one
+%warning foo|jmp b|times 130 nop|%if $-$$ > 132|nop|%endif|b:
+dd .a|s: nop|.a: nop
+global .b|a: nop|.b:|c:
+global .b|a: nop|.b:|c: nop|.b:
+.b: nop|a: nop|.b: nop
+.b: nop|a: nop|.b: nop|c: nop
+extern .e|a: dd .e
+extern .e|a: dd .e|c: dd .e
+.x equ 5|a: dd .x
+.x equ 5|a: dd a.x
+.x equ 5|a: nop|.x equ 6
+.x equ 5|a: nop|.x equ 5
+.a: nop|dd .a
+.a: nop|..@b: nop|dd .a
+%define q .a|q: nop|s: dd q
+.a: nop|%%x: nop
+.a: nop|s equ 5|dd .a
+.a: nop|struc s|.m: resb 1|endstruc|dd .a
+.a: nop|struc s|.m: resb 1|endstruc|dd s.a
+struc s|.m: resb 1|endstruc|.a: nop
+.a: nop|times .a-$+3 nop|s: nop
+.a: nop|times (.a-$+3) nop|s: nop|db s.a-$$
+times .a-$$ nop|.a: nop|s: nop
+%warning foo|.a: nop|%warning bar|s: nop
+.a: nop|%if $-$$ > 0|nop|%endif|jmp s|times 130 nop|%if $-$$ > 131|nop|%endif|s: nop
+.: nop|s: nop
+global .:function|.: nop|s: nop
+~takes-more .a: nop|foo: foo2: nop
+jmp .a|.a: jmp .b|.b: ret|x: jmp .b|.b: ret
+jmp .a|.a: jmp .b|.b: ret|x: jmp .c|.c: ret
+common .c 4|a: dd .c
+static .c|a: dd .c|.c:
+global .c|global a.c|a:|.c:
+.a: nop|s: nop|s: nop
+.a: nop|[section .data]|s: nop|dd .a
+.a: nop|call undefined|s: nop
+.a: foo bar baz|s: nop
+.a: nop|b: nop|.a: nop|c: nop|.a: nop
+.a: nop|b: nop|.a: nop|b.c: nop
+.a: nop|b.c: nop|dd b.c.a
+.a: nop|b.c: nop|.d: nop
+.a: nop|.b.c: nop|x:
+.a: nop|$x: nop
+.a: nop|$.x: nop|y:
+.a: nop|istruc s|iend
+mov ax, .a|x: nop|.a equ 5
+%rep 3|.a: nop|%endrep|x:
+%rep 2|.a%+n: nop|%endrep|x:
+%macro m 0|%%l: nop|%endmacro|.a: nop|m
+%macro m 0|%%l: nop|.b: nop|%endmacro|.a: nop|m|z:
+.a: nop|%if $-$$ > 0|nop|%endif|jmp s|times 130 nop|%if $-$$ > 131|nop|%endif|s: nop|dd .a
+%warning one|jmp s|times 130 nop|%if $-$$ > 132|nop|%warning two|%endif|.a: nop|%warning three|s: nop|dd .a
+%warning one|.a: nop|%if .a|nop|%endif|%warning two|b: nop
+x equ .a|.a: nop|b: nop|dw x
+.a: nop|..@z: nop|..@z.b: nop
+db .a - $$|.a: nop|b:|db .a-$$
+.a: nop|b equ 5|b.c equ 6|dw b.a
+;lines bin
+;; a .local before any label belongs to the last one
+.a: nop|s: nop
+.a: nop|s: nop|dd .a
+section .text|dd .a|.a: nop|s: nop
+global .b|a: nop|.b:

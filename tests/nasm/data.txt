@@ -168,14 +168,14 @@ struc 'a'|endstruc
 struc a.b|.x: resb 1|endstruc|db a.b.x
 struc eax|.x: resb 1|endstruc|db 1
 struc 5|endstruc
-^istruc a
+istruc a
 struc a|.x: resb 1|endstruc|istruc a b|iend
 struc a|.x: resb 1|endstruc|istruc a,b|iend
 struc a|.x: resb 1|endstruc|istruc a|at a.x, db 5|iend
 struc a|.x: resb 1|endstruc|istruc a|at a.x|db 5|iend
 struc a|.x: resb 1|endstruc|istruc a|at .x db 5|iend
 struc a|.x: resb 1|endstruc|istruc a|at .x, db 5 b|iend
-^struc a|.x: resb 1|endstruc|istruc a|at .x,|iend
+struc a|.x: resb 1|endstruc|istruc a|at .x,|iend
 struc a|.x: resb 1|endstruc|istruc a|at .y, db 5|iend
 struc a|.x: resb 1|endstruc 5
 ^db 1 ) 2, 3
@@ -377,14 +377,14 @@ l1: jmp l2|%rep 3|%assign k $-l1|db k|jmp l3|%endrep|times 120 nop|l2:|times 125
 x equ 1|%if x == 1|db 1|%endif
 x equ y|y equ 1|%if x == 1|db 1|%endif
 a: db 1|%ifdef a|db 2|%endif|%ifn a-$$|db 3|%endif
-^dq 1.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001
+dq 1.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001
 dd 0x1.00000000000000000000000000000000000000000000000000000000000000000000000000001
 dd 1.000000000000000000000000000000000000000000001
 dd 1.00000000000000000000000000000000000000000000000001
 dd 1.000000000000000000000000000000000000000000000000001
-^dd 1.0000000000000000000000000000000000000000000000000001
-^dd 10000000000000000000000000000000.0000000000000000000000001
-^dt 1.00000000000000000000000000000000000000000000000000000000001
+dd 1.0000000000000000000000000000000000000000000000000001
+dd 10000000000000000000000000000000.0000000000000000000000001
+dt 1.00000000000000000000000000000000000000000000000000000000001
 dt 1e5000
 do 1e5000
 dd 1e-50
@@ -463,3 +463,123 @@ extern x|a: dd -x
 extern x,y|a: dd x-y
 extern x,y|a: dd x+y-x
 extern x|%if x == 1|%else|db 1|%endif
+;lines bin
+;; Signs in front of strings, and prefixes in front of data.
+~takes-more db +""
+~takes-more db +"a"
+~takes-more db -"a"
+db ""
+db ""+1
+db (""),1
+~takes-more db +"ab"
+db "ab"+0
+~takes-more dw +"abc"
+dw ""
+~takes-more dw +""
+db "",1
+~takes-more db -""
+db ~""
+db 1+""
+mov ax,""
+mov al,""+1
+x equ ""|db x
+%if ""|db 1|%endif
+%assign x ""|db x
+db %eval("")
+~prefix-data rep resq 1
+~prefix-data lock resb 1
+~prefix-data rep db 1
+~prefix-data a16 db 1
+~prefix-data wait db 1
+~prefix-data es db 1
+~prefix-data times 2 rep db 1
+rep incbin "t.asm"
+rep equ 1
+~prefix-data rep times 2 db 1
+{evex} db 1
+strict db 1
+rep align 4
+rep section a
+;lines bin
+;; scales that are cut
+~wide-scale bits 64|mov rax, [rbx*0x100000002]
+~wide-scale bits 64|mov rax, [rbx*0x100000001]
+~nasm-crashes bits 64|mov rax, [rbx*0x100000000]
+~wide-scale bits 64|mov rax, [rbx+rcx*0x100000004]
+bits 64|mov rax, [rbx*0x102]
+~wide-scale bits 64|mov rax, [rbx*-0xFFFFFFFE]
+;lines bin,elf64
+;; dup and % without parentheses
+db 4 dup 0xff, 2
+db 4 dup 1, 4 dup 2
+db 4 dup 'ab'
+db 4 dup 1+2
+db 4 dup ?
+dw 4 dup byte 1
+dw 2 dup 3 dup 4
+dw 2 dup 3 dup (4)
+dw 2 dup (3 dup 4)
+dw 2 dup (3 dup 4, 5), 6
+db 3 dup (2 dup (1), 2 dup 2)
+db 4 dup
+db 4 dup ,
+db 4 dup % 5
+db 4 dup word 5, 6
+^db 2 dup 3, ), 4
+db 2 dup [1]
+db 2 dup 1 2
+db 2 dup (2 dup 1, 3 dup 2 )
+db %(2 dup 1)
+db (2) dup 3
+x: db 2 dup x-x
+db 1, 2 dup $-$$
+db 2 dup 'a','b'
+db 2 dup dup 3
+db 0 dup 3
+db -1 dup 3
+dq 2 dup 1.5
+dt 2 dup 1.5
+dq 2 dup -1.5
+db 2 dup __?utf16?__('a')
+^db 2 dup )
+db 2 dup word
+db 2 dup word, 3
+db 2 dup word word 3
+db 2 dup word % 3
+db byte % 3
+db 2 dup % % 3
+db 2 dup % word 3
+db 2 dup % ?
+db 2 dup x|x equ 3
+dw 2 dup x|x: dw 3 dup 2 dup 7, 5|y:
+section .data|dq 2 dup x|x: dq 2 dup x+1, x
+dt 2 dup 33p
+db 2 dup "", 3
+db 2 dup 3, 
+db 2 dup 3|times 2 db 2 dup 4, 5
+dw 2 dup 0x12345
+db % 3, 4
+db % 'ab'
+dq % 1.5
+db % byte 3
+db % 3 dup 4
+db % % 3
+db % % (3)
+db %
+db % , 3
+db byte % word 3
+db %(1), % 2
+db - % 3
+db %(% 3, % % 4)
+db word %
+db 1, %
+db 2 dup %
+db (% 3)
+db byte ((1)+2)
+db 5 dup word %(), 3
+db %(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(%(1,1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1),1)
+db 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1 dup 1
+~takes-more db 3 dup (2 dup (1), 2 dup (2))
+~takes-more db 2 dup (byte (1))
+~takes-more db %(1, %(1))
+~takes-more db 2 dup (__?utf16?__('a'))

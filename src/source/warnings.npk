@@ -17,12 +17,14 @@ use "../contracts/diag_catalog.npk".*;
 pub fixed uint8:WARN_ON    = 1u8;
 pub fixed uint8:WARN_ERROR = 2u8;
 
-pub fixed int64:WARNINGS = 67i64;
+pub fixed int64:WARNINGS = 84i64;
 
 struct:WarnRow = { int64:code; string:name; };
 
-func:warn_rows = WarnRow[67]() never fails {
+func:warn_rows = WarnRow[84]() never fails {
     pass [
+        // An error, unless something is said of it.
+        WarnRow{ code: MAC_MIXED, name: "pp-macro-def-param-single" },
         WarnRow{ code: MAC_REP_COUNT, name: "pp-rep-negative" },
         WarnRow{ code: MAC_SELECT, name: "pp-sel-range" },
         WarnRow{ code: MAC_TRAILING, name: "pp-trailing" },
@@ -35,11 +37,12 @@ func:warn_rows = WarnRow[67]() never fails {
         WarnRow{ code: MAC_CASE, name: "pp-macro-def-case-single" },
         WarnRow{ code: MAC_SHADOW, name: "pp-macro-def-greedy-single" },
         WarnRow{ code: MAC_NEAR, name: "pp-macro-params-multi" },
+        WarnRow{ code: MAC_NO_CALL, name: "pp-macro-params-single" },
         WarnRow{ code: MAC_EMPTY_ARG, name: "pp-macro-params-legacy" },
+        WarnRow{ code: MAC_NO_ARG, name: "pp-macro-params-legacy" },
         WarnRow{ code: MAC_REDEFINED, name: "pp-macro-redef-multi" },
         WarnRow{ code: MAC_DEFAULTS, name: "pp-macro-defaults" },
         WarnRow{ code: MAC_ENVIRONMENT, name: "pp-environment" },
-        WarnRow{ code: MAC_CTX_OPEN, name: "pp-context-open" },
         WarnRow{ code: MAC_WARNING_DIR, name: "user" },
         WarnRow{ code: LEX_BIG, name: "number-overflow" },
         WarnRow{ code: EXP_RANGE, name: "number-overflow" },
@@ -47,13 +50,13 @@ func:warn_rows = WarnRow[67]() never fails {
         WarnRow{ code: EXP_LOG2_DOWN, name: "other" },
         WarnRow{ code: EA_CUT, name: "number-overflow" },
         WarnRow{ code: OUT_FIELD, name: "number-overflow" },
-        WarnRow{ code: LEX_LONG_STR, name: "number-string" },
+        WarnRow{ code: LEX_LONG_STR, name: "other" },
+        WarnRow{ code: LEX_NUL, name: "other" },
         WarnRow{ code: EXP_SHIFT, name: "number-shift" },
         WarnRow{ code: SYN_ALONE, name: "label-orphan" },
         WarnRow{ code: SYN_NO_DATA, name: "db-empty" },
         WarnRow{ code: SYN_RESB_PROGBITS, name: "zeroing" },
         WarnRow{ code: SYN_BSS_DATA, name: "other" },
-        WarnRow{ code: MAC_NOT_ENDED, name: "other" },
         WarnRow{ code: SYN_ATTRIBUTE, name: "other" },
         WarnRow{ code: SYN_WARN_POP, name: "warn-stack-empty" },
         WarnRow{ code: ENC_GUESSED, name: "size-guessed" },
@@ -86,11 +89,27 @@ func:warn_rows = WarnRow[67]() never fails {
         WarnRow{ code: LEX_DOLLAR_HEX, name: "number-deprecated-hex" },
         WarnRow{ code: SYN_PTR, name: "ptr" },
         WarnRow{ code: EXP_FLOAT_BIG, name: "float-overflow" },
+        WarnRow{ code: EXP_FLOAT_LONG, name: "float-toolong" },
         // Given only when asked for.
         WarnRow{ code: EXP_FLOAT_SMALL, name: "float-underflow" },
         WarnRow{ code: EXP_FLOAT_DENORMAL, name: "float-denorm" },
         WarnRow{ code: SYN_ORPHAN_LOCAL, name: "orphan-local" },
-        WarnRow{ code: LAY_RELAX_LIMIT, name: "relax-limit" }
+        WarnRow{ code: LAY_RELAX_LIMIT, name: "relax-limit" },
+        WarnRow{ code: SYN_AGAIN, name: "label-redef" },
+        WarnRow{ code: CLI_WARNING, name: "unknown-warning" },
+        WarnRow{ code: SYN_PRAGMA, name: "pragma-unknown" },
+        WarnRow{ code: SYN_PRAGMA_VALUE, name: "pragma-bad" },
+        WarnRow{ code: MAC_CTX_OPEN, name: "pp-context-open" },
+        WarnRow{ code: MAC_NOT_ENDED, name: "struc-open" },
+        // The last eight, in the order of their codes: reloc_asked counts on it.
+        WarnRow{ code: REL_ABS_BYTE, name: "reloc-abs-byte" },
+        WarnRow{ code: REL_ABS_WORD, name: "reloc-abs-word" },
+        WarnRow{ code: REL_ABS_DWORD, name: "reloc-abs-dword" },
+        WarnRow{ code: REL_ABS_QWORD, name: "reloc-abs-qword" },
+        WarnRow{ code: REL_REL_BYTE, name: "reloc-rel-byte" },
+        WarnRow{ code: REL_REL_WORD, name: "reloc-rel-word" },
+        WarnRow{ code: REL_REL_DWORD, name: "reloc-rel-dword" },
+        WarnRow{ code: REL_REL_QWORD, name: "reloc-rel-qword" }
     ];
 };
 
@@ -108,7 +127,7 @@ func:current_name = string(string:name) never fails {
 
 // What -w calls the warning of a code.
 pub func:warning_name = string(int64:code) never fails {
-    WarnRow[67]:rows = raw warn_rows();
+    WarnRow[84]:rows = raw warn_rows();
     for (int64:i in 0i64...WARNINGS) { if (rows[i].code == code) { pass rows[i].name + ""; } }
     pass "";
 };
@@ -116,14 +135,41 @@ pub func:warning_name = string(int64:code) never fails {
 // The state of a warning now: WARN_ON, WARN_ERROR, both or neither.
 pub func:warning_state = uint8(Session->:s, int64:code) never fails {
     if (s.warn_sets.count == 0i64) { pass WARN_ON; }
-    WarnRow[67]:rows = raw warn_rows();
+    WarnRow[84]:rows = raw warn_rows();
     for (int64:i in 0i64...WARNINGS) { if (rows[i].code == code) { pass s.warn_sets[s.warn_set * WARNINGS + i]; } }
     pass WARN_ON;
 };
 
+// How many at the table's end are given only when asked for.
+fixed int64:OFF_AT_FIRST = 18i64;
+
 pub func:first_warnings = NIL(Session->:s) never fails {
-    for (int64:i in 0i64...WARNINGS) { drop list_push(@s.warn_sets, is (i < WARNINGS - 4i64) : WARN_ON : 0u8); }
+    for (int64:i in 0i64...WARNINGS) { drop list_push(@s.warn_sets, is (i < WARNINGS - OFF_AT_FIRST) : WARN_ON : 0u8); }
+    s.warn_sets[0i64] = WARN_ON | WARN_ERROR;
     pass NIL;
+};
+
+// The code of the warning about a relocation of `width` bytes, or 0 when
+// nobody has asked for it. There can be many, so this doesn't look around.
+pub func:reloc_asked = int64(Session->:s, int64:width, bool:distance) never fails {
+    int64:k = is (width == 1i64) : 0i64 : (is (width == 2i64) : 1i64 : (is (width == 4i64) : 2i64 : 3i64));
+    if (distance) { k += 4i64; }
+    if (s.warn_sets.count == 0i64 || (s.warn_sets[(s.warn_set + 1i64) * WARNINGS - 8i64 + k] & WARN_ON) == 0u8) { pass 0i64; }
+    pass REL_ABS_BYTE + k;
+};
+
+// NASM's classes that npkasm knows and has no cause to give.
+fixed string:NEVER_GIVEN = " directive-garbage-eol ea error float forward label label-redef-late number obsolete phase pp pp-else pp-macro pp-macro-def pp-macro-params pp-open pragma pragma-empty pragma-na prefix prefix-badmode-o64 prefix-bnd prefix-lock reloc reloc-abs reloc-rel section-alignment-rounded zext-reloc ";
+
+func:is_known = bool(string:name) never fails {
+    if (raw name.eq("all")) { pass true; }
+    string:padded = " " + name + " ";
+    for (int64:i in 0i64...NEVER_GIVEN.len - padded.len + 1i64) {
+        int64:k = 0i64;
+        while (k < padded.len && NEVER_GIVEN.ptr[i + k] == padded.ptr[k]) decreases padded.len - k { k += 1i64; }
+        if (k == padded.len) { pass true; }
+    }
+    pass false;
 };
 
 func:covers = bool(string:wanted, string:name) never fails {
@@ -143,8 +189,9 @@ func:take = bool(string->:text, string:word) never fails {
 };
 
 // Carries out +name, -name, *name, error=name and their like on the present
-// set. A name nobody knows changes nothing, as in NASM.
-pub func:change_warnings = NIL(Session->:s, string:asked) never fails {
+// set. A name nobody knows changes nothing, as in NASM; then what's returned
+// is false.
+pub func:change_warnings = bool(Session->:s, string:asked) never fails {
     string:text = asked + "";
     bool:reset = raw take(@text, "*");
     bool:off = raw take(@text, "-") || raw take(@text, "no-");
@@ -154,21 +201,19 @@ pub func:change_warnings = NIL(Session->:s, string:asked) never fails {
     else { strict = raw take(@text, "error="); }
     if (reset && text.len == 0i64) { text = "all"; }
     string:wanted = raw current_name(text);
-    bool:every = raw wanted.eq("all");
-    WarnRow[67]:rows = raw warn_rows();
+    WarnRow[84]:rows = raw warn_rows();
+    bool:known = false;
     for (int64:i in 0i64...WARNINGS) {
         if (!(raw covers(wanted, rows[i].name + ""))) { continue; }
+        known = true;
         int64:at = s.warn_set * WARNINGS + i;
         uint8:now = s.warn_sets[at];
         if (reset) { now = s.warn_sets[i]; }
-        else if (strict) {
-            now = is (off) : now & ~WARN_ERROR : now | WARN_ERROR;
-            if (!off && !every) { now = now | WARN_ON; }
-        }
+        else if (strict) { now = is (off) : now & ~WARN_ERROR : now | WARN_ERROR; }     // one that's off stays so, as in NASM
         else { now = is (off) : now & ~WARN_ON : now | WARN_ON; }
         s.warn_sets[at] = now;
     }
-    pass NIL;
+    pass known || raw is_known(wanted);
 };
 
 // The set `set` holds from the next statement on.
@@ -178,20 +223,19 @@ func:mark_set = NIL(Session->:s, int64:set) never fails {
     pass NIL;
 };
 
-// [warning ...]; false when `pop` finds nothing pushed.
-pub func:warning_directive = bool(Session->:s, string:asked) never fails {
-    if (raw asked.eq("push")) { drop list_push(@s.warn_stack, s.warn_set); pass true; }
+// [warning ...]. What's returned is the code of what's wrong with it, or 0.
+pub func:warning_directive = int64(Session->:s, string:asked) never fails {
+    if (raw asked.eq("push")) { drop list_push(@s.warn_stack, s.warn_set); pass 0i64; }
     if (raw asked.eq("pop")) {
-        if (s.warn_stack.count == 0i64) { pass false; }
+        if (s.warn_stack.count == 0i64) { pass SYN_WARN_POP; }
         drop mark_set(s, list_pop(@s.warn_stack) ?| 0i64);
-        pass true;
+        pass 0i64;
     }
     int64:from = s.warn_set * WARNINGS;
     int64:made = s.warn_sets.count / WARNINGS;
     for (int64:i in 0i64...WARNINGS) { drop list_push(@s.warn_sets, s.warn_sets[from + i]); }
     drop mark_set(s, made);
-    drop change_warnings(s, asked);
-    pass true;
+    pass is (raw change_warnings(s, asked)) : 0i64 : CLI_WARNING;
 };
 
 // Goes back to the warnings that statement `stmt` was under. Layout calls

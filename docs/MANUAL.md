@@ -1,0 +1,403 @@
+# The npkasm manual
+
+npkasm assembles x86 code: 64-bit, 32-bit and 16-bit, into ELF64 objects and flat binaries. It reads NASM's language and
+takes NASM's command line, and [NASM's own manual](https://www.nasm.us/doc/) is right about npkasm too, apart from the differences that
+[NASM.md](NASM.md) lists. This page is the short way in: what you need day to day, and what npkasm adds.
+
+- [Running it](#running-it)
+- [Options](#options)
+- [A line of source](#a-line-of-source)
+- [Numbers, strings and expressions](#numbers-strings-and-expressions)
+- [Data](#data)
+- [Addresses](#addresses)
+- [Instructions](#instructions)
+- [Choosing the size of an instruction](#choosing-the-size-of-an-instruction)
+- [Sections](#sections)
+- [Symbols and other files](#symbols-and-other-files)
+- [Position-independent code](#position-independent-code)
+- [Flat binaries](#flat-binaries)
+- [Structures](#structures)
+- [Debugging and unwinding](#debugging-and-unwinding)
+- [Listings](#listings)
+- [Warnings and errors](#warnings-and-errors)
+- [Files that come out the same everywhere](#files-that-come-out-the-same-everywhere)
+- [Limits](#limits)
+
+Macros have a guide of their own, [MACROS.md](MACROS.md), and every message is explained in [DIAGNOSTICS.md](DIAGNOSTICS.md).
+
+## Running it
+
+    npkasm -f elf64 hello.asm          # writes hello.o
+    npkasm -f bin boot.asm             # writes boot
+    npkasm -f elf64 -g -l hello.lst -o build/hello.o hello.asm
+
+One source file is assembled at a time. Without `-f` the output is a flat binary, as with NASM. Without `-o` it goes next to the
+source, with `.o` in place of the extension, or for a flat binary with no extension at all. The source is never written over: when the
+two names would be the same, the output is called `nasm.out`, and there's a warning.
+
+| Exit code | |
+|---|---|
+| 0 | The output is written; there may have been warnings |
+| 1 | The source has errors, or reached a limit. Nothing is written, and the output of an earlier run is deleted |
+| 2 | The command line is wrong, or a file can't be read or written |
+| 3 | A defect in npkasm. Please report it with the source |
+
+## Options
+
+`npkasm -h` lists them all. A value can follow its short option at once or as the next word: `-fbin`, `-f bin`. Long options take it
+behind `=` or as the next word.
+
+| Option | |
+|---|---|
+| `-f bin`, `-f elf64` | The output format |
+| `-o file` | The output |
+| `-l file`, `-L flags` | A [listing](#listings), and more in it |
+| `-g`, `-F dwarf` | [Debug information](#debugging-and-unwinding) |
+| `-O0`, `-O1`, `-Ox` | [How hard to look for short forms](#choosing-the-size-of-an-instruction); `-Ox` unless you say so |
+| `-I dir` | Another folder to look for `%include`d files in |
+| `-D name=text`, `-U name` | Define or undefine a macro. `-D name` alone makes it empty |
+| `-P file` | Include a file before the source |
+| `--before=line` | Read a line before the source |
+| `--rel-default` | Begin with `default rel` |
+| `-E` | Preprocess only |
+| `-a` | Don't preprocess: the source is the output of `-E` |
+| `-w+class`, `-w-class`, `-Werror` | [Warnings](#warnings-and-errors) |
+| `-M`, `-MD`, `-MF`, `-MT`, `-MQ`, `-MP`, `-MG` | Dependencies for `make`, as a C compiler gives them |
+| `-@ file` | Read more options from a file, one to a line |
+| `-s`, `-Z file` | Messages to standard output, or to a file |
+| `-t` | Take some of TASM's syntax |
+
+Only npkasm has these:
+
+| Option | |
+|---|---|
+| `--trace-macro=name` | Show each expansion of a macro, step by step |
+| `--abi-check=off\|warn\|error` | What [`%proc`](MACROS.md#proc) does about its registers and stack |
+| `--no-eh-frame` | No unwind information for `%proc` |
+| `--no-gnu-stack` | No `.note.GNU-stack` section, so that the object is NASM's byte for byte |
+| `--debug-macros=call\|body` | Whose line the instructions of a macro have in a debugger |
+| `--debug-prefix-map=old=new` | Change how paths begin in the debug information |
+| `--json-diag` | Messages as one JSON report ([its schema](../roadmap/plan/npkasm-contracts.schema.json)) |
+| `--relax-max-passes=n` | Stop looking for short forms after so many passes |
+
+The environment variable `NASMENV` holds options that come before those of the command line, separated by spaces. If its first character
+isn't a `-`, that character separates them instead: `!-I/usr/my asm!-g`.
+
+For a makefile:
+
+```make
+%.o: %.asm
+	npkasm -f elf64 -MD -MP -o $@ $<
+-include $(wildcard *.o.d)
+```
+
+With `-o x.o`, `-MD` writes to `x.o.d`; without `-o`, to `x.d`; and `-MF` says another name. `-MP` lets `make` go on when an included file
+has been deleted.
+
+## A line of source
+
+    label:  instruction operands   ; comment
+
+Each part can be left out. The colon is optional too, but a word alone on its line that isn't an instruction is a label, so a misspelled
+`rte` would be one: npkasm warns (`label-orphan`) unless there's a colon. A `\` at the end of a line joins the next one to it.
+
+Names have letters, digits, `_`, `$`, `#`, `@`, `~`, `.` and `?` in them, begin with a letter, `.`, `_`, `?` or `@`, and are case-sensitive;
+instructions, registers and directives aren't. `$` in front makes a name of any word, so `$eax` is a label and not the register.
+
+A label that begins with a dot belongs to the last one that doesn't, and can be used again under another:
+
+```nasm
+copy:   test ecx, ecx
+        jz   .done
+.again: mov  al, [rsi+rcx-1]
+        mov  [rdi+rcx-1], al
+        dec  ecx
+        jnz  .again
+.done:  ret
+
+fill:   test ecx, ecx
+        jz   .done              ; this one is fill.done, the other copy.done
+        dec  ecx
+        mov  [rdi+rcx], al
+        jmp  fill
+.done:  ret
+```
+
+## Numbers, strings and expressions
+
+```nasm bin
+        dd 200, 0200, 0200d, 0d200      ; decimal: a leading 0 changes nothing
+        dd 0xc8, 0c8h, 0hc8             ; hexadecimal
+        dd 310q, 310o, 0o310, 0q310     ; octal
+        dd 11001000b, 0b1100_1000, 1100_1000y   ; binary; _ is for the eye only
+        dd 1.5, 0x1.8p0, __?Infinity?__ ; floats, rounded to the size of their place
+        db 'it', "it's", `line\n`       ; in `backquotes` there are escapes, as in C
+        dd 'abcd'                       ; a string is a number too: 0x64636261
+```
+
+Expressions are worked out in 64 bits, with the operators of C. The comparisons are signed, and bind less than `|`, `^` and `&`, so
+`flags & 3 == 2` compares `flags & 3`. These are different from C, or new:
+
+| | |
+|---|---|
+| `/` `%` | Unsigned division and remainder; `//` and `%%` are the signed ones |
+| `$` `$$` | Where the statement begins, and where its section does |
+| `<=>` | -1, 0 or 1 |
+| `^^` | The logical exclusive or, like `&&` and `\|\|` |
+| `<<<` `>>>` | A shift left that never warns of what it loses, and a signed shift right |
+| `? :` | As in C |
+
+`name equ value` gives a value a name. Unlike a macro it's worked out once, where it stands:
+
+```nasm bin
+msg:    db `hello\n`
+msglen  equ $ - msg
+        mov cx, msglen
+```
+
+## Data
+
+| | Byte | Word | Dword | Qword | 80 bits | 16 bytes | 32 bytes | 64 bytes |
+|---|---|---|---|---|---|---|---|---|
+| Write it | `db` | `dw` | `dd` | `dq` | `dt` | `do` | `dy` | `dz` |
+| Reserve it | `resb` | `resw` | `resd` | `resq` | `rest` | `reso` | `resy` | `resz` |
+
+```nasm
+section .data
+primes: dw 2, 3, 5, 7
+zeros:  times 10 dd 0
+grid:   db 3 dup (0, 4 dup 0xff), 1     ; dup repeats a value or a list, also inside another
+section .bss
+buffer: resb 4096
+last:   dq ?                            ; the same as resq 1
+```
+
+`times n` repeats a whole statement n times, `incbin "file", start, length` takes data from a file, and `align n` goes to a multiple
+of n and fills the gap with `nop`s, among data too: `align 16, db 0` fills it with zeros. After `%use smartalign` it takes fewer and longer
+`nop`s, which run faster. `alignb` is the one for `.bss`.
+
+## Addresses
+
+Brackets make an address. Everything without them is a value, so `mov rax, table` takes the address of `table`, and `mov rax, [table]` what's
+stored there.
+
+```nasm
+        default rel
+        extern table
+        mov  eax, [rbx]
+        mov  eax, [rbx+rcx*8-4]
+        mov  eax, [rbx*5]               ; becomes [rbx+rbx*4]
+        mov  eax, [table]               ; relative to rip, because of `default rel`
+        mov  eax, [abs table]           ; and this isn't
+        mov  eax, [fs:0x28]
+        inc  dword [rbx]                ; no register says how much, so a word has to
+        lea  rsi, [table]
+```
+
+**Say `default rel` in 64-bit code.** Without it `[table]` is a 32-bit absolute address, which can't be used in a
+position-independent program; NASM means to change this one day, and npkasm warns as it does.
+
+A size inside the brackets is that of the displacement: `[byte rbx+4]`, `[dword rbx+4]`. `[nosplit rax*2]` keeps the scale instead of adding
+`rax` to itself.
+
+## Instructions
+
+npkasm has every instruction in NASM's list up to AVX-512, AVX10, AMX and APX, and the ones that processors no longer have. Operands stand in Intel's
+order, with the destination first. The decorations are NASM's:
+
+```nasm
+        vaddps zmm1{k2}{z}, zmm3, [rbx]{1to16}
+        vaddps zmm1, zmm2, zmm3, {rn-sae}
+        vcmpps k1, zmm1, zmm2, 1
+        {vex3} vpaddd xmm1, xmm2, xmm3
+        lock add dword [rdi], 1
+        add r16, r17, r18               ; APX: a third operand, and registers up to r31
+        {nf} add rax, rbx               ; leaves the flags alone
+        ccmpz {dfv=cf} rax, 5
+```
+
+A prefix alone on its line, such as `o32` or `rep`, is written as it is. `cpu 386` makes an error of every instruction that a 386 doesn't have, and
+`cpu noevex` leaves out the EVEX forms of those that have others.
+
+`bits 16`, `bits 32` and `bits 64` say what mode the processor will be in. An ELF64 object begins in 64 bits, a flat binary in 16.
+
+## Choosing the size of an instruction
+
+npkasm takes the shortest form that holds everything: `jmp near_by` becomes 2 bytes, `mov rax, 5` a `mov eax, 5`, `add rbx, 100` one with
+a one-byte immediate. When you need another one, say so:
+
+```nasm
+        jmp  near there                 ; 5 bytes whatever the distance
+        jmp  short there                ; an error if it's too far
+        add  rbx, strict dword 100      ; the four-byte immediate
+        mov  rax, strict qword 5        ; ten bytes
+        mov  eax, [dword rbx+4]
+there:  ret
+```
+
+`-O0` turns the search off, and `-O1` keeps it to the immediates.
+
+## Sections
+
+```nasm
+section .text                           ; code
+section .rodata                         ; data that isn't written to
+section .data
+section .bss                            ; reserved, and zero when the program starts
+section .tdata                          ; a copy of its own for each thread, and .tbss
+section mine progbits alloc exec nowrite align=32
+section .debug_notes noalloc            ; not loaded with the program
+section names merge strings             ; the linker keeps one of each string
+```
+
+Code goes to `.text` until something else is said. A section can be left and gone back to. The words an ELF section takes are
+`alloc`, `exec`, `write`, `tls` and the same with `no` in front, `progbits`, `nobits`, `note`, `preinit_array`, `init_array`, `fini_array`,
+`align=n`, and `merge`, `strings` and an element's size.
+
+npkasm adds an empty `.note.GNU-stack` to every ELF object, which tells the linker that the program needs no executable stack. NASM leaves that to
+the source. `--no-gnu-stack` does too.
+
+## Symbols and other files
+
+```nasm
+global  start:function                  ; others may use it
+global  table:data (table.end - table)  ; with its size
+extern  printf                          ; another file has it
+common  shared 64:16                    ; 64 bytes that all files share, at a multiple of 16
+
+section .text
+start:  ret
+section .data
+table:  dq 1, 2, 3
+.end:
+```
+
+| Directive | |
+|---|---|
+| `global` | Give a symbol of this file to others. Behind a colon come its type (`function`, `data`, `object`, `notype`), what others may do with it (`hidden`, `protected`, `internal`), `weak`, and its size |
+| `extern` | Use a symbol of another file. `extern name:weak` may stay undefined |
+| `required` | Like `extern`, but the linker looks for it even if nothing uses it |
+| `static` | Say that a symbol is this file's own |
+| `weak` *(npkasm)* | `global name:weak` |
+
+## Position-independent code
+
+| | |
+|---|---|
+| `call foo wrt ..plt` | Call a function that may be in a shared library |
+| `mov rax, [rel foo wrt ..got]` | Take the address of such a symbol from the global offset table |
+| `mov rax, [rel foo wrt ..gottpoff]` | How far a thread-local variable is from `fs:0`; it may be in a library |
+| `mov rax, [fs:foo wrt ..tpoff]` *(npkasm)* | A thread-local variable of the program itself |
+| `dq foo wrt ..sym` | An address by the symbol's name, rather than by its place in a section |
+
+```nasm
+        default rel
+        extern  puts, stderr
+        global  main
+main:   push    rbx
+        lea     rdi, [text]
+        call    puts wrt ..plt
+        mov     rax, [stderr wrt ..got]
+        xor     eax, eax
+        pop     rbx
+        ret
+section .rodata
+text:   db      "hello", 0
+```
+
+    npkasm -f elf64 hello.asm && cc hello.o -o hello
+
+## Flat binaries
+
+`-f bin` writes the bytes and nothing else, for boot sectors, firmware and code that something else loads. `org` says at what address it will stand.
+
+```nasm bin
+        org  0x7c00
+        bits 16
+start:  xor  ax, ax
+        mov  ds, ax
+        mov  si, text
+.next:  lodsb
+        test al, al
+        jz   $
+        mov  ah, 0x0e
+        int  0x10
+        jmp  .next
+text:   db   "it boots", 0
+        times 510-($-$$) db 0
+        dw   0xaa55
+```
+
+`.text` comes first, then the other sections in the order they appear, each at a multiple of 4 bytes, and what's `nobits` last, without
+taking room in the file. `section name start=address`, `follows=other`, `vstart=address`, `vfollows=other` and `align=n` say something else, and
+`section.name.start` and `section.name.vstart` are what came of it. `[map all file.map]` writes that down.
+
+There's nobody to fill in an address later, so an `extern` can't be used here.
+
+## Structures
+
+```nasm
+        default rel
+struc point
+.x:     resd 1
+.y:     resd 1
+endstruc                                ; now point.x is 0, point.y 4 and point_size 8
+
+section .data
+origin: istruc point
+        at .x, dd 10
+        at .y, dd 20
+        iend
+section .text
+        mov eax, [origin+point.y]
+```
+
+`struc name, -8` begins at another offset than 0.
+
+## Debugging and unwinding
+
+`-g` writes DWARF 5, so that `gdb` and `lldb` show the source, step through it and know its labels. Instructions that came out of a macro
+belong to the line of the call; `--debug-macros=body` gives them that of the macro's body.
+
+To let a debugger or a C++ exception get through a function, there has to be a description of its stack. npkasm writes it when the
+function is a [`%proc`](MACROS.md#proc), and checks its stack and registers on the way.
+
+## Listings
+
+`-l file` writes the source with the address and the bytes of each line next to it, just as NASM does. Bytes in `[ ]` are filled in by the linker,
+in `( )` too, as a distance. `-L` followed by letters gives more: `e` the lines after expansion, `m` macro calls with their arguments, `s`
+the definitions of single-line macros, `d` counts in decimal, `f` the bodies of `.nolist` macros, `F` what `[list -]` leaves out, and `+` all of it.
+In the source, `[list -]` leaves out the lines up to `[list +]`.
+
+## Warnings and errors
+
+    sum.asm:3:1: error: no form of this instruction takes these operands [NPKASM-ENC-001]
+         3 | mov [rax], [rbx]
+           | ^
+
+The code in brackets leads to [an explanation](DIAGNOSTICS.md). A warning also names its class: `-w-number-overflow` turns that class off,
+`-w+number-overflow` on, `-w+error=number-overflow` makes it an error, and `-Werror` makes one of every warning. In the source it's
+`[warning -number-overflow]`, with `[warning push]` and `[warning pop]` around it. The classes and what they mean are NASM's.
+
+## Files that come out the same everywhere
+
+The output depends on the source and the options alone. What can still get in is a date or a path:
+
+- `__?DATE?__` and its kin give the time of the build. When the environment has `SOURCE_DATE_EPOCH`, a number of seconds, they give that time.
+- `-g` writes down the folder and the source's name. `--debug-prefix-map=/home/me/project=.` puts something else there.
+
+## Limits
+
+They're there so that a mistake ends with a message and not with a full disk. `--limit-name=n` changes one, and `unlimited` takes it away.
+
+| Name | At the start | |
+|---|---:|---|
+| `include-depth` | 64 | Files open at once |
+| `macro-levels` | 10000 | Macro calls inside each other |
+| `mmacros` | 100000 | Multi-line macros open at once |
+| `macro-tokens` | 2²⁸ | Words that macros make |
+| `rep` | 1000000 | Turns of a `%rep` |
+| `source-bytes` | 2³⁰ | Bytes read, each `%include` and `incbin` counted every time |
+| `output-bytes` | 2³¹−1 | Bytes in a section or a file |
+| `errors` | 100 | Errors before it stops |
+| `passes` | none | Layout passes, the same as `--relax-max-passes` |

@@ -1,0 +1,41 @@
+;lines bin -w-all
+;; [map], and what it prints or writes to a file.
+[map]|nop
+[map foo]|nop
+[map stdout]|nop
+[map brief stderr]|nop
+[map brief,symbols]|a: nop
+[map symbols sections]|a: nop
+[map all x.map y.map]|nop
+[map brief]|[map symbols]|a: nop
+[map brief a.map]|[map symbols b.map]|a: nop
+map all|nop
+[map ALL]|nop
+[map all]
+[map symbols]
+[map symbols]|a equ 5
+[map all t1.map]|section .text align=16|nop|section b nobits|q: resb 1|section c nobits align=16|resb 1|section d nobits valign=32|resb 1|section .bss align=64|resb 1|section e nobits follows=c|resb 1|section f vfollows=.text|nop|section .data align=4|nop|section h nobits start=0x50|resb 1|section i nobits vfollows=.text|resb 1|section j valign=8|nop|section k vstart=0x100|nop|section l align=2 vfollows=.data|nop|section m nobits vstart=0x500|resb 1|section n nobits follows=c align=32|resb 1|section o vfollows=.data valign=16|nop|section p start=0x100 align=4|nop
+[map all t1.map]|section .data|nop|section .text|resb 0|section b nobits|resb 1
+[map all t1.map]|section .data|section .bss valign=16|resb 1|section q vfollows=.data|nop|section r vstart=5 align=8|nop
+[map all t1.map]|nop|section a|align 32|nop|section b nobits|alignb 8|resb 1|section .bss|alignb 64|resb 1|section c|align 2|nop|section d start=0x1000|align 16|nop|section e align=1|nop|section .text align=4
+[map symbols t1.map]|absolute 0x500|q: resb 1|r: resb 1|struc s|.a: resb 4|endstruc|section .text|nop|z equ $|z2 equ z-$$|z3 equ q+1|z4 equ $$
+[map all]|org 0x7c00|start: mov ax,[v]|.loc: nop|section .data|v: dw 1|x equ v+4|big equ 0x123456789|m1 equ -1|%macro m 0|%%z: nop|%endmacro|m|m|..@q: db 1
+[map all]|[org 0x123456789]|a: nop|section .data vstart=0xffff800000000000|b: dd 1
+[map all]|section .data follows=x|b: dd 1|section x|c: db 1|section y follows=.text|d: dw 1
+[map all]|global a|a: nop|section nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn|q: nop
+[map all]|nop|section .x align=16 nobits valign=8
+[map symbols]|gprefix foo_|a: nop|global b|b: nop
+[map symbols]|dw section..text.start|section .data|dw section..data.vstart
+nop|[map]|[map
+~takes-more [map 'all']|nop
+;lines bin
+;; names with a dollar sign
+[map $all]|db 1
+[map all $x.map]|db 1
+[map $x.map]|db 1
+[map all,foo]|db 1
+[map $brief]|db 1
+[map symbols $foo]|db 1
+[map foo bar]|db 1
+[map $all x]|db 1
+[map $"all"]|db 1

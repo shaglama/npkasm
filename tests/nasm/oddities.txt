@@ -24,7 +24,7 @@
 %use 'smartalign
 %pop 'a
 %push 'a
-^%push a 'b
+%push a 'b
 %push|%pop 'a
 %push|%pop a 'b
 %push|%pop|%pop a 'b
@@ -252,8 +252,8 @@ mov eax,%1
 %define x 'abc|nop
 %error "abc
 %warning abc'
-~half-line %push n %$
-~half-line %push n %$|nop
+%push n %$
+%push n %$|nop
 %$
 ~half-line db %$
 %define x %$|nop
@@ -287,3 +287,100 @@ global e:f
 global e:data (f)
 global e:data (f)|e:
 global e:function f
+;lines elf64
+;; Words like strict, near and byte where they say nothing.
+~negative-count resb abs -1
+resb abs 1
+db abs 1
+dw abs x|x:
+dd abs x|x:
+mov eax,abs 5
+mov eax,abs x|x:
+push abs 5
+x equ abs 5
+times abs 2 nop
+dd abs
+dd rel x|x:
+mov eax,rel x|x:
+call rel x|x:
+mov eax,[ebx+abs 5]
+align abs 4
+db strict 1
+db nosplit 1
+db short 1
+db near 1
+db far 1
+db to 1
+resb strict 1
+resb rel 1
+resb byte 1
+resb strict abs 1
+x equ strict 5
+struc1000 strict
+foo strict nop
+foo rel nop
+foo strict
+foo strict db 1
+foo byte
+foo abs 1
+foo near nop
+db 0x$1
+^dd $1.5
+dd $ff.5
+dd 1.5$
+x equ byte 5
+x equ dword strict 5
+x equ strict byte 5
+x equ abs strict 5
+x equ rel 5
+x equ near 5
+x equ abs 5,|nop
+resb abs strict 1
+resb byte strict 1
+resb strict byte 1
+resb strict word 1
+resb near 1
+resb word 1
+strict foo: nop
+foo: strict nop
+foo: strict
+dw __float16__($0)
+~takes-more dw __float16__(0)
+~takes-more dw __float16__(0x0)
+dd __float32__($1)
+^dd __float32__($1.0)
+~takes-more dd __float32__(0h)
+~takes-more dd __float32__(0xf)
+~takes-more dd __float32__(1)
+dd $1
+dt $1
+dq __float64__(-$1)
+x equ to 5
+x equ short 5
+x equ far 5
+x equ nosplit 5
+resb to 5
+resb far 5
+resb short 4
+times strict 5 nop
+times byte 5 nop
+times near 5 nop
+align strict 4
+x equ strict
+x equ byte|dd x
+resb strict
+resb byte
+;lines elf64
+;; Open strings.
+db 'a
+db 'a|db 1
+db 'a) gs: 64 al'
+db '|db 1
+db '|) gs: 64 al'
+db 1|) gs: 64 al'
+) gs: 64 al'
+) 'x
+nop 'x
+x: 'x
+~half-line db 1) 'x
+~half-line db 1 ) 'x

@@ -1,0 +1,280 @@
+;lines bin
+;lines bin
+;; which context a %$name is in: where it is used in the end
+%push c|%macro m 1|%push d|%1: dw 1|%pop|%endmacro|m %$abc|dw %$abc
+%push c|%macro m 1|%push d|%1: dw 1|dw %$abc|%pop|%endmacro|m %$abc
+%push c|%defstr s %$abc|db s
+%push c|%defstr s %$$abc|db s
+%push c|db %strlen(%str(%$abc))
+%push c|%ifidn %$abc,..@0.abc|db 1|%else|db 2|%endif
+%push c|%ifidn %$abc,%$abc|db 1|%else|db 2|%endif
+%push c|%ifidn %$abc,%$$abc|db 1|%else|db 2|%endif
+%push c|%ifid %$abc|db 1|%else|db 2|%endif
+%push c|%iftoken %$abc|db 1|%else|db 2|%endif
+%push c|db %isid(%$abc)
+%push c|%xdefine y %$abc|%push d|y: dw y|%pop|%defstr s y|db s
+%push c|%define %$x 5|%push d|%xdefine y %$$x %$$z %$x|%defstr s y|db s
+%push c|%define %$x 5|%push d|%xdefine y %$$x %$$z %$x|%defstr s y|db s|%$z: dw %$z
+%defstr s %$abc|db s
+%xdefine y %$abc|db 1
+%xdefine y %$abc|db y
+%push c|%xdefine y %$$abc|db 1
+%push c|%xdefine y %$$abc|dw y
+db %strlen(%str(%$abc))
+%ifidn %$abc,x|db 1|%else|db 2|%endif
+%ifid %$abc|db 1|%else|db 2|%endif
+%macro m 1|%push c|%1: dw %1|%pop|%endmacro|m %$abc
+%macro m 1|db 1|%endmacro|m %$abc
+%macro m 1|db %1|%endmacro|m %$abc
+%push c|%define %$x 5|dw %$x%+6
+%push c|%$xy: dw %$x%+y
+%push c|%define f(a) %$%+a|f(xy): dw %$xy
+%push c|%define f(a) %$x%+a|f(y): dw %$xy
+%push c|%define f(a) %$x %+ a|f(y): dw %$xy
+%push c|%define x abc|%$[x]: dw 1
+%push c|%define x abc|%$%[x]: dw 1
+%push c|foo%$abc: dw 1
+%push c|%define x foo|x%$abc: dw 1
+%push c|%$abc%$def: dw 1
+%push c|%macro %$m 0|db 7|%endmacro|%$m
+%push c|%macro %$m 0|db 7|%endmacro|%push d|%$m
+%push c|%macro %$m 0|db 7|%endmacro|%push d|%$$m
+%push c|%macro m 0|db 7|%endmacro|%$abc: m|dw %$abc
+%push c|%macro m 0|db 7|%endmacro|%$abc m|dw %$abc
+%push c|struc %$abc|.a: resb 4|endstruc|db %$abc_size|db %$abc.a
+%push c|struc abc|.a: resb 4|.b: resb 1|endstruc|%$i: istruc abc|at .b, db 5|iend|dw %$i
+%push c|%$abc:|%$abc.x: dw 1|dw %$abc.x
+%push c|%$abc: equ 5|db %$abc
+%push c|%assign %$i 0|%rep 3|db %$i|%assign %$i %$i+1|%endrep
+%push c|times 2 db %$abc|%$abc:
+%push c|%assign x %$abc|db 1
+%push c|%if %$abc|db 1|%endif
+%push c|db %eval(%$abc)
+%push c|%define a(x) %str(x)|db a(%$abc)
+%push c|%define a(x) %str(x)|%define %$abc 5|db a(%$abc)
+%push c|%define a(=x) %str(x)|%define %$abc 5|db a(%$abc)
+%push c|%define a(&x) x|db a(%$abc)
+%push c|%define a(&&x) x|db a(%$abc)
+%push c|%substr s "abc" %$abc|db s
+%push c|%repl d|%$abc: dw %$abc
+%push c|%rotate %$abc|db 1
+%push c|%push %$abc|%ifctx %$abc|db 1|%else|db 2|%endif
+%push c|%error %$abc
+%push c|global %$abc|%$abc:
+%push c|jmp %$abc|%$abc:
+%push c|db %$abc - %$abc|%$abc:
+%push c|%$1: dw %$1
+%push c|%xdefine %$a %$b|%$b: dw %$a
+%push c|%xdefine %$a %$b|%push d|%$b: dw %$$a
+%push c|%xdefine z %tok("%$b")|%$b: dw z
+%push c|%deftok z "%$b"|%push d|%$b: dw z
+%push c|%deftok z "%$b"|%ifid z|db 1|%else|db 2|%endif
+%push c|%macro m 0|%push d|%00: dw 1|%pop|%endmacro|%$abc: m|dw ..@2.abc
+%push c|%macro m 0|%push d|%00: dw 1|%pop|%endmacro|%$abc: m|dw %$abc
+%push c|%macro m 0|%push d|dw 1|%pop|%endmacro|%$abc: m|dw %$abc
+~half-line %push c|dw %$
+%push c|dw 5 %$
+%push c|dw 5%$
+%push c|%$:
+%push c|%define a%$abc x|dw a
+%push c|%define %$abc 5|%define a%$abc x|x: dw a5
+%push c|%define %$abc 5|%define a%$abc x|x: dw a
+%push c|%define z q|%define a%[z] x|x: dw aq
+%define a%$abc x|dw 1
+%define a%$abc(x) x|dw 1
+%define __%$abc goodbye|dw 1
+%define a %$abc|dw 1
+%define a(x) %$abc|dw 1
+%define a(x)%$abc|dw 1
+%define a%%abc 5|dw 1
+%push c|%xdefine a%$abc x|dw 1
+%push c|%assign a%$abc 5|dw 1
+%assign a%$abc 5|dw 1
+%push c|%undef a%$abc|dw 1
+~takes-more %undef a%$abc|dw 1
+%push c|%ifdef a%$abc|dw 1|%endif
+%ifdef %$abc|dw 1|%endif
+%push c|%defstr a%$abc 5|db 1
+%macro m%$x 0|db 1|%endmacro|db 2
+%push c|%macro m%$x 0|db 1|%endmacro|db 2
+%push c|%define a%{$x} 3|db 1
+%macro m 0|%{%a}b: dw %%ab|%endmacro|m
+%macro m 0|%define %%a 5|%{%a}b: dw %%ab|%endmacro|m
+%macro m 0|%define %%a foo|%{%a}b: dw foob|%endmacro|m
+%macro m 0|%define %{%a}b 5|dw %%ab|%endmacro|m
+%macro m 0|%define %{%a}b 5|dw %%a|%endmacro|m
+%macro m 0|%define %%ab 5|dw %{%a}b|%endmacro|m
+%macro m 0|%assign %{%a}b 5|dw %%ab|%endmacro|m
+%macro m 0|%xdefine %{%a}b 5|dw %%ab|%endmacro|m
+%macro m 0|%defstr %{%a}b 5|dw %%ab|%endmacro|m
+%macro m 0|%define %%ab 5|%ifdef %{%a}b|dw 1|%else|dw 2|%endif|%endmacro|m
+%macro m 0|%define %%ab 5|%ifidn %{%a}b,%%ab|dw 1|%else|dw 2|%endif|%endmacro|m
+%macro m 0|%define %%ab 5|%undef %{%a}b|%ifdef %%ab|dw 1|%else|dw 2|%endif|%endmacro|m
+%push c|%define %{$a}b 5|dw %$ab
+%push c|%define %{$a}b 5|dw %$a
+%push c|%assign %{$a}b 5|dw %$ab
+%push c|%xdefine %{$a}b 5|dw %$ab
+%push c|%defstr %{$a}b 5|dw %$ab
+%push c|%define %$ab 5|%ifdef %{$a}b|dw 1|%else|dw 2|%endif
+%push c|%define %$a 5|%ifdef %{$a}b|dw 1|%else|dw 2|%endif
+%push c|%ifidn %{$a}b,%$ab|dw 1|%else|dw 2|%endif
+%push c|%iftoken %{$a}b|dw 1|%else|dw 2|%endif
+%push c|%defstr s %{$a}b|db s
+%push c|%strlen s %{$a}b|db s
+%push c|db %count(%{$a}b)
+%push c|db %tok("%{$a}b")|%$ab:
+%push c|db %str(%{$a}b)
+%push c|%define f(x) %str(x)|db f(%{$a}b)
+%push c|%define %{$a}4 5|dw %$a4
+%push c|%{$a}4: dw %$a4
+%push c|%{$a}?: dw %$a?
+%push c|%{$a}$: dw %$a$
+%push c|%macro m 1|%{$a}%1: dw %$ab|%endmacro|m b
+%push c|%macro m 1|%define %{$a}%1 5|dw %$ab|%endmacro|m b
+%push c|%macro m 1|%define %$a%1 5|dw %$ab|%endmacro|m b
+%push c|%macro m 1|%define %$a 7|%define %$a%1 5|dw %$a%1|%endmacro|m b
+%push c|%macro m 1|%define %$a 7|%define %$a%1 5|dw %{$a}%1|%endmacro|m b
+%push c|%define %$a 7|%macro m 1|dw %$a%1|%endmacro|m 1
+%push c|%define %$a 7|%define f(x) %$a%[x]|dw f(1)
+%push c|%define %$a 7|%define f(x) %{$a}x|dw f(1)
+%push c|%define %$a 7|%define f(x) %{$a}x|dw f(+1)
+%push c|%rep 2|%{$a}b: dw %$ab|%exitrep|%endrep
+%push c|%macro m 0|%{$a}b: dw %$ab|%endmacro|m
+%push c|%define %$a 7|%macro m 0|dw %{$a}1|%endmacro|m
+%macro m 0|%define %%a 7|dw %{%a}1|%endmacro|m
+%macro m 1|%define %%a 7|dw %{%a}%1|%endmacro|m 1
+%macro m 1|%define %%a 7|%%a%1: dw 1|%endmacro|m x
+%macro m 1|%define %%a 7|%{%a}%1: dw 1|%endmacro|m x
+%macro m 1|%{%a}%1: dw %%ax|%endmacro|m x
+;lines bin
+;; the same, joined with what stands beside it, and handed to macros
+%push c|%define %$x 5|struc foo|.a: resb %$x|endstruc|db foo_size
+%push c|%define %$x 5|struc foo|.a: resb %$$x|endstruc|db foo_size
+%push c|struc foo|%$x: resb 1|.b: resb 1|endstruc|db foo.b
+%push c|struc %$abc|.a: resb 4|endstruc|db ..@0.abc_size
+%push c|struc %$abc|.a: resb 4|endstruc|db ..@1.abc_size
+%push c|struc %$abc|.a: resb 4|endstruc|db ..@2.abc_size
+%push c|struc foo|.a: resb 4|endstruc|%push d|%$a: dw %$a - ..@1.a
+%push c|struc foo|.a: resb 4|endstruc|%push d|%$a: dw %$a - ..@2.a
+%push c|%$k: dw 1|struc foo|.a: resb 4|endstruc|%ifctx c|db 1|%endif|struc bar|%ifctx c|db 1|%else|db 2|%endif|endstruc
+%push c|%define %$x 5|struc foo|.a: resb 2|.b: resb 1|endstruc|istruc foo|at .b, db %$x|iend
+%push c|%define %$x 5|struc foo|.a: resb 2|.b: resb 1|endstruc|istruc foo|at .b, db %$$x|iend
+%push c|struc foo|.a: resb 2|.b: resb 1|endstruc|istruc foo|%$x: at .b, db 1|iend|dw %$x
+%push c|struc foo|.a: resb 2|.b: resb 1|endstruc|%$x: istruc foo|at .b, db 1|iend|dw %$x
+%push c|%define %$x 5|align 8, db %$x|db 1|align 4, db %$x
+%push c|%define %$x 5|times %$x db %$x
+%push c|%$ foo
+%push c|%defstr s %$|db s
+%push c|%define %$ 5
+%push c|%define a %$|%defstr s a|db s
+%push c|%define a %$ %+ x|%$x: dw a
+%push c|%define f(a) %$$%+a|%push d|f(xy): dw %$$xy
+%push c|%define f(a) %$%+a|%define %$xy 5|dw f(xy)
+%push c|%define f(a) %{$%+a}|%define %$xy 5|dw f(xy)
+%push c|%define %$f(x) x+1|db %map(%$f,1,2)
+%push c|%define %$f(x) x+1|db %map(%$f:(3),1,2)
+%push c|%defalias %$a b|%define b 4|db %$a
+%push c|%define b 4|%defalias c %$b|%define %$b 7|db c
+%push c|%define %$b 4|%ifdef %$b|db 1|%endif|%undef %$b|%ifdef %$b|db 2|%endif
+%push c|%$m: |%ifmacro %$m|db 1|%else|db 2|%endif
+%push c|%unmacro %$m 0|db 1
+%push c|%define %$x 3|%{$x}y: dw 1
+%push c|%{$x}y: dw %$xy
+%push c|%define a %{$x}|a%+y: dw %$xy
+%push c|%define a %{$x}|a %+ y: dw %$xy
+%push c|%define a(q) %{$x}q|a(y): dw %$xy
+%push c|foo %+ %$x: dw foo..@0.x
+%push c|%define foo 1|%assign i 1|foo%$x: dw 1
+%push c|%$x%$y: dw %$x%$y
+%push c|dw %$x%$y - %$x%+%$y|%$x%$y:
+%push c|5%$x
+%push c|%$x %+ %$y: dw %$x%$y
+%push c|%macro m 1|%push d|%xdefine %%q %1|%push e|%%q: dw %%q|%pop|%pop|%endmacro|m %$abc
+%push c|%macro m 1-2 %$d|%push d|dw %2|%$d:|%pop|%endmacro|m 1
+%push c|%macro m 1-2 %$d|%push d|dw %2|%pop|%$d:|%endmacro|m 1
+%push c|%macro m 1|%push d|%define %$l 7|dw %1|%pop|%endmacro|%define %$l 3|m %$l
+%push c|%macro m 1|%push d|%define %$l 7|dw %1|%pop|%endmacro|%$l:|m %$l
+%push c|%macro m 1|%push d|%define %$l 7|dw %1|%pop|%endmacro|%$l:|m {%$l}
+%push c|%macro m 1+|%push d|%define %$l 7|dw %1|%pop|%endmacro|%$l:|m %$l, 1
+%push c|%rep 2|%push d|%$l: dw %$l|%pop|%endrep
+%push c|%macro m 1|%rep 2|%push d|%1: dw %1|%pop|%endrep|%endmacro|m %$l
+;lines bin
+;; struc and istruc have a context of their own
+struc foo|.a: resb 4|%pop|%$x: resb 1
+struc foo|.a: resb 4|%pop|endstruc
+struc foo|%ifctx struc|%assign a 1|%endif|endstruc
+struc foo|%ifctx __struc__|%assign a 1|%endif|endstruc|%ifdef a|db 1|%endif
+struc foo|.a: resb 4|%push x|.b: resb 1|endstruc
+struc foo|.a: resb 4|%repl x|.b: resb 1|endstruc
+struc foo|.a: resb 4|%push x|.b: resb 1|%pop x|endstruc|db foo_size
+struc foo|.a: resb 4|%push x|.b: resb 1|%pop|endstruc|db foo_size
+struc foo|.a: resb 4|struc bar|.b: resb 1|endstruc|endstruc|db foo_size
+struc foo|.a: resb 4
+struc foo|.a: resb 4|endstruc|istruc foo
+struc foo|.a: resb 4|endstruc|istruc foo|%pop|iend
+struc foo|.a: resb 4|endstruc|istruc foo|%push d|iend
+struc foo|.a: resb 4|endstruc|istruc foo|%push d|%pop|iend
+%push x|endstruc
+%push x|iend
+%push x|at .a, db 1
+struc foo|.a: resb 4|endstruc|%push struc|endstruc
+struc|endstruc
+struc foo|.a: resb 4|iend
+struc foo|.a: resb 4|endstruc|istruc foo|endstruc
+struc foo|.a: resb 4|endstruc|istruc foo|istruc foo|iend|iend
+struc foo|.a: resb 4|.b: resb 5|endstruc|struc bar|.c: resb 3|.d: resb 9|endstruc|istruc bar|at .c, db 1|at .d|istruc foo|at .a, db 2|iend|iend
+~struc-inside struc foo|.a: resb 4|%define %$strucname bar|endstruc|db foo_size
+struc foo|%ifdef %$strucname|%assign a 1|%endif|endstruc|%ifdef a|db 1|%endif
+struc foo|%defstr s %$strucname|endstruc|db s
+struc foo|.a: resb 4|endstruc|istruc foo|%defstr s %$strucname|db s|times 1 db 0|iend
+struc foo|.a: resb 4|endstruc|istruc foo|db %$strucstart - $$|iend
+struc foo|.a: resb 4|endstruc|istruc foo|%ifdef %$strucoffset|db 1|%endif|iend
+struc foo, 5|.a: resb 4|%ifdef %$strucoffset|%assign a 1|%endif|endstruc|%ifdef a|db 1|%endif
+~struc-inside struc foo|.a: resb 4|%undef %$strucname|endstruc|db foo_size
+struc foo|.a: resb 4|struc bar|.b: resb 1|endstruc|endstruc|db bar_size
+struc foo|.a: resb 4|struc bar|.b: resb 1|endstruc|.c: resb 2|endstruc|db foo_size, foo.c
+struc foo|.a: resb 4|struc bar|.b: resb 1|endstruc|db 1|endstruc|db foo_size
+db 9,9,9|struc foo|.a: resb 4|struc bar|.b: resb 1|endstruc|endstruc|db foo_size
+struc foo|.a: resb 4|struc bar, 9|.b: resb 1|endstruc|endstruc|db foo_size,bar_size,bar.b
+struc foo, 7|.a: resb 4|struc bar, 9|.b: resb 1|endstruc|endstruc|db foo_size,bar_size,bar.b
+struc foo, 7|.a: resb 4|db %$strucoffset|endstruc
+struc foo, 7|.a: resb 4|%assign a %$strucoffset|endstruc|db a
+struc foo, 7|.a: resb 4|%defstr a %$strucoffset|endstruc|db a
+struc foo, 7+1|.a: resb 4|%defstr a %$strucoffset|endstruc|db a
+struc foo|.a: resb 4|%defstr a %$strucoffset|endstruc|db a
+struc foo|.a: resb 4|%defstr a %$strucstart|endstruc|db a
+struc foo, 7+1|.a: resb 4|endstruc|istruc foo|%defstr a %$strucoffset|iend|db a
+struc foo, 7+1|.a: resb 4|endstruc|istruc foo|%defstr a %$member|iend|db a
+struc foo|.a: resb 4|.b: resb 4|endstruc|istruc foo|at .b, db 5|%defstr a %$member|iend|db a
+struc foo|.a: resb 4|.b: resb 4|endstruc|istruc foo|at .b, db 5|%ifdef %$member|%defstr a %$member|%endif|iend|db a
+struc foo|.a: resb 4|.b: resb 4|endstruc|istruc foo|at foo.b, db 5|%ifdef %$member|%defstr a %$member|%endif|iend|db a
+struc foo|.a: resb 4|.b: resb 4|endstruc|istruc foo|%ifdef %$strucname|%defstr a %$strucname|%endif|iend|db a
+struc foo|.a: resb 4|.b: resb 4|endstruc|istruc foo|%ifdef %$strucsize|%defstr a %$strucsize|%endif|iend|db a
+struc foo|.a: resb 4|.b: resb 4|endstruc|istruc foo|%ifdef %$strucstart|%defstr a %$strucstart|%endif|iend|db a
+struc foo|.a: resb 4|.b: resb 4|endstruc|istruc foo|%push x|at .b, db 5|%pop|iend
+struc foo|.a: resb 4|.b: resb 4|endstruc|istruc foo|%push x|%push y|%pop|%pop|at .b, db 5|iend
+struc foo|.a: resb 4|.b: resb 4|endstruc|istruc foo|%macro f 1|%push q|at %1, db 5|%pop|%endmacro|f .b|iend
+struc foo|.a: resb 4|.b: resb 4|endstruc|%macro f 1|%push q|istruc foo|at %1, db 5|iend|%pop|%endmacro|f .b
+struc foo|.a: resb 4|%define %$strucname bar|endstruc|db bar_size
+bar:|struc foo|.a: resb 4|%define %$strucname bar|endstruc|db bar_size
+~struc-inside bar:|struc foo|.a: resb 4|%xdefine %$strucname %$strucname %+ x|foox:|endstruc|db foox_size
+%macro s 1|struc %1|%endmacro|%macro e 0|endstruc|%endmacro|s foo|.a: resb 4|e|db foo_size
+%push c|%macro s 1|struc %1|%endmacro|s %$foo|.a: resb 4|endstruc|dw 1
+%push c|%$foo: |istruc %$foo|iend
+%push c|%define %$n foo|struc foo|.a: resb 4|endstruc|istruc %$n|at .a, db 1|iend
+%push c|%define %$n foo|struc %$n|.a: resb 4|endstruc|istruc %$n|at .a, db 1|iend
+%push c|struc foo|.a: resb 4|endstruc|istruc foo|at .a, db %$m|iend|%$m:
+%push c|struc foo|.a: resb 4|endstruc|istruc foo|at .a, db %$$m|iend|%$m:
+;lines bin
+;; a %$name in a line that is no call
+%push|m %$x
+%push|foo %$x
+%push|nop %$x
+%push|foo %$x: nop
+%push|%$x %$y
+%push|%$x foo: nop
+%push|%$x nop
+%push|%macro m 1|%endmacro|m %$x|m %$x, 2
+%push|%macro m 1|%endmacro|foo m %$x
+%push|%macro m 2|%endmacro|m %$x
+%push|%macro m 2|%endmacro|foo m %$x

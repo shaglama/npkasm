@@ -69,9 +69,18 @@ pub func:load_incbin = NIL(Session->:s, Stmt:st) never fails {
     string:wanted = raw text_of(s, it.str_off, it.str_len);
     s.data_items[st.data_first].kind = DataKind.BinItem;
     s.data_items[st.data_first].str_len = 0i64 - 1i64;
+    StrId:name = raw intern_at(s, it.str_off, it.str_len);
+    StrId:folder = raw folder_of(s, it.loc);
+    for (int64:i in 0i64...s.bin_files.count) {
+        BinFile:had = s.bin_files[i];
+        if (had.name.i != name.i || had.folder.i != folder.i) { continue; }
+        s.data_items[st.data_first].str_off = had.at;
+        s.data_items[st.data_first].str_len = had.len;
+        pass NIL;
+    }
     string:opened = "";
     string:content = "";
-    if (!(raw find_and_read(s, raw folder_of(s, it.loc), wanted, @content, @opened))) {
+    if (!(raw find_and_read(s, folder, wanted, @content, @opened))) {
         if (!(raw missing_is_fine(s, wanted))) { drop err(s, it.loc, SRC_INCLUDE, wanted); }
         pass NIL;
     }
@@ -84,6 +93,7 @@ pub func:load_incbin = NIL(Session->:s, Stmt:st) never fails {
     int64:off = raw add_text(s, content);
     s.data_items[st.data_first].str_off = off;
     s.data_items[st.data_first].str_len = content.len;
+    drop list_push(@s.bin_files, BinFile{ name: name, folder: folder, at: off, len: content.len });
     pass NIL;
 };
 
@@ -233,9 +243,11 @@ func:write_value = NIL(Session->:s, int64:stmt_id, Stmt:st, uint64:at, DataItem:
     }
     if (it.wrt != WrtKind.None || !known) {
         if (s.opt.format == OutFormat.Elf64) {
-            drop data_fixup(s, st.sec, at, width, v, it.wrt, at -% st.offset, it.loc);
+            drop data_fixup(s, st.sec, at, width, v, it.wrt, it.loc);
         } else if (it.wrt != WrtKind.None) { drop err(s, it.loc, OUT_NOT_IN_BIN, "wrt"); }
         else {
+            drop tell_reloc(s, width, diff, it.loc);
+            drop refuse_extern(s, v, it.loc);
             drop list_push(@s.bin_patches, BinPatch{
                 sec: st.sec, off: at, width: width, bytes_after: 0i64,
                 value: v, pc_rel: false, is_signed: false, is_rel_insn: false,

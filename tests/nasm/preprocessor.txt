@@ -454,7 +454,7 @@ default rel|[default abs]|%defstr d __?DEFAULT?__|db d
 %ifdirective subsections_via_symbols|db 1|%endif|%ifdirective group|db 2|%endif|%ifdirective uppercase|db 3|%endif|%ifdirective prefix|db 4|%endif
 %ifdirective end|db 1|%endif|%ifdirective .if|db 2|%endif|%ifdirective %.|db 3|%endif|%ifdirective %{if}|db 4|%endif
 %ifdirective dw|db 1|%endif|%ifdirective do|db 2|%endif|%ifdirective dup|db 3|%endif|%ifdirective reso|db 4|%endif
-^db %realpath("t.asm") > "/"
+db %realpath("t.asm") > "/"
 %ifdef %realpath|db 1|%endif|%ifdef %foo|db 2|%endif|%ifdef %strlen|db 3|%endif|%ifdef %is|db 4|%endif|%ifdef %define|db 5|%endif
 %ifdef %isdef|db 1|%endif|%ifdef %isidn|db 2|%endif|%ifdef %isfile|db 3|%endif|%ifdef %isdirective|db 4|%endif|%ifdef %isnidn|db 5|%endif
 %ifdef %b2hs|db 1|%endif|%ifdef %chr|db 2|%endif|%ifdef %depend|db 3|%endif|%ifdef %selbits|db 4|%endif|%ifdef %cond|db 5|%endif
@@ -468,7 +468,7 @@ default rel|[default abs]|%defstr d __?DEFAULT?__|db d
 %define a 1|%macro m 0|db 9|%endmacro|%clear|%ifdef a|db 1|%endif|%ifmacro m|db 2|%endif
 ~nasm-hangs %define a 1|%push x|%define %$c 1|%clear context define|%ifdef a|db 1|%endif|%ifdef %$c|db 2|%endif
 ~nasm-hangs %define a 1|%push x|%define %$c 1|%clear ctx all|%ifdef a|db 1|%endif|%ifdef %$c|db 2|%endif
-^%define a 1|%push x|%define %$c 1|%clear|%ifdef a|db 1|%endif|%ifdef %$c|db 2|%endif
+%define a 1|%push x|%define %$c 1|%clear|%ifdef a|db 1|%endif|%ifdef %$c|db 2|%endif
 %define a 1|%clear foo|%ifdef a|db 1|%endif
 %clear|db __?BITS?__
 %clear|db __BITS__
@@ -502,32 +502,32 @@ default rel|[default abs]|%defstr d __?DEFAULT?__|db d
 %define f(x+) 1|%define f(x,y+) 2|db f(1),f(1,2),f(1,2,3)
 %define f(x,y+) 1|%define f(x+) 2|db f(1),f(1,2),f(1,2,3)
 %define f(x,y,z+) 1|%define f(x+) 2|db f(1),f(1,2),f(1,2,3)
-~idn-spaces %ifidn a , a|db 1|%else|db 0|%endif
-~idn-spaces %ifidn a ,a|db 1|%else|db 0|%endif
+%ifidn a , a|db 1|%else|db 0|%endif
+%ifidn a ,a|db 1|%else|db 0|%endif
 %ifidn a, a|db 1|%else|db 0|%endif
 %ifidn a,a |db 1|%else|db 0|%endif
-~idn-spaces %ifidn a b ,a b|db 1|%else|db 0|%endif
+%ifidn a b ,a b|db 1|%else|db 0|%endif
 %ifidn a  b,a b|db 1|%else|db 0|%endif
-~idn-spaces %ifidn "a" ,"a"|db 1|%else|db 0|%endif
-~idn-spaces %ifidni A ,a|db 1|%else|db 0|%endif
+%ifidn "a" ,"a"|db 1|%else|db 0|%endif
+%ifidni A ,a|db 1|%else|db 0|%endif
 %ifidn  a,  a|db 1|%else|db 0|%endif
 %define q a |%ifidn q,a|db 1|%else|db 0|%endif
-~idn-spaces %define q a |%ifidn q ,a|db 1|%else|db 0|%endif
+%define q a |%ifidn q ,a|db 1|%else|db 0|%endif
 %ifidn ,|db 1|%else|db 0|%endif
 %ifidn , |db 1|%else|db 0|%endif
 %ifidn  ,|db 1|%else|db 0|%endif
 %macro m 2|%ifidn %1,%2|db 1|%else|db 0|%endif|%endmacro|m a , a
 %macro m 2|%ifidn %1,%2|db 1|%else|db 0|%endif|%endmacro|m a, a 
-~idn-spaces %macro m 2|%ifidn %1 , %2|db 1|%else|db 0|%endif|%endmacro|m a,a
+%macro m 2|%ifidn %1 , %2|db 1|%else|db 0|%endif|%endmacro|m a,a
 %macro m 2|%ifidn %1, %2|db 1|%else|db 0|%endif|%endmacro|m a,a
-~idn-spaces %macro m 2|%ifidn %1, %2|db 1|%else|db 0|%endif|%endmacro|m {a },a
+%macro m 2|%ifidn %1, %2|db 1|%else|db 0|%endif|%endmacro|m {a },a
 %macro m 2|%ifidn %1, %2|db 1|%else|db 0|%endif|%endmacro|m { a},a
 %macro m 2|%ifidn %1,%2|db 1|%else|db 0|%endif|%endmacro|m {a},{ a}
 %macro m 1|%ifidn %1,|db 1|%else|db 0|%endif|%endmacro|m { }
 %macro m 1|%ifidn %1,|db 1|%else|db 0|%endif|%endmacro|m {}
 %macro m 1|%ifidn %1 ,|db 1|%else|db 0|%endif|%endmacro|m {}
 %ifdif a ,a|db 1|%else|db 0|%endif
-~idn-spaces %ifidn (a) ,(a)|db 1|%else|db 0|%endif
+%ifidn (a) ,(a)|db 1|%else|db 0|%endif
 %ifidn a, a ; c|db 1|%else|db 0|%endif
 %macro m 0-1|a%+%1: nop|%endmacro|m
 %macro m 0-1|a%+%1: nop|%endmacro|m b
@@ -550,9 +550,9 @@ default rel|[default abs]|%defstr d __?DEFAULT?__|db d
 %define x(a,b) a%+b|nop|x(,)
 %define x(a) 1%+a|db x()
 %define x(a) 1%+a,2|db x()
-~takes-more %define e|%define x 1%+e|db x
+%define e|%define x 1%+e|db x
 %define e|%define x e%+1|db x
-~takes-more %define e|%define x e%+e|nop x
+%define e|%define x e%+e|nop x
 %define x 1%+|db x
 %define x %+1|db x
 %xdefine x 1%+|db x
@@ -568,7 +568,7 @@ default rel|[default abs]|%defstr d __?DEFAULT?__|db d
 %defstr v a%+b|db v
 %defstr v a %+ b|db v
 %rep 2%+|nop|%endrep
-~takes-more %macro m 1|db %1|%endmacro|m 1%+
+%macro m 1|db %1|%endmacro|m 1%+
 %macro m 1|db %1|%endmacro|m 1%+2
 %macro m 1|db %1|%endmacro|m %+2
 dd 1.%+5
@@ -718,7 +718,7 @@ db (1 %+ )
 %define v \|db v
 %assign v 1\|db v
 %assign v \|db 1
-~half-line %push n %$|db 1
+%push n %$|db 1
 ^%push n\|db 1
 ^%push \|db 1
 %pop \|db 1
@@ -786,15 +786,15 @@ x: \
 %macro m 2|db %1|%endmacro|m 1%+,2
 %undef v ^|db 1
 %undef v #|db 1
-^%push n #|db 1
-^%push n `|db 1
-^%push n 'a|db 1
+%push n #|db 1
+%push n `|db 1
+%push n 'a|db 1
 %define v 1|%undef v#|%ifdef v|db 1|%else|db 2|%endif
 %define v #|db 1
 %define v #|db v
 %assign v 1#|db v
 %assign v #|db 1
-^%push n#|db 1
+%push n#|db 1
 %push #|db 1
 %pop #|db 1
 %push n|%pop n#|db 1
@@ -1051,7 +1051,7 @@ x: #
 db 5 %{} 3
 %macro m 1|db 7 %{} %1|%endmacro|m 4
 %{
-~open-brace db %{
+^db %{
 db %[
 db %[]
 %[db] 5
@@ -1162,7 +1162,7 @@ db %isnum({ 5 })
 db %isnum(5,6)
 db %isstr({'a'})
 db %isid({a})
-~idn-spaces db %isidn(a , a)
+db %isidn(a , a)
 db %isidn({a,b},{a,b})
 db %isidn('a,b','a,b')
 db %istoken({a})
@@ -1409,7 +1409,7 @@ bits 32|o64 mov eax,ebx
 %ifndef|%endif
 %ifctx|%endif
 %push|%pop foo
-^%push a b
+%push a b
 %pop
 %strlen a
 %assign a
@@ -1449,3 +1449,668 @@ section .foo|resb 1
 ~clear %clear|extern foo
 common a 5:4
 static a|a:
+;lines bin
+;; wrt behind a number.
+%if 1 wrt|db 1|%endif
+%if 1 wrt 5|db 1|%endif
+%if 1 wrt foo|db 1|%endif
+%assign x 1 wrt|db x
+%assign x 1 wrt 2|db x
+%rep 1 wrt|db 1|%endrep
+org 1 wrt 1
+times 1 wrt 1 nop
+resb 1 wrt 2
+mov ax,1 wrt 2
+;; Form feeds and vertical tabs are spaces.
+movax,5
+db1,2 
+%defineX5|dbX
+%macrom1|db%1|%endmacro|m5
+x:|.y:db1
+;lines bin
+;; Which directives expand their words, and contexts and their names.
+%push %+ eax|%pop
+%push %+ foo|%pop
+%define a b|%push a|%ifctx a|db 1|%endif|%ifctx b|db 2|%endif|%pop
+%define a b|%push a|%pop a
+%define a b|%push a|%pop b
+%define a b|%repl a|%push x|%repl a|%ifctx a|db 1|%endif|%pop
+%push %[foo]|%ifctx foo|db 1|%endif|%pop
+%push foo %+ bar|%ifctx foo|db 1|%endif|%pop
+%push|%pop
+%push 5|%pop
+%push "a"|%pop
+%push foo|%ifctx %+ foo|db 1|%endif|%pop
+%macro m 1|%push %1|%ifctx foo|db 1|%endif|%pop %1|%endmacro|m foo
+%undef %+ foo
+%define %+ foo 1
+%assign %+ foo 1
+%define a masm|%use a|db 1
+%define masm b|%use masm|db 1
+%define masm b|%ifusable masm|db 1|%endif
+%define masm b|%ifusing masm|db 1|%else|db 2|%endif
+%define a masm|%ifusable a|db 1|%endif
+%define a PATH|%ifenv a|db 1|%endif
+%define PATH a|%ifenv PATH|db 1|%endif
+%define a PATH|%ifenv %!PATH|db 1|%endif
+%define a db|%ifdirective a|db 1|%else|db 2|%endif
+%define db a|%ifdirective db|dw 1|%else|dw 2|%endif
+%define a macro|%ifdirective %a|db 1|%else|db 2|%endif
+%define a b|%macro b 0|%endmacro|%ifmacro a|db 1|%else|db 2|%endif
+%define a b|%macro a 0|db 7|%endmacro|b
+%define a b|%macro a 0|db 7|%endmacro|%unmacro a 0|b
+%define a b|%macro a 0|db 7|%endmacro|%unmacro b 0|b
+%define n 1|%macro b n|db 7|%endmacro|b 5
+%define n 1|%macro b 0-n|db %0|%endmacro|b 5
+%define a on|%aliases a|db 1
+%define on zz|%aliases on|db 1
+%define off zz|%define q 3|%defalias p q|%aliases off|%ifdef p|db p|%endif
+%define defines zz|%define x 1|%clear defines|%ifdef x|db 1|%endif
+%define a defines|%define x 1|%clear a|%ifdef x|db 1|%endif
+%define a b|%error a
+%define a b|%warning a|db 1
+%define a flat|%stacksize a|%arg x:dword|mov eax,[x]
+%define flat zz|%stacksize flat|%arg x:dword|mov eax,[x]
+%define d dword|%stacksize flat|%arg x:d|mov eax,[x]
+%define x zz|%stacksize flat|%arg x:dword|mov eax,[x]
+%define n 2|%rotate n|db 1
+%define a x|%push c|%define %$x 5|db %$a|%pop
+%define foo 5|%undef foo|db 1
+%define a "t2"|%ifnfile a|db 1|%endif
+%define a 5|%line a+1 b|db 1
+%define a b|%ifid a|db 1|%endif
+%define a 5|%ifid a|db 1|%else|db 2|%endif
+%define a 5|%ifnum a|db 1|%else|db 2|%endif
+%define a|%ifempty a|db 1|%else|db 2|%endif
+%define a b c|%iftoken a|db 1|%else|db 2|%endif
+%define a b|%ifidn a,b|db 1|%else|db 2|%endif
+%define a b|%ifdef a b|db 1|%endif
+%define a b|%ifdef b|db 1|%else|db 2|%endif
+%define a b|%idefine a c|%ifdef b|db 1|%else|db 2|%endif
+%define a b|%xdefine a c|%ifdef b|db 1|%else|db 2|%endif
+%define a b|%assign a 5|%ifdef b|db 1|%else|db 2|%endif
+%define a b|%defstr a 5|%ifdef b|db 1|%else|db 2|%endif
+%define a b|%strlen a "xx"|%ifdef b|db 1|%else|db 2|%endif
+%define a b|%defalias a c|%ifdef b|db 1|%else|db 2|%endif
+%define c b|%defalias a c|%define b 5|%define c 6|db a
+%define a b|%push a|%define %$x 1|%push c|%ifctx a|db 1|%endif|db %$$x|%pop|%pop
+%define b c|%push c|%pop b
+%push a|%ifctx a b|db 1|%endif|%ifctx b a|db 2|%endif|%ifctx b|db 3|%endif
+%push A|%ifctx a|db 1|%endif|%pop a
+%push|%ifctx|db 1|%endif|%pop
+%push a|%ifctx|db 1|%endif|%pop
+%push a|%pop %[a]
+%define a b|%push b|%pop %[a]
+%define a b|%push %[a]|%ifctx b|db 1|%endif
+%define a b|%push b|%ifctx %[a]|db 1|%endif
+%push a|%ifnctx b|db 1|%elifctx a|db 2|%endif
+%push eax|%ifctx eax|db 1|%endif|%pop eax
+%push $a|%ifctx a|db 1|%endif|%ifctx $a|db 2|%endif|%pop
+%define d 16|%depend d|db 1
+~require-missing %define r "2.0"|%require r|db 1
+~require-missing %require "2.0"|db 1
+~require-missing %require "nofile"|db 1
+~require-missing %define r "nofile"|%require r|db 1
+%define r "nofile"|%include r|db 1
+%require nofile|db 1
+%include nofile|db 1
+%require 2.0|db 1
+%include|db 1
+%define a 5|%line a|db 1
+%define a 5|%line a+1|db 1
+%line 5+1|db 1
+%line 5+1 foo|db 1
+%line 5+(1) foo|db 1
+%line 5*2|db 1
+%line (5)|db 1
+%line 5+a|db 1
+%define a 5|%line 3+a|db 1
+%define a foo|%line 3 a|db __FILE__
+%define a foo|%line 3 "a"|db __FILE__
+%define a 3+2 foo|%line a|db __FILE__
+%define a foo|%line 3 %[a]|db __FILE__
+%define a "x"|%pathsearch p a|db p
+%define a b|%pathsearch a "x"|%ifdef b|db 1|%else|db 2|%endif
+~takes-more %define a b|%stacksize flat|%local a:dword|mov eax,[a]
+%define a b|%stacksize flat|%local a:dword|mov eax,[b]
+%define a b,c:dword|%stacksize flat|%arg a|mov eax,[c]
+%define a c:dword|%stacksize flat|%arg a|mov eax,[c]
+%define a c:dword|%stacksize flat|%arg b:dword,a|mov eax,[c]
+%define q RESTRICTED|%arg q:dword|db 1
+%define PATH x|%ifenv 'PATH'|db 1|%endif
+%define a 'PATH'|%ifenv a|db 1|%endif
+%ifenv a b PATH|db 1|%endif
+%define a b PATH|%ifenv a|db 1|%endif
+%ifenv 5|db 1|%endif
+%ifenv|db 1|%endif
+%define a|%ifdirective a|db 1|%else|db 2|%endif
+%define a db|%ifdirective a db|db 1|%else|db 2|%endif
+%define a c|%push b|%ifctx a|db 1|%endif|%ifctx b,a|db 2|%endif
+%push b|%ifctx b,a|db 2|%endif
+%push b|%ifctx 5|db 2|%endif
+%push b|%ifctx $b|db 2|%endif
+%push $b|%ifctx $b|db 2|%endif|%pop $b
+%push $b|%pop b
+%push b|%pop $b
+%macro m 1|%push %1|%ifctx %1|db 1|%endif|%pop %1|%endmacro|m $b|%define z y|m z
+%push foo|%repl %+ bar|%pop
+%push foo|%pop %+ foo
+%push foo bar|%ifctx bar|db 1|%endif|%pop
+%push foo|%pop foo bar
+%push foo|%repl bar baz|%pop bar
+%push %$x|%pop
+%push a|%push %$x|%pop
+%push a|%ifctx %$x|db 1|%endif|%pop
+%push foo.bar|%ifctx foo.bar|db 1|%endif|%pop
+%push .bar|%ifctx .bar|db 1|%endif|%pop
+%push ..bar|%ifctx ..bar|db 1|%endif|%pop
+%push foo|%ifctx FOO|db 1|%endif|%pop
+;lines elf64
+;; A $ in front of a name is a part of it, for the preprocessor.
+%define F(x) ($x+1)|db F(3)
+%define F(x) ($x+1)|x equ 7|db F(3)
+%define F($x) ($x+1)|x equ 7|db F(3)
+%define F($x) (x+1)|x equ 7|db F(3)
+%define x 5|db $x
+%define x 5|$x equ 6|db $x
+%define x 5|$x equ 6|db x
+%define $x 5|x equ 6|db $x,x
+%define $x 5|%undef $x|x equ 6|db $x,x
+%define $x 5|%undef x|x equ 6|db $x,x
+%define $x 5|%ifdef $x|db 1|%endif|%ifdef x|db 2|%endif
+%define x 5|%ifdef $x|db 1|%endif|%ifdef x|db 2|%endif
+%assign $x 5|db $x
+%xdefine $x 5|db $x
+%idefine $x 5|db $X
+%defstr $x abc|db $x
+%strlen $x 'abc'|db $x
+%macro $m 0|db 3|%endmacro|$m
+%macro $m 0|db 3|%endmacro|m
+%macro m 0|db 3|%endmacro|$m
+%macro m 1|%ifidn %1,$x|db 1|%else|db 2|%endif|%endmacro|m $x|m x
+%macro m 1|%defstr s %1|db s|%endmacro|m $x
+%macro m 1|%ifid %1|db 1|%else|db 2|%endif|%endmacro|m $x|m x|m $5|m $
+%define a $x|x equ 3|db a
+%define a $|db a %+ x|x equ 2
+%define a x|x equ 3|db $ %+ a
+x equ 3|%define y x|db $%[y]
+%define x 1|$x:|dd $x
+%define $x 1|$x: nop
+%ifidn $x,x|db 1|%else|db 2|%endif
+%ifidn $x,$x|db 1|%else|db 2|%endif
+%define $eax 1|db $eax
+%define $eax 1|mov eax,$eax
+$eax equ 5|mov eax,$eax
+%define $db 1|db $db
+db %str($x)
+%push c|%define %$x 1|db %$x|%pop
+%defalias $x y|%define y 4|db $x
+%macro m 1|%1: db 1|%endmacro|m $eax
+%macro m 1|%{1}x: db 1|%endmacro|m $a|dd $ax
+%macro m 1|$%1: nop|mov rax,$%1|%endmacro|m eax
+%macro m 1|$%{1}: nop|mov rax,$%{1}|%endmacro|m foo
+%macro m 1|db $%1|%endmacro|m 5
+%macro m 1|db $%1|%endmacro|m 0f
+%macro m 1|dd $%1|%endmacro|m $
+%macro m 1|dd $-%1|%endmacro|m 3
+%macro m 1|dd $%1|%endmacro|m -3
+%macro m 1|dd $%1|%endmacro|m $foo|foo:
+%macro m 1|dd $%+%1|%endmacro|m foo|foo:
+%macro m 1|dd $ %+ %1|%endmacro|m foo|foo:
+%define f foo|dd $%[f]|foo:
+%define f foo|dd $f|foo:|f:
+%define f foo|%xdefine g $%[f]|dd g|foo:|f:
+%macro m 1|dd %1$|%endmacro|m foo|foo:
+%macro m 1|dd %1$x|%endmacro|m foo|foox:
+%define $f(x) x+1|db $f(3)
+%define $f(x) x+1|db f(3)|f equ 1
+%ifidn $x,$X|db 1|%else|db 2|%endif
+%ifidni $x,$X|db 1|%else|db 2|%endif
+%idefine $f 7|db $F
+%macro m 2|%ifidn %1,%2|db 1|%else|db 2|%endif|%endmacro|m $x,x|m x,$x|m $x,$x
+%define q(a) %str(a)|db q($x)
+%define $a 1|%define $a 2|db $a
+%xdefine $a $a|db $a|a equ 3
+%assign $i 0|%rep 3|%assign $i $i+1|db $i|%endrep
+%define $$ 5|db $$
+%define $$a 5|db $$a
+%define a 5|db $$a
+$$a: nop|dd $$a
+%define $1a 5|db $1a
+%macro m 1|dd foo%1|%endmacro|m $x|foo$x:
+%macro m 1|dd %1foo|%endmacro|m $x|$xfoo:
+%macro m 1|dd %{1}foo|%endmacro|m $x|$xfoo:
+%macro m 2|dd %1%2|%endmacro|m $x,$y|$x$y:
+%macro m 2|dd %1 %+ %2|%endmacro|m $x,$y|$x$y:
+%macro m 2|dd %1 %+ %2|%endmacro|m x,$y|x$y:
+%macro m 2|dd %1 %+ %2|%endmacro|m $e,ax|$eax:
+~takes-more %macro m 1|global $%1|$%1: ret|%endmacro|m rax|m foo
+~takes-more %macro m 1|global $%1|$%1:|.x: jmp .x|jmp $%1.x|%endmacro|m rax|m foo
+~takes-more %macro m 1|extern $%1|call $%1|%endmacro|m rax|m foo
+dd $~x|x:
+dd $#x|x:
+dd $.x|x:|.x:
+dd $@x|$@x:
+dd $?x|$?x:
+$~x: nop
+$~: nop
+$#: nop
+$#x: nop|dd $#x
+%define $#x 5|db $#x
+%define x 5|db $#x
+%define foo(a) $%+a|dd foo(b)|b:
+%define foo(a) $a|dd foo(b)|b:|$a:
+$$#x: nop|dd $$#x
+$$~x: nop|dd $$~x
+dd $$~5
+dd $~5
+dd $$-$
+dd $$$
+dd $$$$
+$$$$: nop
+$$$: nop
+%define foo(a) x%[a]|dd foo(b)|xb:
+%define foo(a) %[a]x|dd foo(b)|bx:
+%define foo(a) %[a]|dd foo(b)|b:
+%define foo(a) $ %+ a|dd foo(b)|b:
+%define foo(a) x %+ a|dd foo(b)|xb:
+~takes-more global $foo|foo: nop
+~takes-more global $rax|$rax: nop
+%macro m 1|global %1|%1:|%endmacro|m rax
+%macro m 1|global %1|$%1:|%endmacro|m rax
+extern foo|call $foo
+;lines bin
+;; %[ ] in the bodies of macros.
+%define x 1|%define foo %[x]|%define x 2|db foo
+%define x 1|%define foo a%[x]|%define x 2|a1: db 1|a2: db 2|dw foo
+%define x 1|%xdefine foo %[x]|%define x 2|db foo
+%define x 1|%define foo(b) b+%[x]|%define x 2|db foo(1)
+%define foo(b) %[b]|db foo(1)
+%define foo(b) x%[b]|db foo(1)|x1 equ 3
+%define foo(b) %[b]x|db foo(y)|yx equ 3
+%define b 5|%define foo(b) %[b]|db foo(1)
+%define b 5|%define foo(b) x%[b]|db foo(1)|x1 equ 3|x5 equ 4
+%define foo(b) %[b %+ 1]|db foo(x)|x1 equ 3
+%define foo %[bar]|%define bar 7|db foo
+%define foo %[|db 1
+%macro m 1|%define foo %[%1]|db foo|%endmacro|%define y 3|m y
+%macro m 1|db %[%1]|%endmacro|%define y 3|m y
+%define y 3|%defstr s %[y]|db s
+%define y 3|%defstr s y|db s
+%define y 3|%assign z %[y]+1|db z
+%define y z|%define %[y] 4|db z
+%define y z|%xdefine %[y]q 4|db zq
+%define y z|%idefine %[y] 4|db Z
+%define y z|%macro %[y] 0|db 1|%endmacro|z
+%define y z|%define foo %str(%[y])|db foo
+%define y z|%define foo %str(y)|db foo
+%define y z|%define foo %tok('%[y]')|db foo|z equ 3
+;lines elf64
+;; Broken names.
+%push %[blk|%pop
+%push [blk|%define %$v 1|%pop
+%push [blk|%pop
+%push blk]|%pop
+%push (|%pop
+%push -|%pop
+%push|%define %$v 1|db %$v|%pop
+%push "x"|%define %$v 1|db %$v|%pop
+~half-line %define %+rsp 5|db 1
+%define %+ rsp 5|db 1
+~half-line %define %+foo 5|db foo
+~half-line %define %+foo|db 1
+%define %+1 5|db 1
+~half-line %idefine %+foo 5|db foo
+~half-line %xdefine %+foo 5|db foo
+%define %+ foo 5|db foo
+~half-line %undef %+foo
+~half-line %macro %+foo 0|%endmacro|foo
+%define % foo|db 1
+%define %foo 5|db %foo
+%define %foo 5|%foo
+%define %foo(x) x|db %foo(3)
+%define %$|db 1
+%define %% 5|db 1
+%define %1 5|db 1
+;lines bin
+;; Strings with control characters.
+%deftok a `\n`|db 1
+%deftok a `x\n`|db 1
+%deftok a `x\t5`|db 1
+%deftok a `\x01`|db 1
+%deftok a `\x7f`|db 1
+%deftok a `x\r`|db 1
+%deftok a `\x1a`|db 1
+%deftok a `5\0`|db a
+%deftok a `5\f`|db a
+%deftok a `5\v`|db a
+%deftok a `5;3`|db a
+%deftok a `\xff`|db 1
+db %tok(`5\n`)
+db %tok(`5\t`)
+db %tok(`5\0`)
+db %tok(`5;3`)
+%include `a\nb`
+%error `a\nb`
+%warning `a\nb`|db 1
+section `a\nb`
+incbin `a\nb`
+%pathsearch p `a\nb`|db 1
+%depend `a\nb`|db 1
+%ifenv `a\nb`|db 1|%endif
+%iffile `a\nb`|db 1|%endif
+%use `a\nb`
+%require `a\nb`
+%line 1 `a\nb`|db 1
+%clear `a\n`|db 1
+extern `a\nb`
+;lines elf64
+;; Arguments with a 0 in front of their number; the most turns of a %rep
+%macro m 1|%rep %02|%endrep|%endmacro|m 1
+%macro m 1|%if %02|%endif|%endmacro|m 1
+%macro m 1|db %01|%endmacro|m 1
+%macro m 1|db %03|%endmacro|m 1
+%macro m 1|db %00|%endmacro|m 1
+%macro m 1|%rep %03|%endrep|%endmacro|m 2
+%macro m 1-2 0,1|%rep %03|%endrep|%endmacro|m 2
+%macro m 1-*|db %01|%endmacro|m 1,2
+%macro m 1-*|db %{01}|%endmacro|m 1,2
+%macro m 1-*|db %{1:02}|%endmacro|m 1,2
+%macro m 1-*|db %{01:2}|%endmacro|m 1,2
+%macro m 1-*|db %{-01:-1}|%endmacro|m 1,2
+%macro m 1-*|db %000|%endmacro|m 1,2
+%macro m 1-*|db %{00}|%endmacro|m 1,2
+%macro m 1-*|db %{000}|%endmacro|m 1,2
+%macro m 1-*|j%+01 x|x:|%endmacro|m e
+%macro m 1-*|j%-01 x|x:|%endmacro|m e
+%macro m 1-*|j%+1 x|x:|%endmacro|m e
+%macro m 1-*|%rotate 01|db %1|%endmacro|m 1,2
+%macro m 1-*|db %09|%endmacro|m 1,2
+%macro m 1-*|db 1|;%01|%endmacro|m 1,2
+%macro m 1-*|db '%01'|%endmacro|m 1,2
+%macro m 1-*|db `%01`|%endmacro|m 1,2
+%rep -1|db 1|%endrep
+%macro m 1-*|db %01, 5|%endmacro|m 1,2
+%macro m 1-*|%if %01|db 1|%endif|%endmacro|m 1,2
+%macro m 1-*|%if 0|db %01|%endif|%endmacro|m 1,2
+%macro m 1-*|%define a %01|%endmacro|m 1,2
+%macro m 1-*|%define a %01|%endmacro|db 1
+db %01
+%macro m 1-*|db %{0}|%endmacro|m 1,2
+%macro m 0-*|db %{00}|%endmacro|m
+%macro m 0-*|db 1 %{00}|%endmacro|m
+%macro m 0-*|%{00}|%endmacro|m
+%macro m 0-*|%{00} nop|%endmacro|m
+%macro m 0-*|%00 nop|%endmacro|x: m
+%macro m 0-*|%{00}: nop|%endmacro|x: m
+%macro m 0-*|db %0_|%endmacro|x: m
+%rep|%endrep
+%rep |db 1|%endrep
+%rep "str"|%endrep
+%rep 1000000|%endrep
+%rep 1000001|%endrep
+;lines elf64
+;; How many arguments a macro takes, badly written
+~macro-count %macro p 2.g|%endmacro
+%macro p 2 .g|%endmacro
+%macro p 2g|%endmacro
+~macro-count %macro p 1.nolistx|%endmacro
+~macro-count %macro p 2.|%endmacro
+%macro p 2.5|%endmacro
+%macro p 2.5g|%endmacro|p 1,2
+%macro p 1.g|db %1,%2|%endmacro|p 1
+%macro p 1.5|db %1|%endmacro|p 1
+%macro p 1.5|db 7|%endmacro|p 1,5
+%macro p 1.5-2|db 7|%endmacro|p 1,5
+%macro p 1-2.5|db 7|%endmacro|p 1,5
+~macro-count %macro p 1-2.g|db 7|%endmacro|p 1,5
+%macro p 1..3|db 7|%endmacro|p 1,5
+%macro p 1e5|db 7|%endmacro|p 1,5
+%macro p 1.+|db 7|%endmacro|p 1,5
+%macro p 1.*|db 7|%endmacro|p 1,5
+%macro p 1_0|db 7|%endmacro|p 1,5
+%macro p 1.0|db 7|%endmacro|p 1
+%macro p 10.0|db 7|%endmacro|p 1
+;lines elf64
+;; %elif with rubbish or nothing behind it
+~elif %ifdef%c|%elif|%endif
+~elif %ifdef %c|%elif|%endif
+~elif %ifdef a|%elif|%endif
+%ifdef a|%else|%elif|%endif
+%define a|%ifdef a|%elif|%endif
+%define a|%ifdef a|%elifdef|%endif
+%if 1|%elif|%endif
+~elif %if 0|%elif|%endif
+%if|%elif|%endif
+%if 1|%elifn|%endif
+%if 1|%elif 1 1 1|%endif
+%if 1|%elif )|%endif
+%ifdef %c|%elif 1|db 1|%else|db 2|%endif
+%ifndef %c|%elif 1|db 1|%else|db 2|%endif
+%ifmacro %c|%elif 1|db 1|%else|db 2|%endif
+%ifid %c|%elif 1|db 1|%else|db 2|%endif
+%ifnum |%elif 1|db 1|%else|db 2|%endif
+~elif %if 0|%elif|db 1|%elif 1|db 3|%else|db 2|%endif
+~elif %if 0|%elif ;c|db 1|%else|db 2|%endif
+~elif %define e|%if 0|%elif e|db 1|%else|db 2|%endif
+%if 0|%elifdef|db 1|%else|db 2|%endif
+%if 0|%elifid|db 1|%else|db 2|%endif
+%if 0|%elifnum|db 1|%else|db 2|%endif
+~elif %if 0|%elifn|db 1|%else|db 2|%endif
+%if 0|%elifempty|db 1|%else|db 2|%endif
+~elif %if 0|%elifidn|db 1|%else|db 2|%endif
+%if 0|%elifstr|db 1|%else|db 2|%endif
+%if 0|%elifctx|db 1|%else|db 2|%endif
+~elif %if 0|%elifmacro|db 1|%else|db 2|%endif
+%if 0|%elifenv|db 1|%else|db 2|%endif
+%if 0|%elifn 1|db 1|%else|db 2|%endif
+%if 0|%elifn 0|db 1|%else|db 2|%endif
+^%if 0|%elif 1 1|db 1|%else|db 2|%endif
+~elif %if 0|%elif zz|db 1|%else|db 2|%endif
+~elif %if 0|%elif )|db 1|%else|db 2|%endif
+;lines elf64 -w-error=pp-macro-def-param-single
+;; A macro with and without parameters, when that's no error
+%define a 1|%define a(x) x|db a(2)
+%define a 1|%define a(x) x|db a
+%define a(x) x|%define a 1|db a
+%define a(x) x|%define a 1|db a(2)
+%define a(x) x|%define a(x,y) y|%define a 1|db a
+%define a(x) x|%define a 1|%define a(x) 5|db a(2)
+%idefine a(x) x|%define a 1|db a
+%define a 1|%define a() 7|db a()
+%xdefine a(x) x|%assign a 1|db a
+;lines elf64 -w-pp-macro-def-param-single
+;; And when nobody wants to hear of it
+;lines bin
+;; the empty argument after a last comma, and %pragma preproc sane_empty_expansion
+resb 1,
+times 2 resb 1,
+resw 2,,
+section foo,,|nop
+align 4,,
+align 4,nop,
+align 4,nop,,
+alignb 4,resb 1,
+incbin 't.asm',1,2,
+incbin 't.asm',1,2,3,
+times 2 incbin 't.asm',1,2,
+%pragma preproc sane_empty_expansion|%macro s 0-*|db %0|%endmacro|s|s ,|s 1,|s 1,2,,|s %nil,|s {},
+%macro s 0-*|db %0|%endmacro|s ,|%pragma preproc sane_empty_expansion|s ,|%pragma preproc sane_empty_expansion off|s ,|%pragma preproc sane_empty_expansion on|s ,|%pragma preproc sane_empty_expansion no|s ,|%pragma preproc sane_empty_expansion yes|s ,
+%macro s 0-*|db %0|%endmacro|%pragma preproc sane_empty_expansion 0|s ,|%pragma preproc sane_empty_expansion 2-1|s ,|%pragma preproc sane_empty_expansion FALSE|s ,|%pragma preproc sane_empty_expansion True|s ,
+%macro s 0-*|db %0|%endmacro|%define v 1|%pragma preproc sane_empty_expansion v 5|s ,
+%pragma preproc sane_empty_expansion what
+%pragma preproc sane_empty_expansion ,
+%macro s 0-*|db %0|%endmacro|%pragma PREPROC Sane_Empty_Expansion|s ,
+%macro s 0-*|db %0|%endmacro|[pragma preproc sane_empty_expansion]|s ,
+%macro s 0-*|db %0|%endmacro|%pragma preproc nothing|s ,
+%pragma preproc sane_empty_expansion|%macro o 1|db %1|%endmacro|o 5,
+%pragma preproc sane_empty_expansion|%macro o 1-2 6|db %1,%2|%endmacro|o 5|o 5,7,
+%pragma preproc sane_empty_expansion|%macro g 1-2+|db %0, %2|%endmacro|g 5|g 5,|g 5,6,|g 5,6,,
+%pragma preproc sane_empty_expansion|%macro g 0-1+|db %0, 9 %1|%endmacro|g|g ,5|g ,
+%macro g 0-1+|db %0, 9 %1|%endmacro|g|g ,5|g ,
+%pragma preproc sane_empty_expansion|%macro r 2-3|%rotate 1|db %0, 0 %1|%endmacro|r 1,2|r 1,,|r 1,2,
+%pragma preproc sane_empty_expansion|align 4,
+%pragma preproc sane_empty_expansion|align 4,nop
+%pragma preproc sane_empty_expansion|align 4,nop,
+%pragma preproc sane_empty_expansion|align 4,db 1,
+%pragma preproc sane_empty_expansion|align 4,,
+%pragma preproc sane_empty_expansion|alignb 4,
+%pragma preproc sane_empty_expansion|alignb 4,resb 1,
+%pragma preproc sane_empty_expansion|sectalign 4,
+%pragma preproc sane_empty_expansion|section foo,|nop
+%pragma preproc sane_empty_expansion|struc a,|.x resb 1|endstruc
+%pragma preproc sane_empty_expansion|struc a|.x resb 1|endstruc|istruc a|at .x,|iend
+%pragma preproc sane_empty_expansion|struc a|.x resb 1|endstruc|istruc a|at .x,db 5,|iend
+%pragma preproc sane_empty_expansion|struc a|.x resb 1|endstruc|istruc a,|at .x,db 5|iend
+%pragma preproc sane_empty_expansion|global a,|a: nop
+%pragma preproc sane_empty_expansion|extern a,
+%pragma preproc sane_empty_expansion|incbin 't.asm',1,2,
+%pragma preproc sane_empty_expansion|bits 16,|cpu 386,|default rel,|absolute 5,
+%pragma preproc sane_empty_expansion|%define f(x,y) 1x y|db f(2,) 0
+%pragma preproc sane_empty_expansion|%use fp|%imacro q 1-2|db %0|%endmacro|q 5,
+;lines bin
+;; %selbits with fewer choices, a ] in a %pragma, and types where a flat binary has none
+bits 64|db %selbits(1,2), %selbits(1), %selbits(1,2,3), %selbits(1,2,3,4)
+bits 32|db %selbits(1,2), %selbits(1), %selbits(1,2,3), %selbits(1,2,3,4)
+bits 16|db %selbits(1,2), %selbits(1), %selbits(1,2,3), %selbits(1,2,3,4)
+bits 64|db 9 %selbits(), 1
+bits 64|db 9 %selbits(1,), 1
+bits 64|db 9 %selbits(,,), 1
+bits 64|mov %selbits(ax,eax), 5
+%pragma list options [e]
+%pragma list options e]
+%pragma list options [e
+%pragma output gprefix _]
+%pragma asm foo ]
+%pragma ]
+global a:function, b:data|b: dw 5
+global a:function, b|b: dw 5
+static a:x
+required a:x
+global a:function|extern a
+;lines bin
+;; file names in quotes; macros over NASM's own
+%iffile foo|db 1|%else|db 2|%endif
+%iffile 5|db 1|%else|db 2|%endif
+%iffile <foo>|db 1|%else|db 2|%endif
+%iffile "foo"|db 1|%else|db 2|%endif
+%iffile "/dev/null"|db 1|%else|db 2|%endif
+%iffile 'x' 'y'|db 1|%else|db 2|%endif
+%iffile 'x','y'|db 1|%else|db 2|%endif
+%iffile|db 1|%else|db 2|%endif
+%define f "/dev/null"|%iffile f|db 1|%else|db 2|%endif
+%define f "/dev/null"|%iffile f x|db 1|%else|db 2|%endif
+db %isfile(foo)
+db %isfile("foo")
+db %isfile("/dev/null")
+db %isfile("/dev/null","foo")
+db %isfile("foo","/dev/null")
+db %isfile()
+db %isfile(5)
+%iffile ""|db 1|%else|db 2|%endif
+%ifnfile foo|db 1|%else|db 2|%endif
+%iffile `/dev/null`|db 1|%else|db 2|%endif
+%ifusable foo|db 1|%else|db 2|%endif
+%ifusable altreg|db 1|%else|db 2|%endif
+%ifusable "altreg"|db 1|%else|db 2|%endif
+%include foo
+%include 5
+%require foo
+%define f /dev/null|%include f
+%define f "/dev/null"|%include f
+%define f "/dev/null"|%include f x
+incbin "/dev/null"
+%depend foo
+%pathsearch a foo|db a
+%pathsearch a foo x|db a
+%pathsearch a 5|db a
+%macro ALIGN 1|%endmacro
+%macro align 1|%endmacro|align 4|db 1
+%macro align 0|%endmacro|db 1
+%macro align 0+|%endmacro|db 1
+%macro struc 3|%endmacro|db 1
+%macro struc 3+|%endmacro|db 1
+%macro struc 2-3|%endmacro|db 1
+%macro istruc 2|%endmacro|db 1
+%macro iend 0|%endmacro|db 1
+%macro iend 0+|%endmacro|db 1
+%macro iend 1|%endmacro|db 1
+%macro incbin 1|%endmacro|db 1
+%macro weak 1|%endmacro|db 1
+%macro at 1|%endmacro|%unmacro at 1|%macro at 1|%endmacro|db 1
+%imacro use16 0|%endmacro|db 1
+%ifmacro struc 3|db 1|%else|db 2|%endif
+%ifmacro struc 2|db 1|%else|db 2|%endif
+%ifmacro istruc 2|db 1|%else|db 2|%endif
+%ifmacro istruc 1-2|db 1|%else|db 2|%endif
+%ifmacro at 7|db 1|%else|db 2|%endif
+%ifmacro at 0|db 1|%else|db 2|%endif
+%ifmacro at 0+|db 1|%else|db 2|%endif
+%ifmacro incbin 1|db 1|%else|db 2|%endif
+%ifmacro iend 0|db 1|%else|db 2|%endif
+%ifmacro iend 0-1|db 1|%else|db 2|%endif
+%ifmacro iend 1|db 1|%else|db 2|%endif
+%ifmacro iend|db 1|%else|db 2|%endif
+%ifmacro align|db 1|%else|db 2|%endif
+%ifmacro align 0|db 1|%else|db 2|%endif
+%ifmacro align 0-*|db 1|%else|db 2|%endif
+%ifmacro weak 1|db 1|%else|db 2|%endif
+%ifmacro ALIGN 1|db 1|%else|db 2|%endif
+%imacro ALIGN 1|%endmacro
+%imacro ALIGN 1|%endmacro|align 4|db 1
+%macro ALIGN 1|%endmacro|align 4|db 1
+%macro ALIGN 1|%endmacro|ALIGN 4|db 1
+%macro ALIGN 1|%endmacro|Align 4|db 1
+;lines bin,elf64
+;; %arg, %local and %stacksize
+~arg-offset %arg a:word|mov ax,[a]
+~arg-offset %arg a:dword|mov ax,[a]
+~arg-offset %arg a:word,b:dword,c:word|mov ax,[a]|mov ax,[b]|mov ax,[c]
+~takes-more %local a:word|mov ax,[a]
+~takes-more %local a:word,b:dword|mov ax,[a]|mov ax,[b]
+~arg-offset bits 32|%arg a:dword|mov eax,[a]
+~arg-offset bits 64|%arg a:qword|mov rax,[a]
+~takes-more bits 32|%local a:dword|mov eax,[a]
+%stacksize flat|%arg a:dword|bits 32|mov eax,[a]
+%stacksize flat64|%arg a:qword|bits 64|mov rax,[a]
+%stacksize large|%arg a:word|mov ax,[a]
+%stacksize small|%arg a:word|mov ax,[a]
+%stacksize small|%arg a:word|%arg b:word|mov ax,[a]|mov ax,[b]
+~arg-offset %arg a:word|%stacksize small|mov ax,[a]
+~arg-offset %arg a:word|%arg b:word|mov ax,[a]|mov ax,[b]
+~arg-offset %arg a:byte,b:byte|mov al,[a]|mov al,[b]
+%stacksize flat64|%arg a:byte,b:dword|bits 64|mov al,[a]|mov eax,[b]
+~takes-more %stacksize flat|%local a:byte,b:dword,c:word|bits 32|mov al,[a]|mov eax,[b]|mov ax,[c]
+%push p|%assign %$localsize 0|%stacksize small|%local a:word,b:word|enter %$localsize,0|mov ax,[a]|mov ax,[b]
+%push p|%assign %$localsize 4|%stacksize small|%local a:word,b:word|enter %$localsize,0|mov ax,[a]|mov ax,[b]
+%arg a:foo|nop
+%arg a|nop
+%arg a:|nop
+%arg a:3|nop
+%arg a:near,b:far|mov ax,[b]
+~arg-offset %arg a:tword,b:word|mov ax,[b]
+%stacksize flat|%arg a:qword,b:word|mov ax,[b]
+%stacksize
+%stacksize flat foo
+;lines elf64
+;; %arg, %local and %stacksize
+%stacksize foo
+;lines bin
+;; nothing where a name is wanted
+~takes-more %macro m 0-1|%ifdef %1|nop|%endif|%endmacro|m
+~takes-more %ifndef %[]|nop|%endif
+%local
+%arg
+;lines bin
+;; a brace that isn't closed
+~open-brace db 5 %{ 3
+~open-brace db 5 %{ 3, 4
+db 5, %{+1
+;lines bin
+;; the package masm defines over nasm's macros
+%use masm|%macro segment 1|nop|%endmacro|segment a
+%use masm|t proc|nop|t endp
+%use masm
+%use masm|t segment|nop|t ends
+^%macro segment 1|nop|%endmacro|%use masm
+^%macro proc 1|nop|%endmacro|%use masm

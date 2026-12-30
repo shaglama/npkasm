@@ -23,6 +23,7 @@ use "../lex/reg_keywords.npk".*;
 use "./expr.npk".*;
 use "./operand.npk".*;
 use "./stmt.npk".*;
+use "../emit/map.npk".*;
 
 func:wrong = NIL(Session->:s, Tok:t, string:why) never fails {
     drop err(s, t.loc, SYN_TOKEN, why);
@@ -30,7 +31,7 @@ func:wrong = NIL(Session->:s, Tok:t, string:why) never fails {
 };
 
 // Which of the words separated by spaces in `list` a token is, or -1.
-func:word_in = int64(Session->:s, Tok:t, string:list) never fails {
+pub func:word_in = int64(Session->:s, Tok:t, string:list) never fails {
     if (t.kind != TokKind.Ident && t.kind != TokKind.Reg) { pass 0i64 - 1i64; }     // alignmode k7
     int64:which = 0i64;
     int64:from = 0i64;
@@ -49,13 +50,15 @@ func:word_in = int64(Session->:s, Tok:t, string:list) never fails {
 // --- section -----------------------------------------------------------------------
 
 // A name made of tokens with nothing between them: .note.GNU-stack, foo-1,
-// and a section's (`commas`) goes on over a comma too.
+// and a section's (`commas`) goes on over a comma too. A $ in front of a word
+// is a part of it here.
 func:joined_name = StrId(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, bool:commas) never fails {
     Tok:t = raw peek(toks, <-pos, stop);
     <-pos += 1i64;
     if (t.kind == TokKind.Str) { pass raw intern_at(s, t.text_off, t.text_len); }
     int64:at = s.text.count;
     while (true) unbounded {                // each turn takes a token
+        if (t.escaped) { drop list_push(@s.text, 36u8); }
         for (int64:k in 0i64...t.text_len) { drop list_push(@s.text, s.text[t.text_off + k]); }
         t = raw peek(toks, <-pos, stop);
         if ((<-pos) >= stop || t.space_before || (t.kind == TokKind.Comma && !commas) || t.kind == TokKind.Str) { break; }
@@ -320,6 +323,7 @@ func:keep_line = NIL(Session->:s, string:word, List<Tok>->:toks, int64:from, int
         if (t.space_before || i == from) { drop list_push(@s.text, 32u8); }
         uint8:quote = is (t.kind == TokKind.Str) : 34u8 : 0u8;
         if (quote != 0u8) { drop list_push(@s.text, quote); }
+        if (t.escaped) { drop list_push(@s.text, 36u8); }
         for (int64:k in 0i64...t.text_len) { drop list_push(@s.text, s.text[t.text_off + k]); }
         if (quote != 0u8) { drop list_push(@s.text, quote); }
     }
@@ -393,33 +397,38 @@ func:do_names = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, int64:
         Tok:t = raw name_here(s, toks, pos, stop);
         if (t.kind != TokKind.Ident) { drop wrong(s, t, "a name was wanted here"); pass NIL; }
         pos += 1i64;
+        if (s.opt.format == OutFormat.Elf64 && (raw wrt_word(s, t)) >= 0i64) { drop refuse_special(s, t); }
         SymId:sym = raw symbol_for(s, t);
         uint8:said = s.syms[sym.i].said;
         if (kw == KW_GLOBAL || kw == KW_WEAK) {
             if ((said & SAID_STATIC) != 0u8) { drop clash(s, sym, t.loc, "it's static already"); }
+            if (s.syms[sym.i].kind == SymKind.CommonSym) { drop clash(s, sym, t.loc, "it's common already"); }
             s.syms[sym.i].said = said | SAID_GLOBAL;
             if (kw == KW_WEAK) { s.syms[sym.i].bind = 2u8; }
             else if (s.syms[sym.i].bind == 0u8) { s.syms[sym.i].bind = 1u8; }
         } else if (kw == KW_STATIC) {
-            if ((said & (SAID_GLOBAL | SAID_EXTERN)) != 0u8) { drop clash(s, sym, t.loc, "it's global already"); }
+            if ((said & (SAID_GLOBAL | SAID_EXTERN)) != 0u8 || s.syms[sym.i].kind == SymKind.CommonSym) { drop clash(s, sym, t.loc, "it's global already"); }
             s.syms[sym.i].said = said | SAID_STATIC;
         } else {
             drop refuse_special(s, t);
+            if (s.syms[sym.i].kind == SymKind.ExternSym) { drop err(s, t.loc, SYN_AGAIN, raw tok_text(s, t)); }
             s.syms[sym.i].said = said | (is (kw == KW_REQUIRED) : SAID_REQUIRED | SAID_EXTERN : SAID_EXTERN);
             if (s.syms[sym.i].kind == SymKind.Undef && (said & SAID_GLOBAL) == 0u8) {
                 s.syms[sym.i].kind = SymKind.ExternSym;
+                s.syms[sym.i].defined_at = t.loc;
                 drop list_symbol(s, sym);
                 if (s.syms[sym.i].bind == 0u8) { s.syms[sym.i].bind = 1u8; }
-            }
+            } else if (s.syms[sym.i].defined && s.syms[sym.i].bind == 0u8) { s.syms[sym.i].bind = 1u8; }    // it's here, for the other files
         }
         typed = (raw peek(toks, pos, stop)).kind == TokKind.Colon;
         if (typed) { pos += 1i64; }
         bool:empty = pos >= stop || (raw peek(toks, pos, stop)).kind == TokKind.Comma;
-        if (typed && !empty && s.opt.format == OutFormat.Bin && kw != KW_EXTERN) { drop err(s, t.loc, OUT_NOT_IN_BIN, "a symbol's type"); pass NIL; }
+        bool:typeless = s.opt.format == OutFormat.Bin;
+        if (typed && !empty && typeless && kw == KW_REQUIRED) { drop err(s, t.loc, OUT_NOT_IN_BIN, "a symbol's type"); pass NIL; }
+        if (typed && !empty && typeless) { s.syms[sym.i].said = s.syms[sym.i].said | SAID_TYPED; }
         if (typed && s.opt.format == OutFormat.Elf64) { drop symbol_attrs(s, toks, @pos, stop, sym, kw != KW_EXTERN); }
-        if (typed && kw == KW_EXTERN) {
+        if (typed && (typeless || kw == KW_EXTERN)) {
             // What else is said of a symbol of another file is for that file to say.
-            if (s.opt.format == OutFormat.Elf64 && (raw peek(toks, pos, stop)).kind == TokKind.Ident) { drop pass_over_rest(s, toks, pos, stop); }
             while (pos < stop && (raw peek(toks, pos, stop)).kind != TokKind.Comma) decreases stop - pos { pos += 1i64; }
         } else if (typed && (raw peek(toks, pos, stop)).kind != TokKind.Comma) {
             drop pass_over_rest(s, toks, pos, stop);
@@ -456,6 +465,17 @@ func:do_common = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never
             if (!(raw parse_number(s, toks, @pos, stop, @align))) { pass NIL; }
             if (align == 0u64 || (align & (align - 1u64)) != 0u64) { drop wrong(s, at, "an alignment is a power of two"); }
         }
+        if (s.syms[sym.i].kind == SymKind.CommonSym && s.syms[sym.i].value == size) {
+            // The same again. Only one of the two has to say how it's aligned.
+            int64:was = s.syms[sym.i].common_align;
+            if (align != 0u64 && was != 0i64 && was != (align =>! int64)) { drop clash(s, sym, t.loc, "its alignment was another"); }
+            drop err(s, t.loc, SYN_AGAIN, raw tok_text(s, t));
+            if (align != 0u64) { s.syms[sym.i].common_align = align =>! int64; }
+            if ((raw peek(toks, pos, stop)).kind != TokKind.Comma) { break; }
+            pos += 1i64;
+            continue;
+        }
+        if ((s.syms[sym.i].said & (SAID_GLOBAL | SAID_STATIC)) != 0u8) { drop clash(s, sym, t.loc, "it's global or static already"); pass NIL; }
         if (s.syms[sym.i].defined || s.syms[sym.i].kind != SymKind.Undef) {
             drop clash(s, sym, t.loc, "it's declared or defined already");
             drop note_at(s, s.syms[sym.i].defined_at, "its first definition is here");
@@ -487,29 +507,61 @@ func:do_affix = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, int64:
     pass NIL;
 };
 
-// %pragma and [pragma]: a namespace and what it's told. Those that aren't
-// for this program or this format change nothing, as in NASM.
+// [map symbols app.map]: which parts, and then a file, stdout or stderr. The
+// first name that isn't a part is where it goes, and what stands without a
+// space between is one name. Without a part it's `brief`, though NASM's
+// manual says `all`.
+func:do_map = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    int64:kinds = 0i64;
+    int64:at = pos;
+    while (at < stop) unbounded {           // each turn takes a word
+        int64:to = at + 1i64;
+        while (to < stop && !(<-toks)[to].space_before) decreases stop - to { to += 1i64; }
+        Tok:t = (<-toks)[at];
+        bool:one = to == at + 1i64 && !t.escaped;     // $all is a file
+        if (one && raw tok_is(s, t, "all")) { kinds = MAP_BRIEF | MAP_SECTIONS | MAP_SYMBOLS; }
+        else if (one && raw tok_is(s, t, "brief")) { kinds = kinds | MAP_BRIEF; }
+        else if (one && (raw tok_is(s, t, "sections") || raw tok_is(s, t, "segments"))) { kinds = kinds | MAP_SECTIONS; }
+        else if (one && raw tok_is(s, t, "symbols")) { kinds = kinds | MAP_SYMBOLS; }
+        else if (s.map_to.i == 0i64 && one && t.kind == TokKind.Str) { s.map_to = raw intern_at(s, t.text_off, t.text_len); }
+        else if (s.map_to.i == 0i64) {
+            int64:from = raw push_text_of(s, toks, at, to - at);
+            s.map_to = raw intern_at(s, from, s.text.count - from);
+        }
+        at = to;
+    }
+    s.map_kinds = s.map_kinds | (is (kinds == 0i64) : MAP_BRIEF : kinds);
+    pass NIL;
+};
+
+// %pragma and [pragma]: who it's for, and what they're told. What's for
+// another program or another format changes nothing, as in NASM.
 pub func:do_pragma = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:stop) never fails {
     int64:pos = from;
     if (pos + 1i64 >= stop) { pass NIL; }
     Tok:space = raw peek(toks, pos, stop);
     pos += 1i64;
+    Tok:what = raw peek(toks, pos, stop);
     if (raw tok_is(s, space, "limit")) {
         StrId:name = raw joined_name(s, toks, @pos, stop, false);
-        if (pos >= stop) { pass NIL; }
-        discard(raw set_limit(s, raw name_of(s, name), raw tok_text(s, raw peek(toks, pos, stop))));
-        pass NIL;
-    }
-    if (raw tok_is(s, space, "list")) {
-        if (!(raw tok_is(s, raw peek(toks, pos, stop), "options"))) { pass NIL; }
-        for (int64:i in pos + 1i64...stop) { drop list_flags(s, raw tok_text(s, raw peek(toks, i, stop))); }
+        string:n = is (pos >= stop) : "" : raw tok_text(s, raw peek(toks, pos, stop));
+        int64:done = raw set_limit(s, raw name_of(s, name), n);
+        if (done == LIMIT_UNKNOWN) { drop err(s, what.loc, SYN_PRAGMA, "limit " + raw name_of(s, name)); }
+        if (done == LIMIT_NO_NUMBER) { drop err(s, what.loc, SYN_PRAGMA_VALUE, n); }
         pass NIL;
     }
     bool:ours = raw tok_is(s, space, "output");
     if (s.opt.format == OutFormat.Bin) { ours = ours || raw tok_is(s, space, "bin"); }
     else { ours = ours || raw tok_is(s, space, "elf64") || raw tok_is(s, space, "elf"); }
-    int64:kw = raw keyword(s, raw peek(toks, pos, stop));
-    if (ours && kw >= KW_PREFIX && kw <= KW_LPOSTFIX) { drop do_affix(s, toks, pos + 1i64, stop, kw); }
+    int64:kw = raw keyword(s, what);
+    if (ours && kw >= KW_PREFIX && kw <= KW_LPOSTFIX) { drop do_affix(s, toks, pos + 1i64, stop, kw); pass NIL; }
+    if (raw tok_is(s, space, "list") && raw tok_is(s, what, "options")) {
+        for (int64:i in pos + 1i64...stop) { drop list_flags(s, raw tok_text(s, raw peek(toks, i, stop))); }
+        pass NIL;
+    }
+    if (ours || (raw word_in(s, space, "list asm debug file input null preproc")) >= 0i64) {
+        drop err(s, what.loc, SYN_PRAGMA, (raw tok_text(s, space)) + " " + raw tok_text(s, what));
+    }
     pass NIL;
 };
 
@@ -517,7 +569,7 @@ pub func:do_pragma = NIL(Session->:s, List<Tok>->:toks, int64:from, int64:stop) 
 
 
 func:set_bits = NIL(Session->:s, int64:bits, Loc:loc) never fails {
-    if ((bits == 64i64 && s.cpu < CPU_X64) || (bits == 32i64 && s.cpu < CPU_386)) { drop err(s, loc, SYN_BITS, ""); pass NIL; }
+    if ((bits == 64i64 && (s.cpu & CPU_LEVEL) < CPU_X64) || (bits == 32i64 && (s.cpu & CPU_LEVEL) < CPU_386)) { drop err(s, loc, SYN_BITS, ""); pass NIL; }
     s.bits = bits;
     pass NIL;
 };
@@ -565,30 +617,61 @@ func:do_default = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) neve
     pass NIL;
 };
 
-// cpu 386: only what that processor has is assembled. The flags NASM adds
-// about VEX and EVEX forms are read and change nothing.
+// Which of the words separated by spaces in `list` a name is from its letter
+// `skip` on, or -1.
+func:name_in = int64(Session->:s, StrId:id, int64:skip, string:list) never fails {
+    int64:which = 0i64;
+    int64:from = 0i64;
+    int64:len = s.names[id.i].len - skip;
+    while (from < list.len) unbounded {     // each turn takes a word off the list
+        int64:fin = from;
+        while (fin < list.len && list.ptr[fin] != 32u8) decreases list.len - fin { fin += 1i64; }
+        if (fin - from == len && raw text_reads_ci(s, s.names[id.i].at + skip, len, string_slice(list, from, fin) ?| "")) { pass which; }
+        which += 1i64;
+        from = fin + 1i64;
+    }
+    pass 0i64 - 1i64;
+};
+
+// A word of `cpu` from its letter `skip` on. False when it's none.
+func:cpu_word = bool(Session->:s, StrId:id, int64:skip, bool:yes, bool:turned) never fails {
+    int64:w = raw name_in(s, id, skip, "8086 186 286 386 486 586 pentium 686 ppro pentiumpro p6 p2 p3 katmai p4 willamette prescott " +
+                                       "ia64 ia-64 itanium itanic merced x64 x86-64 x86 none nehalem westmere sandybridge ivybridge");
+    if (w >= 0i64) {
+        int64[30]:levels = [0i64, 1i64, 2i64, 3i64, 4i64, 5i64, 5i64, 6i64, 6i64, 6i64, 6i64, 6i64, 7i64, 7i64, 8i64, 8i64, 9i64,
+                            CPU_IA64, CPU_IA64, CPU_IA64, CPU_IA64, CPU_IA64, CPU_X64, CPU_X64, CPU_X64, 12i64, 12i64, 13i64, 14i64, CPU_LATER];
+        s.cpu = levels[w] + CPU_FLAGS;
+        pass true;
+    }
+    w = raw name_in(s, id, skip, "default all any");
+    if (w >= 0i64) {
+        s.cpu = CPU_ANY + (is (w == 0i64) : CPU_FLAGS : CPU_FLAGS + CPU_LATEVEX);
+        pass true;
+    }
+    w = raw name_in(s, id, skip, "evex vex latevex apx");
+    if (w < 0i64) { pass false; }
+    int64:flag = CPU_EVEX << w;
+    bool:set = yes;
+    // NASM's manual has * give a flag its first value, but it gives the other one.
+    if (turned) { set = ((CPU_FLAGS & flag) == 0i64) == yes; }
+    s.cpu = is (set) : s.cpu | flag : s.cpu & ~flag;
+    pass true;
+};
+
+// cpu 386, or cpu noevex: only what that processor has is assembled. A + - or
+// * goes for all the flags behind it, and a `no` for its own.
 func:do_cpu = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
+    TokKind:sign = TokKind.Plus;
     while (pos < stop) unbounded {              // each turn takes a word
         Tok:t = raw peek(toks, pos, stop);
-        pos += 1i64;
-        if (t.kind == TokKind.Comma || t.kind == TokKind.Plus || t.kind == TokKind.Minus || t.kind == TokKind.Star) { continue; }
-        if (t.kind == TokKind.Number) {
-            uint64[6]:chips = [8086u64, 186u64, 286u64, 386u64, 486u64, 586u64];
-            int64:level = is (t.num == 686u64) : 6i64 : 0i64 - 1i64;
-            for (int64:i in 0i64...6i64) { if (t.num == chips[i] || t.num == 80000u64 + chips[i]) { level = i; } }
-            if (level < 0i64) { drop wrong(s, t, "npkasm knows no such processor"); } else { s.cpu = level; }
-            continue;
-        }
-        int64:w = raw word_in(s, t, "pentium ppro pentiumpro p2 p3 katmai p4 willamette prescott x64 x86-64 nehalem westmere sandybridge");
-        if (w >= 0i64) {
-            int64[14]:levels = [5i64, 6i64, 6i64, 6i64, 7i64, 7i64, 8i64, 8i64, 9i64, CPU_X64, CPU_X64, 12i64, 13i64, 14i64];
-            s.cpu = levels[w];
-            continue;
-        }
-        if ((raw word_in(s, t, "ia64 itanium itanic merced")) >= 0i64) { s.cpu = CPU_IA64; continue; }
-        if ((raw word_in(s, t, "default all any")) >= 0i64) { s.cpu = CPU_ANY; continue; }
-        if ((raw word_in(s, t, "evex vex latevex noevex novex nolatevex")) >= 0i64) { continue; }
-        drop err(s, t.loc, SYN_TOKEN, "npkasm knows no such processor: " + raw tok_text(s, t));
+        if (t.kind == TokKind.Comma) { pos += 1i64; continue; }
+        if (t.kind == TokKind.Plus || t.kind == TokKind.Minus || t.kind == TokKind.Star) { sign = t.kind; pos += 1i64; continue; }
+        StrId:id = raw joined_name(s, toks, @pos, stop, false);
+        bool:turned = sign == TokKind.Star;
+        if (raw cpu_word(s, id, 0i64, sign != TokKind.Minus, turned)) { continue; }
+        int64:at = s.names[id.i].at;
+        if (s.names[id.i].len > 2i64 && raw text_reads_ci(s, at, 2i64, "no") && raw cpu_word(s, id, 2i64, sign == TokKind.Minus, turned)) { continue; }
+        drop err(s, t.loc, SYN_TOKEN, "npkasm knows no such processor: " + raw name_of(s, id));
     }
     pass NIL;
 };
@@ -623,12 +706,11 @@ func:do_osabi = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never 
 // once, and it says where the file will stand in memory.
 func:do_org = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:loc) never fails {
     ExprId:dest = raw parse_critical(s, toks, @pos, stop);
-    if (s.opt.format == OutFormat.Elf64) { drop err(s, loc, SYN_TOKEN, "org goes with -f bin"); pass NIL; }
     if (s.has_org) { drop err(s, loc, SYN_TOKEN, "org may appear only once"); pass NIL; }
     s.has_org = true;
     StmtId:st = raw new_stmt(s, StmtKind.OrgStmt, NO_SYM, loc);
     s.stmts[st.i].times = dest;
-    drop pass_over_rest(s, toks, pos, stop);
+    if (!(raw refuse_wrt(s, toks, pos, stop))) { drop pass_over_rest(s, toks, pos, stop); }
     pass NIL;
 };
 
@@ -699,7 +781,9 @@ pub func:run_directive = NIL(Session->:s, List<Tok>->:toks, int64:kw, int64:pos,
             for (int64:k in at...s.text.count) { s.text[k] = raw lower(s.text[k]); }
             string:asked = raw text_of(s, at, s.text.count - at);
             drop list_truncate(@s.text, keep);
-            if (!(raw warning_directive(s, asked))) { drop err(s, loc, SYN_WARN_POP, ""); }
+            int64:trouble = raw warning_directive(s, asked);
+            if (trouble != CLI_WARNING) { asked = ""; }
+            if (trouble != 0i64) { drop err(s, loc, trouble, asked); }
         },
         (KW_DOLLARHEX) { s.no_dollar_hex = raw tok_is(s, raw peek(toks, pos, stop), "off"); },
         (KW_LIST) {                                                               // [list +], [list -]
@@ -711,10 +795,10 @@ pub func:run_directive = NIL(Session->:s, List<Tok>->:toks, int64:kw, int64:pos,
             if (kw >= KW_GLOBAL && kw <= KW_STATIC) { drop do_names(s, toks, pos, stop, kw); }
             else if (kw >= KW_PREFIX && kw <= KW_LPOSTFIX) { drop do_affix(s, toks, pos, stop, kw); }
             else if (kw == KW_PRAGMA) { drop do_pragma(s, toks, pos, stop); }
-            else if (kw == KW_MAP && s.opt.format == OutFormat.Elf64) { drop err(s, loc, SYN_UNKNOWN, "map"); }
-            else if (kw == KW_OSABI) {
-                if (s.opt.format == OutFormat.Bin) { drop err(s, loc, SYN_UNKNOWN, "osabi"); } else { drop do_osabi(s, toks, pos, stop); }
+            else if (kw == KW_MAP) {
+                if (s.opt.format != OutFormat.Bin) { drop err(s, loc, SYN_UNKNOWN, "map"); } else { drop do_map(s, toks, pos, stop); }
             }
+            else if (kw == KW_OSABI) { drop do_osabi(s, toks, pos, stop); }
             else if (kw == KW_DEBUG && (raw name_here(s, toks, pos, stop)).kind != TokKind.Ident) {
                 drop wrong(s, raw peek(toks, pos, stop), "debug wants a name");
             }

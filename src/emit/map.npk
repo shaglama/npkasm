@@ -1,0 +1,190 @@
+// The map of a flat binary, for [map]: where its sections and symbols are,
+// laid out as NASM does it. The numbers are in hexadecimal, but for nothing
+// saying so.
+
+mod:map;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../source/intern.npk".*;
+use "../parse/stmt.npk".*;
+use "../pp/expr_eval.npk".*;
+use "../parse/expr.npk".*;
+
+// What [map] can ask for.
+pub fixed int64:MAP_BRIEF    = 1i64;    // the origin, and a table of the sections
+pub fixed int64:MAP_SECTIONS = 2i64;    // what was said about each of them
+pub fixed int64:MAP_SYMBOLS  = 4i64;
+
+fixed int64:PAGE = 79i64;
+fixed string:UNSAID = "not defined\n";
+
+func:say = NIL(Session->:s, string:text) never fails {
+    for (int64:i in 0i64...text.len) { drop list_push(@s.map_text, text.ptr[i]); }
+    pass NIL;
+};
+
+// `v` in upper-case hexadecimal, at least `width` wide.
+func:say_hex = NIL(Session->:s, uint64:v, int64:width, uint8:fill) never fails {
+    int64:digits = 1i64;
+    while (digits < 16i64 && (v >> ((digits * 4i64) =>! uint64)) != 0u64) decreases 16i64 - digits { digits += 1i64; }
+    for (int64:i in digits...width) { drop list_push(@s.map_text, fill); discard(i); }
+    for (int64:k in 0i64...digits) {
+        uint64:d = (v >> (((digits - 1i64 - k) * 4i64) =>! uint64)) & 15u64;
+        drop list_push(@s.map_text, is (d < 10u64) : 48u8 + (d =>! uint8) : 55u8 + (d =>! uint8));
+    }
+    pass NIL;
+};
+
+// A heading, with a line drawn to the page's edge.
+func:heading = NIL(Session->:s, string:dashes, string:title) never fails {
+    drop say(s, dashes);
+    drop say(s, " ");
+    drop say(s, title);
+    drop say(s, " ");
+    for (int64:i in dashes.len + title.len + 2i64...PAGE) { drop say(s, "-"); discard(i); }
+    drop say(s, "\n\n");
+    pass NIL;
+};
+
+func:section_heading = NIL(Session->:s, int64:i) never fails {
+    drop heading(s, "----", "Section " + raw name_of(s, s.sections[i].name));
+    pass NIL;
+};
+
+func:is_nobits = bool(Session->:s, int64:i) never fails { pass s.sections[i].sec_type == SHT_NOBITS; };
+
+func:class_of = string(Session->:s, int64:i) never fails { pass is (raw is_nobits(s, i)) : "nobits" : "progbits"; };
+
+func:say_align = NIL(Session->:s, int64:align) never fails {
+    if (align == 0i64) { drop say(s, UNSAID); pass NIL; }
+    drop say_hex(s, align =>! uint64, 16i64, 32u8);
+    drop say(s, "\n");
+    pass NIL;
+};
+
+func:say_name = NIL(Session->:s, StrId:name) never fails {
+    if (name.i == 0i64) { drop say(s, UNSAID); pass NIL; }
+    drop say(s, raw name_of(s, name));
+    drop say(s, "\n");
+    pass NIL;
+};
+
+// Everything about one section. What it goes without unless it's asked for
+// depends on what else was said.
+func:say_section = NIL(Session->:s, int64:i, bool:first, uint64:start) never fails {
+    bool:nobits = raw is_nobits(s, i);
+    int64:own = is (s.sections[i].asked_align) : s.sections[i].align : 0i64;
+    int64:align = own;
+    int64:valign = s.sections[i].valign;
+    StrId:follows = s.sections[i].follows;
+    StrId:vfollows = s.sections[i].vfollows;
+    if (nobits) {
+        if (valign == 0i64 && s.sections[i].start.i == 0i64 && s.sections[i].vstart.i == 0i64) { valign = is (own != 0i64) : own : 4i64; }
+        if (vfollows.i == 0i64) { vfollows = follows; }
+        follows = NO_STR;
+    } else {
+        if (own == 0i64 && !first && s.sections[i].start.i == 0i64) { align = 4i64; }
+        if (valign == 0i64 && vfollows.i != 0i64) { valign = 4i64; }
+    }
+    drop section_heading(s, i);
+    drop say(s, "class:     " + raw class_of(s, i) + "\nlength:    ");
+    drop say_hex(s, s.sections[i].size, 16i64, 32u8);
+    drop say(s, "\nstart:     ");
+    drop say_hex(s, start, 16i64, 32u8);
+    drop say(s, "\nalign:     ");
+    drop say_align(s, align);
+    drop say(s, "follows:   ");
+    drop say_name(s, follows);
+    drop say(s, "vstart:    ");
+    drop say_hex(s, s.sections[i].address, 16i64, 32u8);
+    drop say(s, "\nvalign:    ");
+    drop say_align(s, valign);
+    drop say(s, "vfollows:  ");
+    drop say_name(s, vfollows);
+    drop say(s, "\n");
+    pass NIL;
+};
+
+// The symbols of section `sec`, or with 0 the plain numbers.
+func:say_symbols = NIL(Session->:s, List<Value>->:values, int64:sec, uint64:start) never fails {
+    bool:some = false;
+    for (int64:k in 0i64...s.sym_order.count) {
+        AsmSym:sym = s.syms[s.sym_order[k].i];
+        Value:v = (<-values)[k];
+        if (sym.kind != SymKind.LabelSym && sym.kind != SymKind.EquSym) { continue; }
+        bool:here = is (sec == 0i64) : v.class == ValueClass.Abs : (v.class == ValueClass.Sec && v.sec.i == sec);
+        if (!here) { continue; }
+        if (!some && sec == 0i64) {
+            drop heading(s, "----", "No Section");
+            drop say(s, "Value     Name\n");
+        } else if (!some) {
+            drop section_heading(s, sec);
+            drop say(s, "Real              Virtual           Name\n");
+        }
+        some = true;
+        if (sec == 0i64) { drop say_hex(s, v.bits, 8i64, 48u8); }
+        else {
+            drop say_hex(s, start +% v.bits, 16i64, 32u8);
+            drop say(s, "  ");
+            drop say_hex(s, s.sections[sec].address +% v.bits, 16i64, 32u8);
+        }
+        drop say(s, "  ");
+        drop say(s, raw name_of(s, sym.name));
+        drop say(s, "\n");
+    }
+    if (some) { drop say(s, is (sec == 0i64) : "\n\n" : "\n"); }
+    pass NIL;
+};
+
+// `order` has the sections with bytes as they stand in the file, and `named`
+// all of them, as the source names them.
+pub func:draw_map = NIL(Session->:s, uint64:origin, List<int64>->:order, List<int64>->:named, string:output) never fails {
+    if (s.map_kinds == 0i64) { pass NIL; }
+    drop say(s, "\n");
+    drop heading(s, "-", "NASM Map file");
+    drop say(s, "Source file:  " + s.opt.input + "\nOutput file:  " + output + "\n\n");
+    List<int64>:all = raw list_init::<int64>((<-named).count);
+    for (int64:k in 0i64...(<-order).count) { drop list_push(@all, (<-order)[k]); }
+    for (int64:k in 0i64...(<-named).count) { if (raw is_nobits(s, (<-named)[k])) { drop list_push(@all, (<-named)[k]); } }
+    if ((s.map_kinds & (MAP_BRIEF | MAP_SECTIONS)) != 0i64) {
+        drop heading(s, "--", "Program origin");
+        drop say_hex(s, origin, 8i64, 48u8);
+        drop say(s, "\n\n");
+        drop heading(s, "--", "Sections (summary)");
+        drop say(s, "Vstart            Start             Stop              Length    Class     Name\n");
+        for (int64:k in 0i64...all.count) {
+            int64:i = all[k];
+            uint64:start = origin +% s.sections[i].place;
+            drop say_hex(s, s.sections[i].address, 16i64, 32u8);
+            drop say(s, "  ");
+            drop say_hex(s, start, 16i64, 32u8);
+            drop say(s, "  ");
+            drop say_hex(s, start +% s.sections[i].size, 16i64, 32u8);
+            drop say(s, "  ");
+            drop say_hex(s, s.sections[i].size, 8i64, 48u8);
+            drop say(s, "  " + raw class_of(s, i) + (is (raw is_nobits(s, i)) : "    " : "  "));
+            drop say(s, raw name_of(s, s.sections[i].name));
+            drop say(s, "\n");
+        }
+        drop say(s, "\n");
+    }
+    if ((s.map_kinds & MAP_SECTIONS) != 0i64) {
+        drop heading(s, "--", "Sections (detailed)");
+        for (int64:k in 0i64...all.count) { drop say_section(s, all[k], k == 0i64, origin +% s.sections[all[k]].place); }
+    }
+    if ((s.map_kinds & MAP_SYMBOLS) == 0i64) { pass NIL; }
+    drop heading(s, "--", "Symbols");
+    List<Value>:values = raw list_init::<Value>(s.sym_order.count + 1i64);
+    for (int64:k in 0i64...s.sym_order.count) {
+        AsmSym:sym = s.syms[s.sym_order[k].i];
+        ExprId:e = is (sym.kind == SymKind.EquSym) : sym.equ : raw sym_node(s, s.sym_order[k], sym.defined_at);
+        drop list_push(@values, raw eval_expr(s, e, sym.sec, sym.value));
+    }
+    drop say_symbols(s, @values, 0i64, 0u64);
+    for (int64:k in 0i64...all.count) { drop say_symbols(s, @values, all[k], origin +% s.sections[all[k]].place); }
+    pass NIL;
+};

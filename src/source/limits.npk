@@ -24,7 +24,8 @@ pub func:set_limit = int64(Session->:s, string:name, string:text) never fails {
         }
     }
     if (raw name.eq("include-depth")) { s.opt.limit_include_depth = n; }
-    else if (raw name.eq("macro-depth") || raw name.eq("macro-levels") || raw name.eq("mmacros")) { s.opt.limit_macro_depth = n; }
+    else if (raw name.eq("macro-depth") || raw name.eq("macro-levels")) { s.opt.limit_macro_depth = n; }
+    else if (raw name.eq("mmacros")) { s.opt.limit_macro_calls = n; }
     else if (raw name.eq("tokens") || raw name.eq("macro-tokens")) { s.opt.limit_tokens = n; }
     else if (raw name.eq("rep")) { s.opt.limit_rep = n; }
     else if (raw name.eq("source-bytes")) { s.opt.limit_source_bytes = n; }

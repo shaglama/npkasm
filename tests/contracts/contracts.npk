@@ -42,7 +42,7 @@ func:types_round_trip = bool() never fails {
     if (o.kind != OperandKind.MemOp || (raw reg_index(o.ea.base)) != 5i64 || o.ea.seg != (0i64 - 1i64)) { pass false; }
 
     StoredInsn:insn = StoredInsn{ mnem: MNEM_MOV, op_first: 7i32, deco: 0i32, prefixes: PFX_LOCK | PFX_A64, op_count: 2i8,
-                                  cpu: CPU_ANY =>! int8, loc: t.loc };
+                                  cpu: CPU_ANY =>! uint16, loc: t.loc };
     if (insn.mnem.i != MNEM_MOV.i || (insn.prefixes & PFX_A64) == 0i32 || (insn.cpu => int64) != CPU_ANY) { pass false; }
 
     Stmt:st = Stmt{ kind: StmtKind.InsnStmt, sec: SecId{ i: 1i64 }, label: NO_SYM,

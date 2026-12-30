@@ -45,7 +45,7 @@ func:saved_slot = int64(Reg:r) never fails {
     int64:i = raw reg_index(r);
     if (i == 3i64) { pass 0i64; }    // rbx
     if (i == 5i64) { pass 1i64; }    // rbp
-    if (i >= 12i64) { pass i - 10i64; }
+    if (i >= 12i64 && i <= 15i64) { pass i - 10i64; }
     pass 0i64 - 1i64;
 };
 
@@ -68,6 +68,8 @@ func:slot_name = string(int64:slot) never fails {
 func:do_proc = NIL(Session->:s, PpState->:pp) never fails {
     Tok:t0 = pp.line[0i64];
     drop expand_line(s, @pp.line, @pp.work);
+    drop name_contexts(s, @pp.line);
+    drop settle(s, @pp.line);
     if (s.in_proc.i != 0i64) {
         drop err(s, t0.loc, MAC_BALANCE, "%proc inside a %proc");
         pass NIL;
@@ -157,6 +159,8 @@ func:do_endproc = NIL(Session->:s, PpState->:pp) never fails {
 // instruction statement.
 func:do_jumps_to = NIL(Session->:s, PpState->:pp) never fails {
     drop expand_line(s, @pp.line, @pp.work);
+    drop name_contexts(s, @pp.line);
+    drop settle(s, @pp.line);
     int64:first = s.jump_names.count;
     int64:pos = 1i64;
     int64:last = pp.line.count - 1i64;
@@ -173,6 +177,8 @@ func:do_jumps_to = NIL(Session->:s, PpState->:pp) never fails {
 
 func:do_callalign = NIL(Session->:s, PpState->:pp) never fails {
     drop expand_line(s, @pp.line, @pp.work);
+    drop name_contexts(s, @pp.line);
+    drop settle(s, @pp.line);
     int64:n = 16i64;
     if (pp.line.count > 2i64 && pp.line[1i64].kind == TokKind.Number) {
         n = pp.line[1i64].num =>! int64;
@@ -588,10 +594,19 @@ func:branch_kind = int64(Session->:s, Stmt:stmt, List<int64>->:label_stmt, int64
     if (o.kind == OperandKind.RegOp || o.kind == OperandKind.MemOp) { pass 2i64; }
     if (o.kind != OperandKind.ImmOp) { pass 1i64; }
     Value:v = raw eval_expr(s, o.imm, stmt.sec, stmt.offset);
+    if (v.class != ValueClass.Sec || v.sec.i != stmt.sec.i) { pass 1i64; }
     if (v.sym.i != 0i64 && v.sym.i < (<-label_stmt).count) {
         int64:at = (<-label_stmt)[v.sym.i] - first;
-        if (at >= 0i64 && at < n) { <-to_stmt = at; pass 0i64; }
+        if (at >= 0i64 && at < n && s.stmts[first + at].offset == v.bits) { <-to_stmt = at; pass 0i64; }
     }
+    // A distance from a label or from $ leads to the statement that begins there.
+    int64:low = first;
+    int64:high = first + n;
+    while (low < high) decreases high - low {
+        int64:mid = low + (high - low) / 2i64;
+        if (s.stmts[mid].offset < v.bits) { low = mid + 1i64; } else { high = mid; }
+    }
+    if (low < first + n && s.stmts[low].sec.i == stmt.sec.i && s.stmts[low].offset == v.bits) { <-to_stmt = low - first; pass 0i64; }
     pass 1i64;
 };
 

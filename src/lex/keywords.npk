@@ -127,15 +127,19 @@ func:keyword_text = string(int64:i) never fails {
     pass words[i - 1i64] + "";
 };
 
+// Whether a word means only itself: a prefix, `times`, a size and the other
+// words of operands. Without a $ it's no label and no symbol.
+pub func:never_name = bool(int64:kw) never fails {
+    pass kw == KW_TIMES || (kw >= KW_LOCK && kw <= KW_O64 && kw != KW_NOTRACK) || (kw >= KW_BYTE && kw <= KW_SEG) || kw == KW_PTR;
+};
+
 // Whether %ifdirective knows a name that has no % in front: the directives
 // that stand in [brackets], and what NASM calls pseudo-instructions.
 pub func:is_directive = bool(Session->:s, Tok:t) never fails {
     int64:kw = raw keyword(s, t);
     if ((kw >= KW_DB && kw <= KW_DZ) || (kw >= KW_RESB && kw <= KW_RESZ) || kw == KW_INCBIN || kw == KW_EQU) { pass true; }
-    bool:flat = s.opt.format == OutFormat.Bin;
-    if (kw == KW_ORG || kw == KW_MAP) { pass flat; }
-    if (kw == KW_OSABI) { pass !flat; }
-    pass (kw >= KW_SECTION && kw <= KW_COMMON) || kw == KW_BITS || kw == KW_DEFAULT || kw == KW_SECTALIGN || kw == KW_CPU ||
+    if (kw == KW_MAP) { pass s.opt.format == OutFormat.Bin; }
+    pass (kw >= KW_SECTION && kw <= KW_COMMON) || kw == KW_BITS || kw == KW_ORG || kw == KW_OSABI || kw == KW_DEFAULT || kw == KW_SECTALIGN || kw == KW_CPU ||
          kw == KW_FLOAT || kw == KW_LIST || kw == KW_WARNING || kw == KW_DEBUG || kw == KW_DOLLARHEX || (kw >= KW_PREFIX && kw <= KW_PRAGMA);
 };
 
@@ -151,16 +155,24 @@ pub func:width_of = int64(int64:kw) pure never fails {
     pass is (which < 4i64) : 1i64 << which : 16i64 << (which - 5i64);
 };
 
+// Makes names of the keywords, which know what they are. So no other name has
+// to be compared with them. This comes before anything is read: later on, the
+// end of the pool can be text that's only there for a moment.
+pub func:enter_keywords = NIL(Session->:s) never fails {
+    for (int64:i in 1i64...KEYWORDS + 1i64) { s.names[(raw intern(s, raw keyword_text(i))).i].stmt = i =>! int32; }
+    // A directive of the other output format is a name like any other.
+    int64:absent = is (s.opt.format == OutFormat.Bin) : KW_OSABI : KW_ORG;
+    s.names[(raw intern(s, raw keyword_text(absent))).i].stmt = KW_NONE =>! int32;
+    pass NIL;
+};
+
 pub func:keyword_of = int64(Session->:s, StrId:name) never fails {
     int32:known = s.names[name.i].stmt;
     if (known != NOT_LOOKED_UP) { pass known => int64; }
-    StrId:low = raw fold_of(s, name);
-    int64:code = KW_NONE;
-    if (s.names[low.i].len <= 14i64) {
-        for (int64:i in 1i64...KEYWORDS + 1i64) { if (raw name_reads(s, low, raw keyword_text(i))) { code = i; break; } }
-    }
-    s.names[name.i].stmt = code =>! int32;
-    pass code;
+    int32:code = s.names[(raw fold_of(s, name)).i].stmt;
+    if (code == NOT_LOOKED_UP) { code = KW_NONE =>! int32; }
+    s.names[name.i].stmt = code;
+    pass code => int64;
 };
 
 // The word a token is, or KW_NONE.

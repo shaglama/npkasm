@@ -34,6 +34,8 @@ fixed int64:FNS = 25i64;
 fixed int64:FN_COND = 1i64;
 fixed int64:FN_SEL = 2i64;
 fixed int64:FN_STR = 6i64;
+fixed int64:FN_COUNT = 8i64;
+fixed int64:FN_NULL = 16i64;
 fixed int64:FN_MAP = 17i64;
 fixed int64:FN_SELBITS = 22i64;
 fixed int64:FN_VTERN = 23i64;    // of the package vtern, not for programs
@@ -148,6 +150,13 @@ pub func:expand_function = int64(Session->:s, List<Tok>->:src, int64:first, int6
         drop err(s, t.loc, MAC_SYNTAX, "a function's ( wants its )");
         pass count;
     }
+    if (!(raw fn_takes(fn, raw_first.count))) {
+        drop err(s, t.loc, MAC_NO_CALL, "%" + raw fn_text(fn));
+        pass 0i64 - 1i64;
+    }
+    // These two never look into their arguments, so nothing there is expanded.
+    if (fn == FN_NULL) { pass after; }
+    if (fn == FN_COUNT) { drop push_number(s, dst, raw_first.count =>! uint64, t.loc, t.space_before); pass after; }
     // The arguments without their braces. A test and %str take all there is
     // as one, commas and all.
     if (fn >= FN_IS || fn == FN_STR) {
@@ -165,13 +174,13 @@ pub func:expand_function = int64(Session->:s, List<Tok>->:src, int64:first, int6
     }
     int64:start = (<-dst).count;
     if (fn >= FN_IS) {
-        bool:yes = raw test_holds(s, fn - FN_IS, @bare, t.loc);
+        bool:yes = raw test_holds(s, fn - FN_IS, @bare, t.loc, false, true);
         drop push_number(s, dst, is (yes) : 1u64 : 0u64, t.loc, t.space_before);
         pass after;
     }
     if (fn == FN_MAP) {
         drop map_macro(s, @bare, @raw_first, @raw_count, t, dst);
-        if ((<-dst).count > start) { (<-dst)[start].space_before = t.space_before; }
+        if (t.space_before && (<-dst).count > start) { (<-dst)[start].space_before = true; }
         pass after;
     }
     // %cond, %sel and %selbits expand only the argument they choose.
@@ -185,10 +194,11 @@ pub func:expand_function = int64(Session->:s, List<Tok>->:src, int64:first, int6
             pick_at = v;
             if (fn == FN_COND) { pick_at = is (v != 0i64) : 1i64 : 2i64; }
         }
+        else if (pick_at >= raw_first.count) { pick_at = raw_first.count - 1i64; }     // the last stands for the bigger ones too
         if ((fn == FN_SELBITS || pick_at >= 1i64) && pick_at < raw_first.count) {
-            drop expand_tokens(s, @bare, raw_first[pick_at], raw_count[pick_at], dst);
+            drop expand_back(s, @bare, raw_first[pick_at], raw_count[pick_at], dst, NO_EXP);
         } else if (fn == FN_SEL) { drop err(s, t.loc, MAC_SELECT, `&{v}`); }
-        if ((<-dst).count > start) { (<-dst)[start].space_before = t.space_before; }
+        if (t.space_before && (<-dst).count > start) { (<-dst)[start].space_before = true; }
         pass after;
     }
     FnArgs:args = FnArgs{
@@ -197,66 +207,102 @@ pub func:expand_function = int64(Session->:s, List<Tok>->:src, int64:first, int6
     for (int64:a in 0i64...raw_first.count) {
         int64:from = args.toks.count;
         drop expand_tokens(s, @bare, raw_first[a], raw_count[a], @args.toks);
+        bool:none = raw_count[a] > 0i64 && args.toks.count == from;
+        if ((none || (s.space_after && args.toks.count > from)) && raw reads_text(fn, a)) {
+            // What comes to nothing leaves a space, as in NASM.
+            Tok:blank = raw end_tok(t.loc);
+            blank.kind = TokKind.Trace;
+            blank.text_off = raw add_text(s, " ");
+            blank.text_len = 1i64;
+            drop list_push(@args.toks, blank);
+        }
         drop list_push(@args.first, from);
         drop list_push(@args.count, args.toks.count - from);
     }
     drop apply_function(s, fn, @args, t, dst);
-    if ((<-dst).count > start) { (<-dst)[start].space_before = t.space_before; }
+    // Text read by %tok can begin with a space of its own.
+    if ((<-dst).count > start && (fn != 7i64 || t.space_before)) { (<-dst)[start].space_before = t.space_before; }
     pass after;
 };
 
 // %map(f, a, b) is f(a),f(b); %map(f:(x, y):n, ...) gives f the fixed
 // arguments x and y first, and takes n of the rest for each call.
 func:map_macro = NIL(Session->:s, List<Tok>->:src, List<int64>->:firsts, List<int64>->:counts, Tok:t, List<Tok>->:dst) never fails {
-    List<Tok>:head = raw list_init::<Tok>(8i64);
-    for (int64:k in 0i64...(<-counts)[0i64]) { drop list_push(@head, (<-src)[(<-firsts)[0i64] + k]); }
-    int64:n = head.count;
+    // The macro, and then all the arguments in a row, each with what ended it
+    // behind it.
+    List<Tok>:row = raw list_init::<Tok>(32i64);
+    for (int64:k in 0i64...(<-counts)[0i64]) { drop list_push(@row, (<-src)[(<-firsts)[0i64] + k]); }
+    int64:n = row.count;
     if (n == 0i64) { drop err(s, t.loc, MAC_SYNTAX, "%map wants a macro's name first"); pass NIL; }
-    int64:fixed_from = 0i64;
-    int64:fixed_to = 0i64;
+    Tok:head = row[0i64];
+    List<int64>:fixed_first = raw list_init::<int64>(4i64);
+    List<int64>:fixed_count = raw list_init::<int64>(4i64);
     int64:each = 1i64;
     int64:p = 1i64;
-    if (p < n && head[p].kind == TokKind.Colon) {
+    if (p < n && row[p].kind == TokKind.Colon) {
         p += 1i64;
-        if (p < n && head[p].kind == TokKind.LParen) {
-            fixed_from = p + 1i64;
-            while (p < n && head[p].kind != TokKind.RParen) decreases n - p { p += 1i64; }
-            fixed_to = p;
-            p += 1i64;
+        if (p < n && row[p].kind == TokKind.LParen) {
+            p = raw cut_args(@row, 0i64, n, p + 1i64, true, @fixed_first, @fixed_count);
+            if (p < 0i64) { drop err(s, t.loc, MAC_SYNTAX, "a function's ( wants its )"); pass NIL; }
         }
-        if (p < n && head[p].kind == TokKind.Colon) {
+        if (p < n && row[p].kind == TokKind.Colon) {
             List<Tok>:how_many = raw list_init::<Tok>(4i64);
-            for (int64:k in p + 1i64...n) { drop list_push(@how_many, head[k]); }
+            for (int64:k in p + 1i64...n) { drop list_push(@how_many, row[k]); }
             each = (raw eval_tokens(s, @how_many, t.loc)) =>! int64;
-            p = n;
         }
     }
-    if (p < n || each < 1i64) { drop err(s, t.loc, MAC_SYNTAX, "%map reads name:(arguments):count first"); pass NIL; }
-    List<Tok>:calls = raw list_init::<Tok>(32i64);
-    Tok:mark = raw end_tok(t.loc);
+    int64:given = fixed_first.count;
+    if (each < 1i64) { drop err(s, t.loc, MAC_SYNTAX, "%map reads name:(arguments):count first"); pass NIL; }
+    if (raw is_ctx(head)) { head = raw named(s, head, raw ctx_name(s, head)); }
+    if (head.kind != TokKind.Ident && head.kind != TokKind.Reg) {
+        drop err(s, t.loc, MAC_SYNTAX, "%map wants a macro's name first");
+        pass NIL;
+    }
+    int64:takes = given + each;
+    MacroId:mid = raw taking(s, head, takes);
+    if (mid.i == 0i64) {
+        drop err(s, head.loc, MAC_ARITY, raw name_of(s, raw tok_id(s, head)) + `, which %map calls with &{takes}`);
+        pass NIL;
+    }
+    if (((<-firsts).count - 1i64) % each != 0i64) {
+        drop err(s, t.loc, MAC_ARITY, `%map: it takes &{each} at a time`);
+        pass NIL;
+    }
+    if (given > 0i64) {
+        // A comma for the ), whose space only a ! parameter gets to see.
+        int64:close = fixed_first[given - 1i64] + fixed_count[given - 1i64];
+        bool:space = row[close].space_before && raw keeps_space(s, mid, given - 1i64);
+        drop list_truncate(@row, close);
+        drop push_comma(@row, t.loc);
+        row[close].space_before = space;
+    }
+    List<Tok>:made = raw list_init::<Tok>(32i64);
+    bool:space = false;
     int64:a = 1i64;
     while (a < (<-firsts).count) unbounded {    // each turn makes one call
-        if (a > 1i64) { drop push_comma(@calls, t.loc); }
-        drop list_push(@calls, head[0i64]);
-        mark.kind = TokKind.LParen;
-        drop list_push(@calls, mark);
-        for (int64:k in fixed_from...fixed_to) { drop list_push(@calls, head[k]); }
-        bool:comma = fixed_to > fixed_from;
+        int64:keep = row.count;
+        List<int64>:arg_first = raw list_init::<int64>(4i64);
+        List<int64>:arg_count = raw list_init::<int64>(4i64);
+        for (int64:c in 0i64...given) { drop list_push(@arg_first, fixed_first[c]); drop list_push(@arg_count, fixed_count[c]); }
         for (int64:e in 0i64...each) {
-            if (a >= (<-firsts).count) { break; }
-            if (comma || e > 0i64) { drop push_comma(@calls, t.loc); }
-            // In braces, so commas inside it stay inside.
-            mark.kind = TokKind.LBrace;
-            drop list_push(@calls, mark);
-            for (int64:k in 0i64...(<-counts)[a]) { drop list_push(@calls, (<-src)[(<-firsts)[a] + k]); }
-            mark.kind = TokKind.RBrace;
-            drop list_push(@calls, mark);
+            drop list_push(@arg_first, row.count);
+            drop list_push(@arg_count, (<-counts)[a]);
+            for (int64:k in 0i64...(<-counts)[a]) { drop list_push(@row, (<-src)[(<-firsts)[a] + k]); }
+            drop push_comma(@row, t.loc);
             a += 1i64;
         }
-        mark.kind = TokKind.RParen;
-        drop list_push(@calls, mark);
+        if (made.count > 0i64 || a > 1i64 + each) {
+            drop push_comma(@made, t.loc);
+            if (space) { made[made.count - 1i64].space_before = true; }
+        }
+        int64:floor = made.count;
+        drop call_single(s, mid, head, @row, @arg_first, @arg_count, given, @made, NO_EXP);
+        space = raw open_space(@made, floor);
+        drop list_truncate(@row, keep);
     }
-    drop expand_tokens(s, @calls, 0i64, calls.count, dst);
+    // And what they come to is expanded once more.
+    if (space) { drop list_push(@made, raw trace(t.loc, TRACE_SPACE)); }
+    drop expand_back(s, @made, 0i64, made.count, dst, NO_EXP);
     pass NIL;
 };
 
@@ -265,27 +311,32 @@ func:push_string = NIL(Session->:s, List<Tok>->:dst, int64:off, Loc:loc) never f
     pass NIL;
 };
 
+// Whether function `fn` can be called with n arguments.
+func:fn_takes = bool(int64:fn, int64:n) never fails {
+    if (fn == FN_COND) { pass n == 2i64 || n == 3i64; }
+    if (fn == FN_SEL) { pass n >= 2i64; }
+    if (fn == 4i64) { pass n == 2i64 || n == 3i64; }
+    if (fn == 10i64 || fn == 13i64) { pass n <= 3i64; }
+    if (fn == 18i64) { pass n <= 2i64; }
+    if (fn == 3i64 || fn == 7i64 || fn == 9i64 || fn == 20i64 || fn == 21i64 || fn == 24i64) { pass n == 1i64; }
+    pass true;
+};
+
+// Whether argument `a` of function `fn` is read as text, and not as a number.
+func:reads_text = bool(int64:fn, int64:a) never fails {
+    if (fn == 0i64 || fn == 8i64 || (fn >= 9i64 && fn <= 12i64) || fn == 20i64 || fn == 21i64 || fn >= 24i64) { pass false; }
+    pass a == 0i64 || fn == 5i64 || fn == 6i64 || fn == 14i64 || fn == 15i64 || fn == 18i64 || fn == 19i64;
+};
+
 func:apply_function = NIL(Session->:s, int64:fn, FnArgs->:args, Tok:t, List<Tok>->:dst) never fails {
     int64:n = args.first.count;
     int64:off = 0i64;
     int64:len = 0i64;
-    // How few and how many arguments each takes.
-    int64:least = 1i64;
-    int64:most = 1i64;
-    if (fn == 4i64) { least = 2i64; most = 3i64; }
-    if (fn == 10i64) { most = 3i64; }
-    if (fn == 13i64) { most = 3i64; }
-    if (fn == 18i64) { most = 2i64; }
-    if (fn == 0i64 || fn == 5i64 || fn == 6i64 || fn == 8i64 || fn == 11i64 || fn == 12i64 || (fn >= 14i64 && fn <= 16i64) || fn == 19i64 || fn == FN_VTERN) { most = 1048576i64; }
-    if (n < least || n > most) {
-        drop err(s, t.loc, MAC_ARITY, "%" + raw fn_text(fn));
-        pass NIL;
-    }
     pick (fn) {
         (0i64) {    // %eval, and commas in it stand
             for (int64:a in 0i64...n) {
                 if (a > 0i64) { drop push_comma(dst, t.loc); }
-                drop push_number(s, dst, (raw arg_number(s, args, a, t.loc)) =>! uint64, t.loc, true);
+                drop push_number(s, dst, (raw arg_number(s, args, a, t.loc)) =>! uint64, t.loc, false);
             }
         },
         (3i64) {
@@ -323,7 +374,9 @@ func:apply_function = NIL(Session->:s, int64:fn, FnArgs->:args, Tok:t, List<Tok>
         },
         (7i64) {
             drop arg_text(s, args, 0i64, @off, @len);
-            drop lex_span(s, NO_FILE, 0i64, off, off + len, t.loc, dst);
+            List<Tok>:read = raw list_init::<Tok>(8i64);
+            drop lex_span(s, NO_FILE, 0i64, off, off + len, t.loc, @read);
+            drop expand_back(s, @read, 0i64, read.count, dst, NO_EXP);
         },
         (8i64) { drop push_number(s, dst, n =>! uint64, t.loc, true); },
         (9i64) {
@@ -363,7 +416,7 @@ func:apply_function = NIL(Session->:s, int64:fn, FnArgs->:args, Tok:t, List<Tok>
             drop substr_range(len, from, want, @start, @take);
             for (int64:k in 0i64...take) {
                 if (k > 0i64) { drop push_comma(dst, t.loc); }
-                drop push_number(s, dst, s.text[off + start + k] => uint64, t.loc, true);
+                drop push_number(s, dst, s.text[off + start + k] => uint64, t.loc, false);
             }
         },
         (14i64) { drop push_found(s, args, t, dst, false); },

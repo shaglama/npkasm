@@ -41,6 +41,10 @@ pub enum:TokKind = {
                     // many contexts below
     Paste;          // %+: join the two neighbouring tokens
     SpliceOpen;     // %[ : work out what follows, here and now
+    MaybeComma;     // %,: a comma, unless nothing comes after it. `painted`
+                    // in a macro's body, where it parts arguments too
+    Trace;          // only inside an expansion: here stood a parameter with
+                    // nothing for it (`num` 0) or a call that left nothing (1)
 
     // Punctuation and operators.
     Comma; Colon; LBracket; RBracket; LParen; RParen; LBrace; RBrace;
@@ -61,8 +65,13 @@ pub struct:Tok = {
     uint64:num;
     bool:space_before;
     bool:painted;       // a macro's name inside its own expansion: it stays
-    bool:escaped;       // $name: never a register, instruction or macro
+    bool:escaped;       // $name: never a register or an instruction. The $
+                        // isn't in its text, but it is in `num`'s name, for
+                        // the preprocessor, where $x and x are two names.
 };
+
+// A Param's number when it has a 0 in front: %01 is no argument.
+pub fixed int64:PARAM_NONE = 1048576i64;
 
 pub fixed Tok:NO_TOK = Tok{
     kind: TokKind.End, loc: NO_LOC, text_off: 0i64, text_len: 0i64,

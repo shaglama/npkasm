@@ -21,6 +21,7 @@ use "../pp/expr_eval.npk".*;
 use "../parse/stmt.npk".*;
 use "../encode/x86_64.npk".*;
 use "../layout/data_bytes.npk".*;
+use "./map.npk".*;
 
 // --- section.<name>.start and .vstart ------------------------------------------------
 
@@ -224,10 +225,9 @@ func:followed = int64(Session->:s, int64:i, StrId:name) never fails {
 
 // Works out `place`, where each section begins in the file, and `address`,
 // where it does in memory. A NOBITS section's place is past the file's end.
-func:place_all = uint64(Session->:s, List<int64>->:order) never fails {
-    List<int64>:named = raw list_init::<int64>(16i64);
-    drop list_sections(s, @named);
-    drop order_sections(s, @named, order);
+func:place_all = uint64(Session->:s, List<int64>->:order, List<int64>->:named) never fails {
+    drop list_sections(s, named);
+    drop order_sections(s, named, order);
     if (s.errors != 0i64) { pass 0u64; }
     // `after` tells which section's end an address goes on from, or 0.
     List<int64>:after = raw list_init::<int64>(s.sections.count);
@@ -255,8 +255,8 @@ func:place_all = uint64(Session->:s, List<int64>->:order) never fails {
     }
     // One without bytes goes behind the section named before it, and .bss
     // behind the last in the file.
-    for (int64:k in 1i64...named.count) {
-        int64:i = named[k];
+    for (int64:k in 1i64...(<-named).count) {
+        int64:i = (<-named)[k];
         if (s.sections[i].sec_type != SHT_NOBITS) { continue; }
         drop check_place(s, i);
         StrId:other = is (s.sections[i].vfollows.i != 0i64) : s.sections[i].vfollows : s.sections[i].follows;
@@ -266,16 +266,16 @@ func:place_all = uint64(Session->:s, List<int64>->:order) never fails {
             s.sections[i].address = said;
         } else if (other.i != 0i64) { after[i] = raw followed(s, i, other); }
         else if (raw name_reads(s, s.sections[i].name, ".bss")) { after[i] = (<-order)[(<-order).count - 1i64]; }
-        else { after[i] = named[k - 1i64]; }
+        else { after[i] = (<-named)[k - 1i64]; }
     }
     if (s.errors != 0i64) { pass 0u64; }
     // Each such chain ends in a section whose address is known by now.
     List<int64>:chain = raw list_init::<int64>(16i64);
-    for (int64:k in 0i64...named.count) {
-        int64:i = named[k];
+    for (int64:k in 0i64...(<-named).count) {
+        int64:i = (<-named)[k];
         while (after[i] != 0i64) unbounded {    // a circle makes it longer than there are sections
             drop list_push(@chain, i);
-            if (chain.count > named.count) { drop why_not(s, i, "these vfollows= go round in a circle"); pass 0u64; }
+            if (chain.count > (<-named).count) { drop why_not(s, i, "these vfollows= go round in a circle"); pass 0u64; }
             i = after[i];
         }
         while (chain.count > 0i64) decreases chain.count {
@@ -288,8 +288,8 @@ func:place_all = uint64(Session->:s, List<int64>->:order) never fails {
             i = next;
         }
     }
-    for (int64:k in 0i64...named.count) {
-        int64:i = named[k];
+    for (int64:k in 0i64...(<-named).count) {
+        int64:i = (<-named)[k];
         if (s.sections[i].sec_type != SHT_NOBITS) { continue; }
         s.sections[i].place = s.sections[i].address -% origin;
         bool:moved = s.sections[i].vstart.i != 0i64 || s.sections[i].vfollows.i != 0i64 || s.sections[i].start.i != 0i64;
@@ -311,9 +311,11 @@ func:patch_trouble = int64(BinPatch:p, uint64:val) never fails {
     pass is (as_signed || (val <= most && !p.is_signed)) : 0i64 : OUT_FIELD;
 };
 
-pub func:emit_flat_bin = NIL(Session->:s) never fails {
+// `output` is the name of the file, for the map.
+pub func:emit_flat_bin = NIL(Session->:s, string:output) never fails {
     List<int64>:order = raw list_init::<int64>(s.sections.count);
-    uint64:origin = raw place_all(s, @order);
+    List<int64>:named = raw list_init::<int64>(16i64);
+    uint64:origin = raw place_all(s, @order, @named);
     if (s.errors != 0i64) { pass NIL; }
     for (int64:i in 1i64...s.sections.count) {
         int64:of = s.sections[i].start_of.i;
@@ -345,5 +347,6 @@ pub func:emit_flat_bin = NIL(Session->:s) never fails {
             s.out_bytes[at + k] = is (k >= 8i64) : 0u8 : ((val >> ((k * 8i64) =>! uint64)) =>! uint8);
         }
     }
+    drop draw_map(s, origin, @order, @named, output);
     pass NIL;
 };

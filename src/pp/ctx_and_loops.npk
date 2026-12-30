@@ -48,7 +48,7 @@ func:same_tokens = bool(Session->:s, List<Tok>->:toks, int64:a, int64:na, int64:
     for (int64:i in 0i64...na) {
         Tok:x = (<-toks)[a + i];
         Tok:y = (<-toks)[b + i];
-        if (x.kind != y.kind || x.text_len != y.text_len) { pass false; }
+        if (x.kind != y.kind || x.text_len != y.text_len || x.escaped != y.escaped || (x.kind == TokKind.CtxParentRef && x.num != y.num)) { pass false; }
         for (int64:k in 0i64...x.text_len) {
             uint8:p = s.text[x.text_off + k];
             uint8:q = s.text[y.text_off + k];
@@ -65,7 +65,7 @@ func:any_defined = bool(Session->:s, List<Tok>->:toks) never fails {
     for (int64:i in 0i64...(<-toks).count) {
         Tok:t = (<-toks)[i];
         if (raw is_name_tok(t)) {
-            StrId:id = is (t.kind == TokKind.CtxRef || t.kind == TokKind.CtxParentRef) : raw ctx_name(s, t) : raw tok_id(s, t);
+            StrId:id = is (raw is_ctx(t)) : raw ctx_name(s, t) : raw tok_id(s, t);
             if ((raw single_of(s, raw real_name(s, id))).i != 0i64 || raw is_own_name(s, t)) { pass true; }
         } else if (t.kind == TokKind.PpName && s.text[t.text_off] != 33u8) { if (raw is_function(s, t)) { pass true; } }
         else { drop err(s, t.loc, MAC_SYNTAX, "%ifdef wants names"); pass false; }
@@ -73,9 +73,21 @@ func:any_defined = bool(Session->:s, List<Tok>->:toks) never fails {
     pass false;
 };
 
+// Whether this directive is a multi-line macro in NASM, of an arity that `want`
+// has something in common with. Source asks for them as such, and defines
+// its own over them.
+pub func:nasm_macro = bool(Session->:s, StrId:name, Arity:want) never fails {
+    if ((raw fold_of(s, name)).i != name.i) { pass false; }     // they're asked for in small letters
+    int64:kw = raw keyword_of(s, name);
+    if (kw != KW_INCBIN && (!(kw >= KW_STRUC && kw <= KW_OSABI) || kw == KW_WEAK)) { pass false; }
+    if (kw == KW_ENDSTRUC || kw == KW_IEND || (kw >= KW_USE16 && kw <= KW_USE64)) { pass want.least == 0i64; }
+    if (kw == KW_STRUC && want.least > 2i64 || kw == KW_ISTRUC && want.least > 1i64) { pass false; }
+    pass want.most < 0i64 || want.most > 0i64 || want.greedy;
+};
+
 // Whether a multi-line macro exists that could take these many arguments.
 func:macro_exists = bool(Session->:s, List<Tok>->:toks, Loc:loc) never fails {
-    if ((<-toks).count == 0i64 || !(raw is_name_tok((<-toks)[0i64]))) {
+    if ((<-toks).count == 0i64 || !(raw is_name_tok((<-toks)[0i64])) || raw is_ctx((<-toks)[0i64])) {
         drop err(s, loc, MAC_SYNTAX, "%ifmacro wants a macro's name");
         pass false;
     }
@@ -92,11 +104,7 @@ func:macro_exists = bool(Session->:s, List<Tok>->:toks, Loc:loc) never fails {
         if (d.name.i == name.i && (want.most < 0i64 || want.greedy || want.most >= d.min_args) && (open_top || d.max_args >= want.least)) { pass true; }
         m = raw next_multi(s, name, m);
     }
-    // In NASM these directives are macros, and source asks for them as such.
-    int64:kw = raw keyword(s, (<-toks)[0i64]);
-    if (!(kw >= KW_STRUC && kw <= KW_FLOAT) || kw == KW_WEAK) { pass false; }
-    bool:bare = kw == KW_ENDSTRUC || kw == KW_IEND || (kw >= KW_USE16 && kw <= KW_USE64);
-    pass is (bare) : want.least == 0i64 : want.most < 0i64 || want.most > 0i64;
+    pass raw nasm_macro(s, name, want);
 };
 
 // Whether each of a test's words is one it can ask about, and an error when
@@ -114,8 +122,10 @@ func:all_names = bool(Session->:s, List<Tok>->:toks, bool:variables) never fails
 
 // What one test says of its argument tokens (no Newline among them). `code`
 // is a test's number doubled, plus 1 when an n turns the answer round.
-pub func:test_holds = bool(Session->:s, int64:code, List<Tok>->:toks, Loc:loc) never fails {
-    if (code % 2i64 != 0i64) { pass !(raw test_holds(s, code - 1i64, toks, loc)); }
+// `spaced` says that a space stands behind them, and `called` that it's a
+// function that asks, as %isdef( ) does.
+pub func:test_holds = bool(Session->:s, int64:code, List<Tok>->:toks, Loc:loc, bool:spaced, bool:called) never fails {
+    if (code % 2i64 != 0i64) { pass !(raw test_holds(s, code - 1i64, toks, loc, spaced, called)); }
     int64:test = code / 2i64;
     if (test == TEST_DEF) { pass raw any_defined(s, toks); }
     if (test == TEST_DEFALIAS) {
@@ -127,10 +137,28 @@ pub func:test_holds = bool(Session->:s, int64:code, List<Tok>->:toks, Loc:loc) n
         pass false;
     }
     if (test == TEST_MACRO) { pass raw macro_exists(s, toks, loc); }
+    if (test == TEST_CTX) {
+        if (!(raw all_names(s, toks, false)) || s.ctx_stack.count == 0i64) { pass false; }
+        StrId:tag = s.ctx_stack[s.ctx_stack.count - 1i64].tag;
+        for (int64:i in 0i64...(<-toks).count) {
+            if (tag.i != 0i64 && (raw fold_of(s, tag)).i == (raw fold_of(s, raw tok_id(s, (<-toks)[i]))).i) { pass true; }
+        }
+        pass false;
+    }
+    List<Tok>:args = raw list_init::<Tok>(16i64);
     if (test == TEST_ENV) {
-        if (!(raw all_names(s, toks, true))) { pass false; }
+        // It's %!HOME's name that's asked about, and not what it holds.
         for (int64:i in 0i64...(<-toks).count) {
             Tok:t = (<-toks)[i];
+            if (t.kind == TokKind.PpName) { drop list_push(@args, t); } else { drop expand_tokens(s, toks, i, 1i64, @args); }
+        }
+    } else { drop expand_tokens(s, toks, 0i64, (<-toks).count, @args); }
+    int64:n = args.count;
+    if (test == TEST_ENV) {
+        if (!(raw all_names(s, @args, true))) { pass false; }
+        for (int64:i in 0i64...n) {
+            Tok:t = args[i];
+            if (!(raw is_clean(s, t))) { pass false; }
             int64:skip = is (t.kind == TokKind.PpName && s.text[t.text_off] == 33u8) : 1i64 : 0i64;
             int64:at = 0i64;
             int64:keep = s.text.count;
@@ -141,25 +169,34 @@ pub func:test_holds = bool(Session->:s, int64:code, List<Tok>->:toks, Loc:loc) n
         pass false;
     }
     if (test == TEST_DIRECTIVE) {
-        if ((<-toks).count == 0i64) { pass false; }
-        Tok:t = (<-toks)[0i64];
+        if (n == 0i64) { pass false; }
+        Tok:t = args[0i64];
         if (t.kind != TokKind.PpName) { pass raw is_directive(s, t); }
         int64:word = raw tok_word(s, t);
         pass word != PW_NONE && !(raw unknown_test(word));
     }
-    List<Tok>:args = raw list_init::<Tok>(16i64);
-    drop expand_tokens(s, toks, 0i64, (<-toks).count, @args);
-    int64:n = args.count;
     if (test == TEST_IDN || test == TEST_IDNI) {
-        // The first comma parts them, whatever it stands in; and two
-        // nothings aren't the same thing.
+        // The first comma parts them, whatever it stands in. Two nothings
+        // aren't the same thing, except to a function; and with a space
+        // behind it neither side is like any other. A second comma counts
+        // only when both sides are the same up to there, as in NASM.
         int64:comma = 0i64;
         while (comma < n && args[comma].kind != TokKind.Comma) decreases n - comma { comma += 1i64; }
         if (comma >= n) {
             drop err(s, loc, MAC_SYNTAX, "%ifidn wants two things with a comma between");
             pass false;
         }
-        if (comma == 0i64) { pass false; }
+        int64:same = 0i64;
+        while (same < comma && comma + 1i64 + same < n && args[comma + 1i64 + same].kind != TokKind.Comma &&
+               raw same_tokens(s, @args, same, 1i64, comma + 1i64 + same, 1i64, test == TEST_IDNI)) decreases comma - same { same += 1i64; }
+        int64:next = comma + 1i64 + same;
+        bool:open = is (comma > 0i64) : args[comma].space_before : !called;
+        if (next < n && args[next].kind == TokKind.Comma && (same < comma || (open && !args[next].space_before))) {
+            drop err(s, loc, MAC_SYNTAX, "%ifidn wants one comma, and here's another");
+            pass false;
+        }
+        if (comma == 0i64) { pass called && n == 1i64; }
+        if (args[comma].space_before || spaced || s.space_after) { pass false; }
         pass raw same_tokens(s, @args, 0i64, comma, comma + 1i64, n - comma - 1i64, test == TEST_IDNI);
     }
     // These three look at what comes first.
@@ -172,14 +209,6 @@ pub func:test_holds = bool(Session->:s, int64:code, List<Tok>->:toks, Loc:loc) n
     if (test == TEST_ID) { pass n > 0i64 && (args[0i64].kind == TokKind.Ident || args[0i64].kind == TokKind.Reg); }
     if (test == TEST_TOKEN) { pass n == 1i64; }
     if (test == TEST_EMPTY) { pass n == 0i64; }
-    if (test == TEST_CTX) {
-        if (!(raw all_names(s, @args, false)) || s.ctx_stack.count == 0i64) { pass false; }
-        StrId:tag = s.ctx_stack[s.ctx_stack.count - 1i64].tag;
-        for (int64:i in 0i64...n) {
-            if (raw name_reads_ci(s, tag, raw tok_text(s, args[i]))) { pass true; }
-        }
-        pass false;
-    }
     if ((test == TEST_USABLE || test == TEST_USING) && (n == 0i64 || (args[0i64].kind != TokKind.Ident && args[0i64].kind != TokKind.Str))) {
         drop err(s, loc, MAC_SYNTAX, "a package's name was wanted here");
         pass false;
@@ -194,8 +223,8 @@ pub func:test_holds = bool(Session->:s, int64:code, List<Tok>->:toks, Loc:loc) n
         pass pk >= 0i64 && (s.packages & (1i64 << pk)) != 0i64;
     }
     if (test == TEST_FILE) {
-        if (n == 0i64) { drop err(s, loc, MAC_SYNTAX, "%iffile wants a file name in quotes"); pass false; }
-        if (n != 1i64 || args[0i64].kind != TokKind.Str) { pass false; }
+        if (n == 0i64 || args[0i64].kind != TokKind.Str) { drop err(s, loc, MAC_SYNTAX, "%iffile wants a file name in quotes"); pass false; }
+        if (!(raw is_clean(s, args[0i64]))) { pass false; }
         string:content = "";
         string:opened = "";
         pass raw find_and_read(s, NO_STR, raw tok_text(s, args[0i64]), @content, @opened);
@@ -234,7 +263,7 @@ pub func:do_cond = NIL(Session->:s, PpState->:pp, int64:word) never fails {
                 drop err(s, loc, MAC_DIRECTIVE, raw tok_text(s, pp.line[0i64]));
                 live = false;
             } else if (raw report_outside(s, @toks)) { live = false; }
-            else { keep = raw test_holds(s, word - PW_IF, @toks, loc); }
+            else { keep = raw test_holds(s, word - PW_IF, @toks, loc, pp.line[pp.line.count - 1i64].space_before, false); }
         }
         drop list_push(@s.conds, CondFrame{ active: keep, taken: keep || !live, had_else: false, include_depth: s.include_depth, loc: loc });
         pass NIL;
@@ -268,17 +297,18 @@ pub func:do_cond = NIL(Session->:s, PpState->:pp, int64:word) never fails {
             drop err(s, loc, MAC_DIRECTIVE, raw tok_text(s, pp.line[0i64]));
             s.conds[top].taken = true;
         } else if (raw report_outside(s, @toks)) { s.conds[top].taken = true; }
-        else { keep = raw test_holds(s, word - PW_ELIF, @toks, loc); }
+        else { keep = raw test_holds(s, word - PW_ELIF, @toks, loc, pp.line[pp.line.count - 1i64].space_before, false); }
     }
     s.conds[top].active = keep;
     if (keep) { s.conds[top].taken = true; }
     pass NIL;
 };
 
-// %push, %pop and %repl.
+// %push, %pop and %repl. A context's name is no macro's, even when there is
+// one that's called so.
 pub func:do_context = NIL(Session->:s, PpState->:pp, int64:word) never fails {
     Loc:loc = pp.line[0i64].loc;
-    List<Tok>:args = raw expanded_rest(s, pp, 1i64);
+    List<Tok>:args = raw rest_of(pp, 1i64);
     StrId:tag = NO_STR;
     if (args.count > 0i64) {
         if (args[0i64].kind == TokKind.Ident || args[0i64].kind == TokKind.Reg) { tag = raw tok_id(s, args[0i64]); }
@@ -286,7 +316,7 @@ pub func:do_context = NIL(Session->:s, PpState->:pp, int64:word) never fails {
         if (args.count > 1i64) { drop err(s, args[1i64].loc, MAC_TRAILING, ""); }
     }
     if (word == PW_PUSH) {
-        drop list_push(@s.ctx_stack, CtxFrame{ tag: tag, id: s.macro_serial, loc: loc });
+        drop list_push(@s.ctx_stack, CtxFrame{ tag: tag, id: s.macro_serial, loc: loc, opened: CTX_PUSH, name: NO_SYM, start: NO_SYM });
         s.macro_serial += 1i64;
         pass NIL;
     }
@@ -305,15 +335,20 @@ pub func:do_context = NIL(Session->:s, PpState->:pp, int64:word) never fails {
     pass NIL;
 };
 
-// How many turns the %reps already open come to, times `turns`. Past the
-// limit it says so and comes back with 0.
+// The most turns %reps inside each other come to, if one alone may not have
+// more than that.
+fixed int64:NESTED_TURNS = 16777216i64;
+
+// `turns`, or 0 and an error when that's more than one %rep may have, or
+// more than it may have together with the ones it stands in.
 func:turns_allowed = int64(Session->:s, PpState->:pp, int64:turns, Loc:loc) never fails {
     if (turns > s.opt.limit_rep) { drop fatal(s, loc, LIM_REP, ""); pass 0i64; }
     int64:all = turns;
+    int64:most = is (s.opt.limit_rep > NESTED_TURNS) : s.opt.limit_rep : NESTED_TURNS;
     for (int64:i in 0i64...pp.frames.count) {
         if (pp.frames[i].runs != LOOP_REP || all == 0i64) { continue; }
         int64:outer = pp.frames[i].reps_left + 1i64;
-        if (all > s.opt.limit_rep / outer) {
+        if (all > most / outer) {
             drop fatal(s, loc, LIM_REP, "nested %rep exceeds limit");
             pass 0i64;
         }

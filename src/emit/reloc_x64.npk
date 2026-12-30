@@ -27,6 +27,14 @@ func:plain_kind = AsmRelocKind(int64:width, bool:pc, bool:is_signed) never fails
     pass is (is_signed) : AsmRelocKind.Abs32S : AsmRelocKind.Abs32;
 };
 
+// A flat binary has no place for the address of another file's symbol.
+pub func:refuse_extern = NIL(Session->:s, Value:v, Loc:loc) never fails {
+    if (v.sym.i == 0i64 || s.syms[v.sym.i].kind != SymKind.ExternSym || (s.syms[v.sym.i].said & SAID_MISSING) != 0u8) { pass NIL; }
+    s.syms[v.sym.i].said = s.syms[v.sym.i].said | SAID_MISSING;
+    drop err(s, loc, OUT_NOT_IN_BIN, raw name_of(s, s.syms[v.sym.i].name) + ", a symbol of another file");
+    pass NIL;
+};
+
 // The same for one that says `wrt`.
 func:wrt_kind = AsmRelocKind(WrtKind:wrt, int64:width, bool:pc, bool:is_signed) never fails {
     if (wrt == WrtKind.Sym && !pc) { pass raw plain_kind(width, false, is_signed); }
@@ -53,7 +61,7 @@ func:wrt_kind = AsmRelocKind(WrtKind:wrt, int64:width, bool:pc, bool:is_signed) 
 func:relocate = NIL(Session->:s, SecId:sec, uint64:off, AsmRelocKind:kind,
                     Value:v, uint64:bits, bool:named, Loc:loc) never fails {
     bool:tls = kind == AsmRelocKind.GotTpOff || kind == AsmRelocKind.TpOff32;
-    if (named && (v.sym.i == 0i64 || v.class == ValueClass.Diff)) {
+    if (named && v.sym.i == 0i64) {
         drop err(s, loc, REL_REFUSED, "wrt needs a named symbol");
         pass NIL;
     }
@@ -88,16 +96,17 @@ func:relocate = NIL(Session->:s, SecId:sec, uint64:off, AsmRelocKind:kind,
     pass NIL;
 };
 
-// The relocation of one field. Its place is `from_start` bytes into its
-// statement and `past` bytes before the point the processor counts from.
+// The relocation of one field, which stands `past` bytes before the point the
+// processor counts from.
 func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, WrtKind:wrt,
-                      bool:pc_rel, bool:is_signed, uint64:from_start, uint64:past, Loc:loc) never fails {
+                      bool:pc_rel, bool:is_signed, uint64:past, Loc:loc) never fails {
     if (v.class == ValueClass.Abs) {
         if (wrt != WrtKind.None) { drop err(s, loc, REL_REFUSED, "wrt needs a named symbol"); pass NIL; }
         // A branch to a plain address: only the linker knows how far that is.
         if (!pc_rel) { pass NIL; }
     }
     bool:diff = v.class == ValueClass.Diff;
+    drop tell_reloc(s, width, pc_rel || diff, loc);
     if (wrt == WrtKind.None) {
         AsmRelocKind:kind = raw plain_kind(width, pc_rel || diff, is_signed);
         if (kind == AsmRelocKind.RelNone) { drop err(s, loc, REL_REFUSED, "a field this wide"); pass NIL; }
@@ -109,15 +118,17 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
         pass NIL;
     }
     AsmRelocKind:kind = raw wrt_kind(wrt, width, pc_rel, is_signed);
-    if (kind == AsmRelocKind.RelNone) { drop err(s, loc, REL_REFUSED, "this wrt can't go in this place"); pass NIL; }
+    if (kind == AsmRelocKind.RelNone || diff) { drop err(s, loc, REL_REFUSED, "this wrt can't go in this place"); pass NIL; }
     uint64:own = is (v.sym.i != 0i64 && s.syms[v.sym.i].kind == SymKind.LabelSym) : s.syms[v.sym.i].value : 0u64;
     if (pc_rel && v.bits != own) {
         drop err(s, loc, REL_REFUSED, "wrt names a slot of the symbol's own, which has no parts to add to");
         pass NIL;
     }
-    // ..gotpc is counted from the statement's start.
-    uint64:bits = is (kind == AsmRelocKind.GotPc32) : v.bits +% from_start : v.bits -% past;
-    drop relocate(s, sec, off, kind, v, bits, true, loc);
+    // ..gotpc is how far the table is from the section's start, not from here.
+    // It and ..gotoff ask for no slot of the symbol's own, so any place will do.
+    bool:from_sect = kind == AsmRelocKind.GotPc32;
+    uint64:bits = is (from_sect) : v.bits +% off : v.bits -% past;
+    drop relocate(s, sec, off, kind, v, bits, !from_sect && kind != AsmRelocKind.GotOff64, loc);
     pass NIL;
 };
 
@@ -126,12 +137,11 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
 // between, an immediate behind a displacement among them.
 pub func:field_fixup = NIL(Session->:s, SecId:sec, uint64:off, EncField:f, Loc:loc) never fails {
     uint64:past = is (f.pc_rel) : (f.width + f.bytes_after) =>! uint64 : 0u64;
-    drop make_fixup(s, sec, off, f.width, f.value, f.wrt, f.pc_rel, f.is_signed, f.at =>! uint64, past, loc);
+    drop make_fixup(s, sec, off, f.width, f.value, f.wrt, f.pc_rel, f.is_signed, past, loc);
     pass NIL;
 };
 
-pub func:data_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, WrtKind:wrt,
-                          uint64:from_start, Loc:loc) never fails {
-    drop make_fixup(s, sec, off, width, v, wrt, false, false, from_start, 0u64, loc);
+pub func:data_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, WrtKind:wrt, Loc:loc) never fails {
+    drop make_fixup(s, sec, off, width, v, wrt, false, false, 0u64, loc);
     pass NIL;
 };

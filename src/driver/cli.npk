@@ -50,7 +50,7 @@ fixed int64:ACT_KEEP = 29i64;
 fixed int64:ACT_NOLINE = 30i64;
 fixed int64:ACT_AFFIX = 31i64;
 fixed int64:ACT_DEPS = 32i64;
-fixed int64:ACT_REFUSE = 33i64;         // `word` says why
+fixed int64:ACT_TASM = 33i64;
 fixed int64:ACT_INFO = 35i64;
 fixed int64:ACT_HEADING = 34i64;        // no option, but a line of --help
 
@@ -117,7 +117,7 @@ func:opt_rows = OptRow[72]() never fails {
         OptRow{ name: "-E", act: ACT_EXPAND, takes: 0i64, word: "", help: "preprocess only, to standard output or -o (also -e, --expand)" },
         OptRow{ name: "-e", act: ACT_EXPAND, takes: 0i64, word: "", help: "" },
         OptRow{ name: "--expand", act: ACT_EXPAND, takes: 0i64, word: "", help: "" },
-        OptRow{ name: "-t", act: ACT_REFUSE, takes: 0i64, word: "TASM's syntax isn't built in", help: "" },
+        OptRow{ name: "-t", act: ACT_TASM, takes: 0i64, word: "", help: "take some of TASM's syntax: @@local labels, [dword x] for the operand's size, and if, else, endif, include and others without %" },
         OptRow{ name: "-@", act: ACT_RESPONSE, takes: SHORT_ONE, word: "<file>", help: "read more options from <file>, one to a line" },
 
         OptRow{ name: "", act: ACT_HEADING, takes: 0i64, word: "", help: "Messages" },
@@ -143,7 +143,7 @@ func:opt_rows = OptRow[72]() never fails {
         OptRow{ name: "-MW", act: ACT_NONE, takes: 0i64, word: "", help: "" },
 
         OptRow{ name: "", act: ACT_HEADING, takes: 0i64, word: "", help: "Limits" },
-        OptRow{ name: "--limit-", act: ACT_LIMIT, takes: NAMED, word: "<name>=<n>", help: "include-depth, macro-levels, macro-tokens, rep, source-bytes, output-bytes, errors, passes; <n> can be `unlimited`" },
+        OptRow{ name: "--limit-", act: ACT_LIMIT, takes: NAMED, word: "<name>=<n>", help: "include-depth, macro-levels, mmacros, macro-tokens, rep, source-bytes, output-bytes, errors, passes; <n> can be `unlimited`" },
         OptRow{ name: "--relax-max-passes", act: ACT_RELAX, takes: LONG_ONE, word: "<n>", help: "layout passes before long forms are taken (default 0, as many as it takes)" },
 
         OptRow{ name: "", act: ACT_HEADING, takes: 0i64, word: "", help: "About" },
@@ -173,7 +173,7 @@ pub func:default_options = Options() never fails {
     pass Options{
         format: OutFormat.Bin, input: "", output: "", listing: "",
         debug: false, expand_only: false, no_expansion: false, trace_macro: "",
-        abi_check: true, relax_max_passes: 0i64, optimize: 2i64, show_passes: false, rel_default: false,
+        abi_check: true, relax_max_passes: 0i64, optimize: 2i64, show_passes: false, rel_default: false, tasm: false,
         no_eh_frame: false, no_gnu_stack: false, debug_macros: 0i64,
         json_diag: false, messages_to: TO_STDERR, messages: "", vc_places: false, no_line: false, keep_all: false,
         debug_prefix_was: "", debug_prefix_now: "",
@@ -182,8 +182,8 @@ pub func:default_options = Options() never fails {
         list_decimal: false, list_expanded: false, list_nolist: false, list_always: false, list_calls: false, list_defines: false,
         include_dirs: raw list_init::<string>(4i64),
         openers: raw list_init::<string>(4i64),
-        limit_include_depth: 64i64, limit_macro_depth: 256i64,
-        limit_tokens: 268435456i64, limit_rep: 16777216i64,
+        limit_include_depth: 64i64, limit_macro_depth: 10000i64, limit_macro_calls: 100000i64,
+        limit_tokens: 268435456i64, limit_rep: 1000000i64,
         limit_source_bytes: 1073741824i64, limit_output_bytes: 2147483647i64,
         limit_errors: 100i64 };
 };
@@ -352,8 +352,8 @@ func:do_affix_option = bool(Session->:s, string:name, string:value) never fails 
 
 func:do_abi = bool(Session->:s, string:value) never fails {
     if (raw value.eq("off")) { s.opt.abi_check = false; pass true; }
-    if (raw value.eq("warn")) { s.opt.abi_check = true; drop change_warnings(s, "-error=abi"); pass true; }
-    if (raw value.eq("error")) { s.opt.abi_check = true; drop change_warnings(s, "error=abi"); pass true; }
+    if (raw value.eq("warn")) { s.opt.abi_check = true; discard(raw change_warnings(s, "-error=abi")); pass true; }
+    if (raw value.eq("error")) { s.opt.abi_check = true; discard(raw change_warnings(s, "error=abi")); pass true; }
     pass raw wrong(s, "--abi-check wants off, warn or error");
 };
 
@@ -396,10 +396,11 @@ func:apply_row = bool(Session->:s, OptRow[72]->:rows, int64:at, string:value) ne
         (ACT_OPENER) { drop list_push(@s.opt.openers, ((string_slice((<-rows)[at].word, 0i64, 1i64) ?| "") + "") + value); },
         (ACT_BITS) { drop list_push(@s.opt.openers, "Lbits " + value); },
         (ACT_PRAGMA) { drop list_push(@s.opt.openers, "L%pragma " + value); },
-        (ACT_WARN) { drop change_warnings(s, value); },
+        (ACT_WARN) { if (!(raw change_warnings(s, value))) { drop err(s, NO_LOC, CLI_WARNING, value); } },
         (ACT_ABI) { pass raw do_abi(s, value); },
         (ACT_RELAX) { pass raw do_number(s, name, "passes", value); },
         (ACT_RELDEF) { s.opt.rel_default = true; },
+        (ACT_TASM) { s.opt.tasm = true; },
         (ACT_NOEH) { s.opt.no_eh_frame = true; },
         (ACT_NOSTACK) { s.opt.no_gnu_stack = true; },
         (ACT_DBGMAC) {
@@ -422,7 +423,6 @@ func:apply_row = bool(Session->:s, OptRow[72]->:rows, int64:at, string:value) ne
         (ACT_NOLINE) { s.opt.no_line = true; },
         (ACT_AFFIX) { pass raw do_affix_option(s, name, value); },
         (ACT_DEPS) { pass raw do_deps(s, name, value); },
-        (ACT_REFUSE) { pass raw wrong(s, name + ": " + (<-rows)[at].word); },
         (*) { }
     }
     pass true;

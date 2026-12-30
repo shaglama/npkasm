@@ -735,3 +735,60 @@ a: mov eax, [rbx+b-c+100]|c: times ($-a)*42-100 nop|b:
 mov rax, mid wrt ..gotoff
 jmp mid wrt ..plt
 jmp far_ wrt ..plt
+;lines elf64
+;; distances to the global offset table, and in it
+l0:|dq l0 wrt ..gotoff
+nop|l0:|dd l0 wrt ..gotpc
+nop|l0:|dq l0+4 wrt ..gotoff
+nop|global l0|l0:|dq l0+4 wrt ..gotoff
+~wrt-here nop|weak l0|l0:|dq l0+4 wrt ..gotoff
+~wrt-here nop|weak l0|l0:|dq l0+4
+nop|static l0|l0:|dq l0+4 wrt ..gotoff
+extern l0|nop|dq l0+4 wrt ..gotoff
+extern e|nop|nop|dd e wrt ..gotpc
+extern e|nop|nop|dd 1,e wrt ..gotpc
+extern e|nop|nop|mov ebx,e wrt ..gotpc
+extern e|nop|nop|add rbx,e wrt ..gotpc
+extern e|nop|nop|add rbx,e+3 wrt ..gotpc
+extern _GLOBAL_OFFSET_TABLE_|nop|call .get|.get:pop rbx|add rbx,_GLOBAL_OFFSET_TABLE_+$$-.get wrt ..gotpc
+extern _GLOBAL_OFFSET_TABLE_|nop|lea rbx,[rel $$]|add rbx,_GLOBAL_OFFSET_TABLE_ wrt ..gotpc
+nop|nop|l0:|nop|add rbx,l0 wrt ..gotpc
+nop|nop|l0:|nop|mov rbx,l0 wrt ..gotoff
+section .data|db 1|l0:|section .text|dd l0 wrt ..gotpc|dq l0 wrt ..gotoff|dq l0 wrt ..gotpc
+section .data|dq $ wrt ..gotoff
+section .data|dq $$ wrt ..gotoff
+section .data|dq 0|dq $ wrt ..gotoff
+section .data|dq 0|dq $ wrt ..gotpc
+section .data|dq 0|dd $ wrt ..gotpc
+section .data|dq 0|dq $+8 wrt ..gotoff,$+8 wrt ..gotoff
+section .data|dq 0|x equ $|dq x wrt ..gotoff
+~wrt-number section .data|dq 0|dq 5 wrt ..gotoff
+~wrt-number section .data|x:dq 0|dq $-x wrt ..gotoff
+common x 8:8|dq x wrt ..gotoff
+common x 8:8|nop|dd x wrt ..gotpc
+extern x|dq x-$ wrt ..gotoff
+section .data|dw $ wrt ..gotoff
+section .data|dd $ wrt ..gotoff
+extern x|dd x wrt ..gotoff
+nop|l0:|mov eax,[rbx+l0 wrt ..gotpc]
+nop|l0:|mov rax,[qword l0 wrt ..gotoff]
+~nasm-crashes nop|l0:|mov eax,[rel l0 wrt ..gotoff]
+extern e|mov eax,[rel e wrt ..gotoff]
+extern e|mov eax,[rel e wrt ..gotpc]
+extern e|times 3 dd e wrt ..gotpc
+extern e|times 3 mov eax, e wrt ..gotpc
+~nasm-crashes l0:|mov rax,[rel l0 wrt ..got]
+~wrt-here l0:|mov rax,[l0 wrt ..got]
+~wrt-here l0:|mov rax,[rbx+l0 wrt ..got]
+global l0|l0:|mov rax,[rbx+l0 wrt ..got]
+~wrt-here global l0|l0:|mov rax,[rbx+l0+4 wrt ..got]
+~wrt-here global l0|l0:|mov rax,[rbx+l0+0x80000000 wrt ..got]
+~wrt-here extern l0|mov rax,[rbx+l0+0x80000000 wrt ..got]
+~wrt-here extern l0|mov rax,[rbx+l0+4 wrt ..got]
+~nasm-crashes l0:|call l0 wrt ..plt
+~nasm-crashes global l0|l0:|call l0 wrt ..plt
+~wrt-here l0:|dq l0 wrt ..sym
+~wrt-here l0:|dq l0 wrt ..got
+l0:|dd l0 wrt ..gotpc
+~wrt-here section .tdata tls|l0: dq 0|section .text|mov rax,[rel l0 wrt ..gottpoff]
+~wrt-here section .tdata tls|l0: dq 0|section .text|mov rax,[fs:l0 wrt ..tpoff]

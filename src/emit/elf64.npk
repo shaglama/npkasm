@@ -102,8 +102,7 @@ func:strtab_add = int64(List<uint8>->:tab, string:name) never fails {
 };
 
 // A symbol's entry in the table. `shndx` is -1 when it has none: nothing
-// defines it, no code needs it, or it's an equ that stands for part of
-// another symbol.
+// defines it, and no code needs it.
 func:entry_of = ElfSym(Session->:s, SymId:id, List<int64>->:elf_index) never fails {
     AsmSym:sym = s.syms[id.i];
     ElfSym:e = ElfSym{ sym: id, sec_sym: NO_SEC, bind: sym.bind, typ: sym.typ, vis: sym.vis,
@@ -112,12 +111,14 @@ func:entry_of = ElfSym(Session->:s, SymId:id, List<int64>->:elf_index) never fai
         bool:label = sym.kind == SymKind.LabelSym;
         ExprId:value = is (label) : raw sym_node(s, id, sym.defined_at) : sym.equ;
         Value:v = raw eval_expr(s, value, sym.sec, sym.value);
-        e.value = v.bits;
+        // An equ that stands for another file's symbol is one nobody defines, as in NASM.
+        bool:here = v.class == ValueClass.Sec || v.class == ValueClass.Abs;
+        e.value = is (here) : v.bits : 0u64;
         if (v.class == ValueClass.Sec) { e.shndx = (<-elf_index)[v.sec.i]; }
         else if (v.class == ValueClass.Abs) { e.shndx = SHN_ABS; }
         else if (sym.bind != 0u8) {
             drop err(s, sym.defined_at, EXP_CLASSES, raw name_of(s, sym.name) + " depends on another symbol, so it can't be global");
-        }
+        } else { e.shndx = 0i64; }
     } else if (sym.kind == SymKind.CommonSym) {
         e.shndx = SHN_COMMON;
         e.value = sym.common_align =>! uint64;

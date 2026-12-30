@@ -4,6 +4,7 @@
 mod:stmt;
 
 use "../lex/reg_keywords.npk".*;
+use "../lex/keywords.npk".*;
 use "../contracts/handles.npk".*;
 use "../contracts/loc.npk".*;
 use "../contracts/session.npk".*;
@@ -113,6 +114,7 @@ pub func:go_back = NIL(Session->:s) never fails {
 // What assembling starts in: .text, 64-bit for ELF64 or 16-bit for -f bin,
 // default abs unless asked.
 pub func:start_assembly = NIL(Session->:s) never fails {
+    drop enter_keywords(s);
     s.cur_sec = raw ensure_section(s, raw intern(s, ".text"));
     s.sect_sec = s.cur_sec;
     s.sect_at = raw add_text(s, "section .text");
@@ -188,17 +190,23 @@ func:take_name = bool(Session->:s, SymId:sym, Loc:loc) never fails {
     pass true;
 };
 
+// `ptr` is a name like any other, but one that people take for a size's end.
+pub func:warn_of_ptr = NIL(Session->:s, Tok:t) never fails {
+    if (t.text_len == 3i64 && !t.escaped && raw text_reads_ci(s, t.text_off, 3i64, "ptr")) { drop err(s, t.loc, SYN_PTR, ""); }
+    pass NIL;
+};
+
 // Defines the label a token names, here. What's returned is the symbol
 // that waits for a statement, or NO_SYM when it was defined before: the
 // two places are compared once layout knows them.
 pub func:define_label = SymId(Session->:s, Tok:t) never fails {
     SymId:sym = raw symbol_for(s, t);
     bool:local = raw is_local(s, t);
-    if (local && s.cur_global.i == 0i64) {
+    if (local && !s.labelled) {
         drop err(s, t.loc, SYN_ORPHAN_LOCAL, raw tok_text(s, t));
     }
     drop refuse_special(s, t);
-    if (t.text_len == 3i64 && !t.escaped && raw text_reads_ci(s, t.text_off, 3i64, "ptr")) { drop err(s, t.loc, SYN_PTR, ""); }
+    drop warn_of_ptr(s, t);
     bool:fresh = raw take_name(s, sym, t.loc);
     if (fresh) {
         s.syms[sym.i].kind = SymKind.LabelSym;
@@ -206,9 +214,12 @@ pub func:define_label = SymId(Session->:s, Tok:t) never fails {
         if ((s.sections[s.cur_sec.i].flags & SHF_TLS) != 0u64) { s.syms[sym.i].typ = 6u8; }   // STT_TLS
     } else if (s.syms[sym.i].kind != SymKind.CommonSym) {
         StmtId:here = raw new_stmt(s, StmtKind.Empty, NO_SYM, t.loc);
-        drop list_push(@s.agains, Again{ sym: sym, stmt: here, equ: raw here_node(s, t.loc), loc: t.loc });
+        drop list_push(@s.agains, Again{ sym: sym, stmt: here, equ: raw here_node(s, t.loc), label: true, loc: t.loc });
     }
-    if (!local && !(raw starts_dotdot(s, t))) { s.cur_global = sym; }
+    if (!local && !(raw starts_dotdot(s, t))) {
+        s.cur_global = sym;
+        s.labelled = true;
+    }
     pass is (fresh) : sym : NO_SYM;
 };
 
@@ -236,6 +247,6 @@ pub func:define_equ = NIL(Session->:s, SymId:sym, ExprId:value, Loc:loc) never f
     if (s.syms[sym.i].kind == SymKind.CommonSym) { pass NIL; }
     StmtId:here = raw new_stmt(s, StmtKind.Empty, sym, loc);
     s.stmts[here.i].label = NO_SYM;
-    drop list_push(@s.agains, Again{ sym: sym, stmt: here, equ: value, loc: loc });
+    drop list_push(@s.agains, Again{ sym: sym, stmt: here, equ: value, label: false, loc: loc });
     pass NIL;
 };

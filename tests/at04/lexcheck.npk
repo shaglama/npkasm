@@ -31,6 +31,7 @@ func:kind_name = string(TokKind:k) never fails {
         (TokKind.CondNeg) { pass "CondNeg"; }, (TokKind.MacroLocal) { pass "MacroLocal"; },
         (TokKind.CtxRef) { pass "CtxRef"; }, (TokKind.CtxParentRef) { pass "CtxParentRef"; },
         (TokKind.Paste) { pass "Paste"; }, (TokKind.SpliceOpen) { pass "SpliceOpen"; },
+        (TokKind.MaybeComma) { pass "MaybeComma"; }, (TokKind.Trace) { pass "Trace"; },
         (TokKind.Comma) { pass "Comma"; }, (TokKind.Colon) { pass "Colon"; },
         (TokKind.LBracket) { pass "LBracket"; }, (TokKind.RBracket) { pass "RBracket"; },
         (TokKind.LParen) { pass "LParen"; }, (TokKind.RParen) { pass "RParen"; },

@@ -1,0 +1,1273 @@
+;lines elf64
+;; What a name can be: directives, prefixes, mnemonics and sizes in the place of a label,
+;; an equ's name, a struc's and an exported symbol's.
+global ..foo|nop
+global ..got|nop
+global ..got:data|nop
+static ..got|nop
+static ..foo|nop
+common ..got 4|nop
+common ..foo 4|nop
+extern ..got|nop
+extern ..plt|nop
+global ..@x|..@x: nop
+global ..sym|..sym: nop
+required ..got|nop
+struc word|.a: resb 1|endstruc
+struc ax|.a: resb 1|endstruc
+struc mov|.a: resb 1|endstruc
+struc rep|.a: resb 1|endstruc
+struc equ|.a: resb 1|endstruc
+struc db|.a: resb 1|endstruc
+struc times|.a: resb 1|endstruc
+struc section|.a: resb 1|endstruc
+struc strict|.a: resb 1|endstruc
+struc rel|.a: resb 1|endstruc
+struc seg|.a: resb 1|endstruc
+struc short|.a: resb 1|endstruc
+struc wrt|.a: resb 1|endstruc
+struc nosplit|.a: resb 1|endstruc
+struc lock|.a: resb 1|endstruc
+struc a16|.a: resb 1|endstruc
+struc wait|.a: resb 1|endstruc
+struc to|.a: resb 1|endstruc
+struc bits|.a: resb 1|endstruc
+rep equ 5|nop
+lock equ 5|nop
+a16 equ 5|nop
+o32 equ 5|nop
+bnd equ 5|nop
+notrack equ 5|nop
+xacquire equ 5|nop
+wait equ 5|nop
+mov equ 5|nop
+times equ 5|nop
+db equ 5|nop
+resb equ 5|nop
+word equ 5|nop
+ax equ 5|nop
+rel equ 5|nop
+strict equ 5|nop
+short equ 5|nop
+to equ 5|nop
+section equ 5|nop
+bits equ 5|nop
+struc equ 5|nop
+{pt} equ 5|nop
+rep: equ 5|nop
+lock: nop
+rep:
+rep nop equ 5
+rep rep equ 5
+%macro m 1-3|%endmacro|m :
+%macro m 0|db 1|%endmacro|m :
+%macro m 0-1|db %0|%endmacro|m :
+%macro m 1|db %1|%endmacro|m : 5
+%macro m 1-3|db %0|%endmacro|m :
+%macro m 1-3|db %0|%endmacro|m:
+%macro m 1-3|db %0|%endmacro|m:nop
+%macro m 1-3|db %0|%endmacro|m : 5
+%macro m 1-3|db %0|%endmacro|m :,5
+%macro m 1-3|db %0|%endmacro|x: m :
+weak: nop
+weak nop
+weak:
+~weak-directive weak foo
+weak equ 5
+ mov eax,weak
+~half-line istruc: nop
+~half-line cpu nop
+org nop
+common equ 5
+nobnd nop
+equ: nop
+list: nop
+debug: nop
+map: nop
+~weak-directive weak foo|foo: nop
+~weak-directive [weak foo]|foo: nop
+~weak-directive global foo|weak foo|foo: nop
+~weak-directive extern foo|weak foo|dd foo
+extern weak|call weak
+~weak-directive weak foo,bar|foo: nop
+db: nop
+resb: nop
+incbin: nop
+times: nop
+rep: nop
+repe: nop
+repz: nop
+repne: nop
+repnz: nop
+xacquire: nop
+xrelease: nop
+bnd: nop
+nobnd: nop
+notrack: nop
+wait: nop
+a16: nop
+a32: nop
+a64: nop
+o16: nop
+o32: nop
+o64: nop
+endstruc: nop
+at: nop
+iend: nop
+section: nop
+segment: nop
+absolute: nop
+global: nop
+extern: nop
+required: nop
+static: nop
+common: nop
+bits: nop
+use16: nop
+use32: nop
+use64: nop
+default: nop
+org: nop
+align: nop
+alignb: nop
+sectalign: nop
+cpu: nop
+float: nop
+osabi: nop
+warning: nop
+pragma: nop
+prefix: nop
+byte: nop
+word: nop
+dword: nop
+tword: nop
+zword: nop
+strict: nop
+short: nop
+near: nop
+far: nop
+to: nop
+rel: nop
+abs: nop
+nosplit: nop
+wrt: nop
+seg: nop
+dup: nop
+ptr: nop
+mov: nop
+fwait: nop
+aaa: nop
+ret: nop
+ax: nop
+al: nop
+cr0: nop
+st0: nop
+k1: nop
+__utf16__: nop
+__?utf16?__: nop
+__float32__: nop
+__?masm_ptr?__: nop
+__infinity__: nop
+ilog2: nop
+pt: nop
+{evex}: nop
+evex: nop
+vex: nop
+rex: nop
+{rex}: nop
+proc: nop
+endproc: nop
+arg: nop
+local: nop
+db equ 5
+resb equ 5
+incbin equ 5
+times equ 5
+lock equ 5
+rep equ 5
+repe equ 5
+repz equ 5
+repne equ 5
+repnz equ 5
+xacquire equ 5
+xrelease equ 5
+bnd equ 5
+nobnd equ 5
+notrack equ 5
+wait equ 5
+a16 equ 5
+a32 equ 5
+a64 equ 5
+o16 equ 5
+o32 equ 5
+o64 equ 5
+endstruc equ 5
+~half-line istruc equ 5
+at equ 5
+iend equ 5
+section equ 5
+segment equ 5
+absolute equ 5
+global equ 5
+extern equ 5
+required equ 5
+static equ 5
+bits equ 5
+use16 equ 5
+use32 equ 5
+use64 equ 5
+default equ 5
+org equ 5
+align equ 5
+alignb equ 5
+sectalign equ 5
+cpu equ 5
+float equ 5
+osabi equ 5
+list equ 5
+warning equ 5
+map equ 5
+debug equ 5
+pragma equ 5
+prefix equ 5
+equ equ 5
+byte equ 5
+word equ 5
+dword equ 5
+tword equ 5
+zword equ 5
+strict equ 5
+short equ 5
+near equ 5
+far equ 5
+to equ 5
+rel equ 5
+abs equ 5
+nosplit equ 5
+wrt equ 5
+seg equ 5
+dup equ 5
+ptr equ 5
+mov equ 5
+fwait equ 5
+aaa equ 5
+ret equ 5
+ax equ 5
+al equ 5
+cr0 equ 5
+st0 equ 5
+k1 equ 5
+__utf16__ equ 5
+__?utf16?__ equ 5
+__float32__ equ 5
+__?masm_ptr?__ equ 5
+__infinity__ equ 5
+ilog2 equ 5
+pt equ 5
+{evex} equ 5
+evex equ 5
+vex equ 5
+rex equ 5
+{rex} equ 5
+proc equ 5
+endproc equ 5
+arg equ 5
+local equ 5
+db nop
+resb nop
+incbin nop
+times nop
+lock nop
+rep nop
+repe nop
+repz nop
+repne nop
+repnz nop
+xacquire nop
+xrelease nop
+bnd nop
+~notrack notrack nop
+wait nop
+a16 nop
+a32 nop
+a64 nop
+o16 nop
+o32 nop
+o64 nop
+endstruc nop
+istruc nop
+at nop
+iend nop
+section nop
+segment nop
+absolute nop
+global nop
+extern nop
+required nop
+static nop
+common nop
+bits nop
+use16 nop
+use32 nop
+use64 nop
+default nop
+align nop
+alignb nop
+sectalign nop
+float nop
+osabi nop
+list nop
+warning nop
+map nop
+debug nop
+pragma nop
+prefix nop
+equ nop
+byte nop
+word nop
+dword nop
+tword nop
+zword nop
+strict nop
+short nop
+near nop
+far nop
+to nop
+rel nop
+abs nop
+nosplit nop
+wrt nop
+seg nop
+dup nop
+ptr nop
+mov nop
+fwait nop
+aaa nop
+ret nop
+ax nop
+al nop
+cr0 nop
+st0 nop
+k1 nop
+__utf16__ nop
+__?utf16?__ nop
+__float32__ nop
+__?masm_ptr?__ nop
+__infinity__ nop
+ilog2 nop
+pt nop
+{evex} nop
+evex nop
+vex nop
+rex nop
+{rex} nop
+proc nop
+endproc nop
+arg nop
+local nop
+db:
+resb:
+incbin:
+times:
+lock:
+repe:
+repz:
+repne:
+repnz:
+xacquire:
+xrelease:
+bnd:
+nobnd:
+notrack:
+wait:
+a16:
+a32:
+a64:
+o16:
+o32:
+o64:
+endstruc:
+~half-line istruc:
+at:
+iend:
+section:
+segment:
+absolute:
+global:
+extern:
+required:
+static:
+common:
+bits:
+use16:
+use32:
+use64:
+default:
+org:
+align:
+alignb:
+sectalign:
+cpu:
+float:
+osabi:
+list:
+warning:
+map:
+debug:
+pragma:
+prefix:
+equ:
+byte:
+word:
+dword:
+tword:
+zword:
+strict:
+short:
+near:
+far:
+to:
+rel:
+abs:
+nosplit:
+wrt:
+seg:
+dup:
+ptr:
+mov:
+fwait:
+aaa:
+ret:
+ax:
+al:
+cr0:
+st0:
+k1:
+__utf16__:
+__?utf16?__:
+__float32__:
+__?masm_ptr?__:
+__infinity__:
+ilog2:
+pt:
+{evex}:
+evex:
+vex:
+rex:
+{rex}:
+proc:
+endproc:
+arg:
+local:
+struc resb|.a: resb 1|endstruc
+struc incbin|.a: resb 1|endstruc
+struc repe|.a: resb 1|endstruc
+struc repz|.a: resb 1|endstruc
+struc repne|.a: resb 1|endstruc
+struc repnz|.a: resb 1|endstruc
+struc xacquire|.a: resb 1|endstruc
+struc xrelease|.a: resb 1|endstruc
+struc bnd|.a: resb 1|endstruc
+struc nobnd|.a: resb 1|endstruc
+struc notrack|.a: resb 1|endstruc
+struc a32|.a: resb 1|endstruc
+struc a64|.a: resb 1|endstruc
+struc o16|.a: resb 1|endstruc
+struc o32|.a: resb 1|endstruc
+struc o64|.a: resb 1|endstruc
+^struc endstruc|.a: resb 1|endstruc
+struc istruc|.a: resb 1|endstruc
+struc at|.a: resb 1|endstruc
+^struc iend|.a: resb 1|endstruc
+struc segment|.a: resb 1|endstruc
+struc absolute|.a: resb 1|endstruc
+struc global|.a: resb 1|endstruc
+struc weak|.a: resb 1|endstruc
+struc extern|.a: resb 1|endstruc
+struc required|.a: resb 1|endstruc
+struc static|.a: resb 1|endstruc
+struc common|.a: resb 1|endstruc
+^struc use16|.a: resb 1|endstruc
+^struc use32|.a: resb 1|endstruc
+^struc use64|.a: resb 1|endstruc
+struc default|.a: resb 1|endstruc
+struc org|.a: resb 1|endstruc
+struc align|.a: resb 1|endstruc
+struc alignb|.a: resb 1|endstruc
+struc sectalign|.a: resb 1|endstruc
+struc cpu|.a: resb 1|endstruc
+struc float|.a: resb 1|endstruc
+struc osabi|.a: resb 1|endstruc
+struc list|.a: resb 1|endstruc
+struc warning|.a: resb 1|endstruc
+struc map|.a: resb 1|endstruc
+struc debug|.a: resb 1|endstruc
+struc pragma|.a: resb 1|endstruc
+struc prefix|.a: resb 1|endstruc
+struc byte|.a: resb 1|endstruc
+struc dword|.a: resb 1|endstruc
+struc tword|.a: resb 1|endstruc
+struc zword|.a: resb 1|endstruc
+struc near|.a: resb 1|endstruc
+struc far|.a: resb 1|endstruc
+struc abs|.a: resb 1|endstruc
+struc dup|.a: resb 1|endstruc
+^struc ptr|.a: resb 1|endstruc
+struc fwait|.a: resb 1|endstruc
+struc aaa|.a: resb 1|endstruc
+struc ret|.a: resb 1|endstruc
+struc al|.a: resb 1|endstruc
+struc cr0|.a: resb 1|endstruc
+struc st0|.a: resb 1|endstruc
+struc k1|.a: resb 1|endstruc
+struc __utf16__|.a: resb 1|endstruc
+struc __?utf16?__|.a: resb 1|endstruc
+struc __float32__|.a: resb 1|endstruc
+struc __?masm_ptr?__|.a: resb 1|endstruc
+struc __infinity__|.a: resb 1|endstruc
+struc ilog2|.a: resb 1|endstruc
+struc pt|.a: resb 1|endstruc
+~half-line struc {evex}|.a: resb 1|endstruc
+struc evex|.a: resb 1|endstruc
+struc vex|.a: resb 1|endstruc
+struc rex|.a: resb 1|endstruc
+~half-line struc {rex}|.a: resb 1|endstruc
+struc proc|.a: resb 1|endstruc
+struc endproc|.a: resb 1|endstruc
+struc arg|.a: resb 1|endstruc
+struc local|.a: resb 1|endstruc
+db: equ 5
+resb: equ 5
+incbin: equ 5
+times: equ 5
+lock: equ 5
+rep: equ 5
+repe: equ 5
+repz: equ 5
+repne: equ 5
+repnz: equ 5
+xacquire: equ 5
+xrelease: equ 5
+bnd: equ 5
+nobnd: equ 5
+notrack: equ 5
+wait: equ 5
+a16: equ 5
+a32: equ 5
+a64: equ 5
+o16: equ 5
+o32: equ 5
+o64: equ 5
+endstruc: equ 5
+~half-line istruc: equ 5
+at: equ 5
+iend: equ 5
+section: equ 5
+segment: equ 5
+absolute: equ 5
+global: equ 5
+weak: equ 5
+extern: equ 5
+required: equ 5
+static: equ 5
+common: equ 5
+bits: equ 5
+use16: equ 5
+use32: equ 5
+use64: equ 5
+default: equ 5
+org: equ 5
+align: equ 5
+alignb: equ 5
+sectalign: equ 5
+cpu: equ 5
+float: equ 5
+osabi: equ 5
+list: equ 5
+warning: equ 5
+map: equ 5
+debug: equ 5
+pragma: equ 5
+prefix: equ 5
+equ: equ 5
+byte: equ 5
+word: equ 5
+dword: equ 5
+tword: equ 5
+zword: equ 5
+strict: equ 5
+short: equ 5
+near: equ 5
+far: equ 5
+to: equ 5
+rel: equ 5
+abs: equ 5
+nosplit: equ 5
+wrt: equ 5
+seg: equ 5
+dup: equ 5
+ptr: equ 5
+mov: equ 5
+fwait: equ 5
+aaa: equ 5
+ret: equ 5
+ax: equ 5
+al: equ 5
+cr0: equ 5
+st0: equ 5
+k1: equ 5
+__utf16__: equ 5
+__?utf16?__: equ 5
+__float32__: equ 5
+__?masm_ptr?__: equ 5
+__infinity__: equ 5
+ilog2: equ 5
+pt: equ 5
+{evex}: equ 5
+evex: equ 5
+vex: equ 5
+rex: equ 5
+{rex}: equ 5
+proc: equ 5
+endproc: equ 5
+arg: equ 5
+local: equ 5
+db
+resb
+incbin
+times
+lock
+rep
+repe
+repz
+repne
+repnz
+xacquire
+xrelease
+bnd
+nobnd
+~notrack notrack
+wait
+a16
+a32
+a64
+o16
+o32
+~nasm-crashes o64
+endstruc
+istruc
+at
+iend
+section
+segment
+absolute
+global
+weak
+extern
+required
+static
+common
+bits
+use16
+use32
+use64
+default
+org
+align
+alignb
+sectalign
+cpu
+float
+osabi
+list
+warning
+map
+debug
+pragma
+prefix
+equ
+byte
+word
+dword
+tword
+zword
+strict
+short
+near
+far
+to
+rel
+abs
+nosplit
+wrt
+seg
+dup
+ptr
+mov
+fwait
+aaa
+ret
+ax
+al
+cr0
+st0
+k1
+__utf16__
+__?utf16?__
+__float32__
+__?masm_ptr?__
+__infinity__
+ilog2
+pt
+{evex}
+evex
+vex
+rex
+~nasm-crashes {rex}
+proc
+endproc
+arg
+local
+$db: nop
+$resb: nop
+$incbin: nop
+$times: nop
+$lock: nop
+$rep: nop
+$repe: nop
+$repz: nop
+$repne: nop
+$repnz: nop
+$xacquire: nop
+$xrelease: nop
+$bnd: nop
+$nobnd: nop
+$notrack: nop
+$wait: nop
+$a16: nop
+$a32: nop
+$a64: nop
+$o16: nop
+$o32: nop
+$o64: nop
+$endstruc: nop
+$istruc: nop
+$at: nop
+$iend: nop
+$section: nop
+$segment: nop
+$absolute: nop
+$global: nop
+$weak: nop
+$extern: nop
+$required: nop
+$static: nop
+$common: nop
+$bits: nop
+$use16: nop
+$use32: nop
+$use64: nop
+$default: nop
+$org: nop
+$align: nop
+$alignb: nop
+$sectalign: nop
+$cpu: nop
+$float: nop
+$osabi: nop
+$list: nop
+$warning: nop
+$map: nop
+$debug: nop
+$pragma: nop
+$prefix: nop
+$equ: nop
+$byte: nop
+$word: nop
+$dword: nop
+$tword: nop
+$zword: nop
+$strict: nop
+$short: nop
+$near: nop
+$far: nop
+$to: nop
+$rel: nop
+$abs: nop
+$nosplit: nop
+$wrt: nop
+$seg: nop
+$dup: nop
+$ptr: nop
+$mov: nop
+$fwait: nop
+$aaa: nop
+$ret: nop
+$ax: nop
+$al: nop
+$cr0: nop
+$st0: nop
+$k1: nop
+$__utf16__: nop
+$__?utf16?__: nop
+$__float32__: nop
+$__?masm_ptr?__: nop
+$__infinity__: nop
+$ilog2: nop
+$pt: nop
+${evex}: nop
+$evex: nop
+$vex: nop
+$rex: nop
+${rex}: nop
+$proc: nop
+$endproc: nop
+$arg: nop
+$local: nop
+db equ 5|mov eax,db
+resb equ 5|mov eax,resb
+incbin equ 5|mov eax,incbin
+times equ 5|mov eax,times
+lock equ 5|mov eax,lock
+rep equ 5|mov eax,rep
+repe equ 5|mov eax,repe
+repz equ 5|mov eax,repz
+repne equ 5|mov eax,repne
+repnz equ 5|mov eax,repnz
+xacquire equ 5|mov eax,xacquire
+xrelease equ 5|mov eax,xrelease
+bnd equ 5|mov eax,bnd
+nobnd equ 5|mov eax,nobnd
+notrack equ 5|mov eax,notrack
+wait equ 5|mov eax,wait
+a16 equ 5|mov eax,a16
+a32 equ 5|mov eax,a32
+a64 equ 5|mov eax,a64
+o16 equ 5|mov eax,o16
+o32 equ 5|mov eax,o32
+o64 equ 5|mov eax,o64
+endstruc equ 5|mov eax,endstruc
+istruc equ 5|mov eax,istruc
+at equ 5|mov eax,at
+iend equ 5|mov eax,iend
+section equ 5|mov eax,section
+segment equ 5|mov eax,segment
+absolute equ 5|mov eax,absolute
+global equ 5|mov eax,global
+weak equ 5|mov eax,weak
+extern equ 5|mov eax,extern
+required equ 5|mov eax,required
+static equ 5|mov eax,static
+common equ 5|mov eax,common
+bits equ 5|mov eax,bits
+use16 equ 5|mov eax,use16
+use32 equ 5|mov eax,use32
+use64 equ 5|mov eax,use64
+default equ 5|mov eax,default
+org equ 5|mov eax,org
+align equ 5|mov eax,align
+alignb equ 5|mov eax,alignb
+sectalign equ 5|mov eax,sectalign
+cpu equ 5|mov eax,cpu
+float equ 5|mov eax,float
+osabi equ 5|mov eax,osabi
+list equ 5|mov eax,list
+warning equ 5|mov eax,warning
+map equ 5|mov eax,map
+debug equ 5|mov eax,debug
+pragma equ 5|mov eax,pragma
+prefix equ 5|mov eax,prefix
+equ equ 5|mov eax,equ
+byte equ 5|mov eax,byte
+word equ 5|mov eax,word
+dword equ 5|mov eax,dword
+tword equ 5|mov eax,tword
+zword equ 5|mov eax,zword
+strict equ 5|mov eax,strict
+short equ 5|mov eax,short
+near equ 5|mov eax,near
+far equ 5|mov eax,far
+to equ 5|mov eax,to
+rel equ 5|mov eax,rel
+abs equ 5|mov eax,abs
+nosplit equ 5|mov eax,nosplit
+wrt equ 5|mov eax,wrt
+seg equ 5|mov eax,seg
+dup equ 5|mov eax,dup
+ptr equ 5|mov eax,ptr
+mov equ 5|mov eax,mov
+fwait equ 5|mov eax,fwait
+aaa equ 5|mov eax,aaa
+ret equ 5|mov eax,ret
+ax equ 5|mov eax,ax
+al equ 5|mov eax,al
+cr0 equ 5|mov eax,cr0
+st0 equ 5|mov eax,st0
+k1 equ 5|mov eax,k1
+__utf16__ equ 5|mov eax,__utf16__
+__?utf16?__ equ 5|mov eax,__?utf16?__
+__float32__ equ 5|mov eax,__float32__
+__?masm_ptr?__ equ 5|mov eax,__?masm_ptr?__
+__infinity__ equ 5|mov eax,__infinity__
+ilog2 equ 5|mov eax,ilog2
+pt equ 5|mov eax,pt
+{evex} equ 5|mov eax,{evex}
+evex equ 5|mov eax,evex
+vex equ 5|mov eax,vex
+rex equ 5|mov eax,rex
+{rex} equ 5|mov eax,{rex}
+proc equ 5|mov eax,proc
+endproc equ 5|mov eax,endproc
+arg equ 5|mov eax,arg
+local equ 5|mov eax,local
+global db|nop
+global resb|nop
+global incbin|nop
+global times|nop
+global lock|nop
+global rep|nop
+global repe|nop
+global repz|nop
+global repne|nop
+global repnz|nop
+global xacquire|nop
+global xrelease|nop
+global bnd|nop
+global nobnd|nop
+global notrack|nop
+global wait|nop
+global a16|nop
+global a32|nop
+global a64|nop
+global o16|nop
+global o32|nop
+global o64|nop
+global endstruc|nop
+global istruc|nop
+global at|nop
+global iend|nop
+global section|nop
+global segment|nop
+global absolute|nop
+global global|nop
+global weak|nop
+global extern|nop
+global required|nop
+global static|nop
+global common|nop
+global bits|nop
+global use16|nop
+global use32|nop
+global use64|nop
+global default|nop
+global org|nop
+global align|nop
+global alignb|nop
+global sectalign|nop
+global cpu|nop
+global float|nop
+global osabi|nop
+global list|nop
+global warning|nop
+global map|nop
+global debug|nop
+global pragma|nop
+global prefix|nop
+global equ|nop
+global byte|nop
+global word|nop
+global dword|nop
+global tword|nop
+global zword|nop
+global strict|nop
+global short|nop
+global near|nop
+global far|nop
+global to|nop
+global rel|nop
+global abs|nop
+global nosplit|nop
+global wrt|nop
+global seg|nop
+global dup|nop
+global ptr|nop
+global mov|nop
+global fwait|nop
+global aaa|nop
+global ret|nop
+global ax|nop
+global al|nop
+global cr0|nop
+global st0|nop
+global k1|nop
+global __utf16__|nop
+global __?utf16?__|nop
+global __float32__|nop
+global __?masm_ptr?__|nop
+global __infinity__|nop
+global ilog2|nop
+global pt|nop
+~half-line global {evex}|nop
+global evex|nop
+global vex|nop
+global rex|nop
+~half-line global {rex}|nop
+global proc|nop
+global endproc|nop
+global arg|nop
+global local|nop
+a: db
+a: resb
+a: incbin
+a: times
+a: lock
+a: rep
+a: repe
+a: repz
+a: repne
+a: repnz
+a: xacquire
+a: xrelease
+a: bnd
+a: nobnd
+~notrack a: notrack
+a: wait
+a: a16
+a: a32
+a: a64
+a: o16
+a: o32
+~nasm-crashes a: o64
+a: endstruc
+a: istruc
+a: at
+a: iend
+a: section
+a: segment
+a: absolute
+a: global
+a: weak
+a: extern
+a: required
+a: static
+a: common
+a: bits
+a: use16
+a: use32
+a: use64
+a: default
+a: org
+a: align
+a: alignb
+a: sectalign
+a: cpu
+a: float
+a: osabi
+a: list
+a: warning
+a: map
+a: debug
+a: pragma
+a: prefix
+a: equ
+a: byte
+a: word
+a: dword
+a: tword
+a: zword
+a: strict
+a: short
+a: near
+a: far
+a: to
+a: rel
+a: abs
+a: nosplit
+a: wrt
+a: seg
+a: dup
+a: ptr
+a: mov
+a: fwait
+a: aaa
+a: ret
+a: ax
+a: al
+a: cr0
+a: st0
+a: k1
+a: __utf16__
+a: __?utf16?__
+a: __float32__
+a: __?masm_ptr?__
+a: __infinity__
+a: ilog2
+a: pt
+a: {evex}
+a: evex
+a: vex
+a: rex
+~nasm-crashes a: {rex}
+a: proc
+a: endproc
+a: arg
+a: local
+;lines bin
+;; A macro's name with a colon behind it, and in front of another call.
+%macro m 1-3|db %0|%endmacro|m: nop
+%macro m 1-3|db %0|%endmacro|m: m 5
+%macro m 1-3|db %0|%endmacro|m: x: nop
+%macro m 1-3|db %0|%endmacro|x: m: 5
+~takes-more %macro m 1-3|db %0|%endmacro|x: y: m 5
+%macro m 1-3|db %0|%endmacro|x: m 5
+%macro m 1-3|db %0|%endmacro|x m 5
+%macro m 1-3|db %0|%endmacro|x m:
+%macro m 0|db 7|%endmacro|m:
+%macro m 0|db 7|%endmacro|m: nop
+~takes-more %macro m 0|db 7|%endmacro|x: m:
+~takes-more %macro m 0|db 7|%endmacro|x: m: nop
+%macro m 0|db 7|%endmacro|m: m
+~takes-more %macro m 0|db 7|%endmacro|m: m:
+%macro m 0|db 7|%endmacro|x: m
+%macro m 2|db %1|%endmacro|m:
+%macro m 2|db %1|%endmacro|m: nop
+%macro m 2|db %1|%endmacro|m: 1,2
+%macro m 2|db 3|%endmacro|m: 1,2
+%macro m 1|m: nop|%endmacro|m 1
+%macro m 1|m: nop|%endmacro|m :
+%macro m 1|m equ 5|%endmacro|m 1
+%macro m 1|m equ 5|%endmacro|m equ 5
+%macro m 1|db 9|%endmacro|m equ 5
+%macro m 0|db 9|%endmacro|m equ 5
+%macro m 0|db 9|%endmacro|m: equ 5
+%macro m 1+|db 9|%endmacro|m: equ 5
+%macro nop 0|db 9|%endmacro|nop:
+%macro nop 1|db 9|%endmacro|nop:
+%macro nop 1|db 9|%endmacro|nop: nop
+%macro nop 1|db 9|%endmacro|x: nop: nop
+%macro nop 1|db 9|%endmacro|nop: nop 1
+%macro m 1|db 9|%endmacro|$m: nop
+%macro m 1|db 9|%endmacro|m db 1
+%macro m 2|db 9|%endmacro|m db 1
+%macro m 0|db 9|%endmacro|m db 1
+%macro m 1|db 9|%endmacro|m: db 1
+%macro m 2|db 9|%endmacro|m: db 1
+%macro m 0|db 9|%endmacro|m: db 1
+%rmacro m 1|%if __?LINE?__ > 9|db 9|%else|db 4|%endif|%endmacro|m:
+%macro m 1|db 9|%endmacro|%macro n 1|db 8|%endmacro|m: n: 5
+^%macro m 0|db 9|%endmacro|%macro n 1|db 8|%endmacro|m: n: 5
+^%macro m 0|db 9|%endmacro|%macro n 1|db 8|%endmacro|m: n 5
+%macro m 1|%00: db 9|%endmacro|x: m:
+%macro m 1|%ifidn %1,:|db 9|%else|db 1|%endif|%endmacro|m:
+%macro m 1|%ifidn %1,:|db 9|%else|db 1|%endif|%endmacro|m :
+%macro m 1-*|db %0|%endmacro|m: 1,2,3
+%macro m 1-*|db %0|%endmacro|m:,2,3
+%macro m 1-2|db %0|%endmacro|m: 1,2,3
+%macro m 0-1|db %0|%endmacro|m: 1,2,3
+%macro m 0-1|db %0|%endmacro|m: m 1,2,3
+%macro m 0-1|db %0|%endmacro|m: nop
+%macro m 1|db %1|%endmacro|x : m 7
+~takes-more %macro m 1|db %1|%endmacro|x : y : m 7
+%macro m 1|db %1|%endmacro|x :: m 7
+%macro m 1|db %1|%endmacro|m m 7
+%macro m 1|db 1|%endmacro|m m 7
+%macro m 2|db 1|%endmacro|m m 7
+%macro m 2|db 1|%endmacro|m: m 7,8
+%macro m 0|db 1|%endmacro|m m
+%macro m 0|db 1|%endmacro|x m
+%macro m 0|db 1|%endmacro|x m:
+%macro m 0|db 1|%endmacro|x m: nop
+;; bnd and nobnd, and what they do to the size of a branch.
+bnd jmp x|x:
+nobnd jmp x|x:
+bnd jne x|x:
+nobnd jne x|x:
+bnd jmp short x|x:
+bnd jmp near x|x:
+nobnd jmp near x|x:
+bnd jne short x|x:
+nobnd jne short x|x:
+nobnd nobnd ret
+nobnd rep ret
+rep nobnd ret
+nobnd lock ret
+bits 32|nobnd jmp x|x:
+bnd rep ret
+nobnd jcxz x|x:
+default bnd|jmp x|x:
+default bnd|nobnd jmp x|x:
+default bnd|jmp short x|x:
+default bnd|jne x|x:
+;lines bin,elf64
+;; org and osabi, each a directive of one format
+x: nop|extern x|dd x
+x: nop|extern x: |dd x
+x equ 5|extern x:weak|dd x
+extern x:weak|x equ 5|dd x
+extern x|org 5
+org 5
+org 5|org 6
+org 5|db 1|org
+org 0x100|section .text|dd $
+[org 5]
+[org 5|
+%ifdirective org|nop|%endif
+%ifdirective osabi|nop|%endif
+%ifdirective [org]|nop|%endif
+ORG 5|dd $
+Org: nop
+ORG|nop
+$org: nop|dd $org
+$org nop
+$org equ 5|dw $org
+OSABI: nop|jmp osabi
+OSABI: nop|jmp OSABI
+org.x: nop
+.org: nop
+%define org 5|dw org
+times 2 org 5
+times 2 osabi 5
+a: org 5
+a org 5
+a: osabi 5
+global org|org: nop
+global osabi|osabi: nop
+extern org|dd org
+mov eax, osabi|osabi: nop
+%org 5
+org 5|%undef org|org: nop
+%macro org 1|dw %1|%endmacro|org 5
+%macro osabi 1|dw %1|%endmacro|osabi 5
+lock org
+rep osabi
+es org 5
+es osabi 5
+org:|osabi:
+global a:|a: nop
+global a |a: nop
+org dw 5
+osabi 5
+istruc org|iend
+mov eax, org
+jmp org|org: nop
+;lines elf64
+;; org and osabi, each a directive of one format
+org 5,6
+[org]
+dw org|$org equ 5
+^osabi|jmp osabi
+[osabi]
+;lines bin
+;; org and osabi, each a directive of one format
+^dw org|$org equ 5
+osabi|jmp osabi
+org:
+org nop
+org: nop
+org equ 5
+struc org|.a: resb 1|endstruc
+osabi: nop
+osabi nop
+osabi equ 5
+struc osabi|.a: resb 1|endstruc
+[osabi 5]

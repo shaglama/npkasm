@@ -200,10 +200,12 @@ class Writer:
             ops.append(r.choice(["{sae}", "{rn-sae}", "{rd-sae}", "{ru-sae}", "{rz-sae}"]))
         prefix = ""
         if self.one_in(16):
-            prefix = r.choice(["lock ", "rep ", "repne ", "a16 ", "a32 ", "o16 ", "o32 ", "o64 ", "fs ", "cs ", "bnd ", "{vex} ", "{evex} ", "{nf} ",
+            prefix = r.choice(["lock ", "rep ", "repne ", "a16 ", "a32 ", "o16 ", "o32 ", "o64 ", "fs ", "cs ", "bnd ", "{vex} ", "{evex} ", "{nf} ", "{zu} ",
                                "xacquire ", "xrelease "])
         elif form.flags & FORM["NF"] and not self.one_in(8) or form.more & FORM2["CAN_NF"] and self.one_in(6):
             prefix = "{nf} "
+        if form.name.startswith("set") and self.one_in(3) or form.name == "imul" and self.one_in(6):
+            prefix += "{zu} "
         return f"{prefix}{form.name} {', '.join(ops)}".rstrip()
 
 
@@ -227,7 +229,7 @@ EXCUSED = [
     (rf"refuses .*\bj\w+ .*\b[dq]?word (?:.*\n)+.*NPKASM-ENC-00[26]", "NASM jumps around a jmp of a size that the mode doesn't have"),
     (r"refuses .*\b(?:o32 .*j\w+|j\w+ .*\bdword) (?:.*\n)+.*NPKASM-ENC-007", "NASM jumps around a 32-bit jmp for processors that have neither"),
     (rf"bytes .*\bo(?:16|32) .*{BRANCH} ", "NASM writes a branch's size prefix without the distance that goes with it"),
-    (r"accepts .*sae\}\n.*(?:not possible for 128-bit vectors|unsupported mode decorator)", "NASM refuses rounding where Intel has it"),
+    (r"accepts .*sae\}\n.*(?:not possible for 128-bit vectors|unsupported mode decorator|no instruction for this cpu level)", "NASM refuses rounding where Intel has it"),
     (r"(?:accepts|refuses) .*\bvcvtph2udq ", "NASM has a source of halves or quadwords wrong"),
     (r"(?:repne|64 refuses o16) j\w+ ", "NASM jumps around a jmp for a branch with repne, or with o16 in 64-bit code"),
     (r"\bvrcpph ", "NASM gives vrcpph a source that it doesn't have, which the processor refuses"),
@@ -240,10 +242,12 @@ EXCUSED = [
     (r"refuses .*\bvcmp[ps]h \w+(?:\{k\d\})?, [^,]*, [^,]*\n", "NASM takes the mask's number for a source that was left out"),
     (r"refuses .*\bvcvtuqq2ph .*\{1to", "NASM has a source of halves or quadwords wrong"),
     (r"accepts .*\{1to\d+\}\n.*mismatch in the number of broadcasting", "NASM has a source of halves or quadwords wrong"),
+    (r"accepts .*\bbnd(?:mk|ldx|stx) .*\*[48][+-](?:end-start|cell[+-]|ext[+-])", "NASM refuses a sum with a label in it behind a scaled register alone"),
     (r"\b(?:movdir64b|enqcmds?) ", "NASM has the address sizes of movdir64b and enqcmd wrong"),
     (r"accepts ptwrite (?:.*\n)+.*no instruction for this cpu level", "NASM looks no further than ptwrite's 32-bit form"),
     (r"bytes o32 crc32 r\w+, (?:byte|r\d+b|\w[lh]\b|\w+l\b)", "NASM drops the W of an o32 crc32 of a byte, but not of the others"),
     (r"bytes o16 rdpid r", "with -O0, NASM leaves the o16 out that it writes with -Ox"),
+    (r"^(?:16|32) bytes .*\bvmovq .*\n[^\n]*62 f1 fd 08 6e", "NASM writes a vmovq that needs 64-bit code"),
     (r"\{nf\} mul \w+, ", "NASM makes a mulx of {nf} mul"),
     (r"warns .*\[[^]]*\bbyte [^]]*\].*\n.*\n.*\bnumber-overflow", "NASM doesn't say when a one-byte displacement is cut"),
     (r"^64 warns .*\[[^]]*[+-](?:0x[0-9a-f]{8,}|\d{10,})\].*\n.*\n.*\bnumber-overflow", "NASM doesn't say when a one-byte displacement is cut"),

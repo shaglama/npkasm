@@ -43,6 +43,7 @@ pub func:do_string_op = NIL(Session->:s, PpState->:pp, int64:word) never fails {
     int64:n = args.count;
     if (word == PW_DEFSTR || word == PW_IDEFSTR) {
         int64:at = raw push_text_of(s, @args, 0i64, n);
+        if ((s.space_after || pp.line[pp.line.count - 1i64].space_before) && n > 0i64) { drop list_push(@s.text, 32u8); }
         drop set_string(s, name, ci, at, s.text.count - at, loc);
         pass NIL;
     }
@@ -71,6 +72,7 @@ pub func:do_string_op = NIL(Session->:s, PpState->:pp, int64:word) never fails {
         pass NIL;
     }
     if (word == PW_DEFTOK || word == PW_IDEFTOK) {
+        if (!(raw is_clean(s, args[0i64]))) { pass NIL; }
         List<Tok>:made = raw list_init::<Tok>(8i64);
         drop lex_span(s, NO_FILE, 0i64, off, off + len, loc, @made);
         drop set_single(s, name, ci, @made, loc);
@@ -110,7 +112,7 @@ func:set_place = NIL(Session->:s, StrId:name, int64:off, Loc:loc) never fails {
 pub func:do_stack_directive = NIL(Session->:s, PpState->:pp, int64:word) never fails {
     Loc:loc = pp.line[0i64].loc;
     if (word == PW_STACKSIZE) {
-        List<Tok>:args = raw expanded_rest(s, pp, 1i64);
+        List<Tok>:args = raw rest_of(pp, 1i64);
         Tok:t = is (args.count > 0i64) : args[0i64] : NO_TOK;
         s.stack_locals = 0i64;
         if (raw tok_is(s, t, "flat")) { s.stack_slot = 4i64; s.stack_args = 8i64; }
@@ -124,13 +126,16 @@ pub func:do_stack_directive = NIL(Session->:s, PpState->:pp, int64:word) never f
     int64:before = s.stack_locals;
     int64:p = 1i64;
     int64:n = pp.line.count - 1i64;
+    if (p >= n) { drop err(s, loc, MAC_SYNTAX, "name:size was wanted here"); }
     while (p < n) unbounded {       // each turn takes one name and its comma
         if (p + 2i64 >= n || !(raw is_name_tok(pp.line[p])) || pp.line[p + 1i64].kind != TokKind.Colon) {
             drop err(s, pp.line[p].loc, MAC_SYNTAX, "name:size was wanted here");
             pass NIL;
         }
         StrId:name = raw define_name(s, pp.line[p]);
-        int64:size = raw width_of(raw keyword(s, pp.line[p + 2i64]));
+        List<Tok>:said = raw list_init::<Tok>(4i64);
+        drop expand_tokens(s, @pp.line, p + 2i64, 1i64, @said);
+        int64:size = is (said.count == 1i64) : raw width_of(raw keyword(s, said[0i64])) : 0i64;
         if (size == 0i64) {
             drop err(s, pp.line[p + 2i64].loc, MAC_SYNTAX, "a size word was wanted here, such as dword");
             pass NIL;

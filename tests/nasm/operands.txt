@@ -112,7 +112,7 @@ bits 64|ds jmp rax
 {pn} loopz $
 {pt} xbegin $
 {pt}
-~half-line {pt} db 5
+{pt} db 5
 add al,#
 add bl,#
 add bx,#
@@ -481,28 +481,28 @@ a %+ : nop
 a%+
 a %+ b:
 %define x|x%+
-~takes-more %define x|x%+x
+%define x|x%+x
 %define x|x%+x nop
 db 5 %+
 db 5 %+ 6
 db %+ 6
 mov eax, %+ 5
-^struc a|.x: resd 1
+struc a|.x: resd 1
 struc a|.x: resd 1|nop
-^struc a|.x: resd 1|section .text|nop
-^struc a|.x: resd 1|endstruc|istruc a|at .x|dd 5
-^struc a|.x: resd 1|.y: resd 1|endstruc|istruc a|at .x|dd 5
-^struc a|.x: resd 1|.y: resd 1|endstruc|istruc a|at .x|dd 5|nop
-^struc a|.x: resd 1|.y: resd 1|endstruc|istruc a|at .x|dd 5|section .data|nop
-~struc-in-struc struc a|.x: resd 1|struc b|.y: resd 1|endstruc|nop
-~struc-in-struc struc a|.x: resd 1|struc b|.y: resd 1|endstruc|endstruc|nop
+struc a|.x: resd 1|section .text|nop
+struc a|.x: resd 1|endstruc|istruc a|at .x|dd 5
+struc a|.x: resd 1|.y: resd 1|endstruc|istruc a|at .x|dd 5
+struc a|.x: resd 1|.y: resd 1|endstruc|istruc a|at .x|dd 5|nop
+struc a|.x: resd 1|.y: resd 1|endstruc|istruc a|at .x|dd 5|section .data|nop
+struc a|.x: resd 1|struc b|.y: resd 1|endstruc|nop
+struc a|.x: resd 1|struc b|.y: resd 1|endstruc|endstruc|nop
 endstruc
 iend
 struc a|iend
 struc a|endstruc|istruc a|endstruc
-~struc-in-struc struc a|%push|endstruc
+struc a|%push|endstruc
 struc a|%push|%pop|endstruc
-~struc-in-struc struc a|%pop
+struc a|%pop
 nopnop
 nop|nop |nop
 nop;c
@@ -1468,7 +1468,7 @@ lea rax, offset x|x: nop
 dd 1e40
 dd 1e-40
 dd 1e-60
-^dq 1.00000000000000000000000000000000000000000000000000000000000000000001
+dq 1.00000000000000000000000000000000000000000000000000000000000000000001
 dd 1.00000000000000000000000000000000000000001
 db 1e10
 dw 1e10
@@ -1838,7 +1838,7 @@ extern e|dd e-0x80000001
 extern e|mov rax, dword e+0x80000000
 extern e|call e+0x80000004
 extern e|mov dword [rel e-0x7ffffff9], 0
-^extern e|mov rax, [abs e-0x80000001]
+extern e|mov rax, [abs e-0x80000001]
 extern e|dd e-$+0x80000000
 extern e|mov eax, e-$
 extern e|call e-$
@@ -1925,3 +1925,1321 @@ lock movnti [rbx],eax
 rep sgdt [rbx]
 rep invept rax,[rbx]
 rep movbe eax,[rbx]
+;lines elf64
+;; A register with a number added to it.
+~register-minus mov eax,ebx-1
+~register-minus add ebx-1,2
+~register-minus push rax-1
+~register-minus pdep r11,r12-1,[rsi]
+mov eax,ebx+1
+mov eax,ebx*1
+mov eax,ebx+0
+mov eax,ebx+x|x:
+mov ebx*2,eax
+mov eax,ebx+ecx
+;; Registers that are compared, or chosen by a ? and :.
+mov rax,[rbx*2==8]
+mov rax,[rbx==8]
+mov rax,[rbx*2 == rbx]
+mov rax,[rbx*2 == rbx+rbx]
+mov rax,[rbx+4 == rbx+4]
+mov rax,[rbx+4 == rbx+5]
+mov rax,[rbx != rbx]
+mov rax,[rbx != rcx]
+mov rax,[rbx!=8]
+mov rax,[rbx+8==8]
+mov rax,[rcx+(rbx==8)]
+mov rax,[rcx+(rbx==rbx)*8]
+mov rax,[1 ? rbx : 2]
+mov rax,[0 ? rbx : rcx]
+mov rax,[(0 ? rbx : rcx)+rdx]
+mov rax,[(1 ? rbx : rcx)+rdx]
+mov rax,[(1 ? rbx+rsi : rcx)]
+mov rax,[(1 ? rbx+rsi : rcx)+rdi]
+mov rax,[(0 ? rbx+rsi : rcx+rdi)+8]
+mov rax,[0 ? rbx : rcx*2]
+mov rax,[0 ? rbx : rcx*1]
+mov rax,[1 ? rbx*1 : rcx]
+mov rax,[rbx ? 1 : 2]
+mov rax,[1 ? 2 : rbx]
+mov rax,[1 ? 2 : rbx,rcx]
+mov rax,[x ? rbx : rcx]|x:
+x: nop|y:|mov rax,[y-x ? rbx : rcx]
+~forward-scale mov rax,[y-x ? rbx : rcx]|x: nop|y:
+x: nop|y:|mov rax,[y-x-1 ? rbx : rcx]
+mov rax,1 ? rbx : rcx
+mov rax,0 ? rbx : rcx
+mov rax,(0 ? rbx : rcx)
+mov eax,[1 ? ebx : cx]
+mov eax,[0 ? ebx : cx]
+mov eax,[1 ? ebx+foo : foo]|foo:
+mov eax,[0 ? ebx+foo : foo]|foo:
+mov eax,(1 ? 5 : ebx)
+mov eax,[ebx+(1 ? 5 : ecx)]
+mov eax,[ebx=ebx]
+mov eax,[ebx=ecx]
+mov eax,[ebx*2+(ecx=ecx)]
+mov eax,[ebx*(ecx==ecx)*4]
+mov eax,[rbx*(1 ? 4 : 2)+rcx]
+mov eax,ebx==ebx
+mov eax,ebx==ecx
+db rax==rax
+db rax==rbx
+dd rax!=rbx
+times (rax==rax) nop
+%if rax==rax|db 1|%endif
+mov eax,[ebx && ecx]
+mov eax,[ebx || ecx]
+mov eax,[(ebx==ecx) || 1]
+mov eax,[ebx-ebx==0]
+mov eax,[ebx-ecx==0]
+mov eax,[ebx <> ecx]
+mov eax,[ebx <> ebx]
+%if rax==rax|db 1|%endif
+%if rax==rbx|db 1|%else|db 2|%endif
+%if rax!=rbx|db 1|%else|db 2|%endif
+%if rax|db 1|%endif
+%if rax+1|db 1|%endif
+%if rax<rbx|db 1|%endif
+%if !rax|db 1|%endif
+%if (rax==rax)&&(rbx!=rcx)|db 1|%endif
+%macro m 1|%if %1 == eax|db 1|%elif %1 == ebx|db 2|%else|db 3|%endif|%endmacro|m eax|m ebx|m ecx|m 5|m ax|m [eax]
+%macro m 1|%if %1 == eax|db 1|%elif %1 == ebx|db 2|%else|db 3|%endif|%endmacro|m eax|m ebx|m ecx|m 5|m ax
+%assign x rax==rax|db x
+%assign x rax|db x
+%assign x rax-rax|db x
+%assign x 1 ? 5 : rax|db x
+%rep rax==rax|db 1|%endrep
+%rep (rax==rax)*2|db 1|%endrep
+db %eval(rax==rax)
+db %sel(rax==rbx,1,2)
+db %cond(rax==rbx,1,2)
+db %cond(rax==rax,1,2)
+~forward-scale mov eax,[ebx+ecx*(b-a)]|a: nop|b:
+mov eax,[(b-a==1)?ebx:ecx]|a: nop|b:
+a: nop|b:|mov eax,[(b-a==1)?ebx:ecx]
+mov eax,[ebx+ecx*foo]|foo equ 4
+mov eax,[foo?ebx:ecx]|foo equ 4
+mov eax,[foo?ebx:ecx]|extern foo
+;lines elf64
+;; A size in front of a vector register.
+~vector-size vpaddd ymm1,ymm0,dword ymm2
+~vector-size vpaddd ymm1,ymm0,byte ymm2
+~vector-size vpaddd ymm1,ymm0,word ymm2
+~vector-size vpaddd ymm1,ymm0,qword ymm2
+~vector-size vpaddd ymm1,ymm0,oword ymm2
+vpaddd ymm1,ymm0,yword ymm2
+~vector-size vpaddd ymm1,ymm0,zword ymm2
+^vpaddd ymm1,qword ymm0,ymm2
+^vpaddd qword ymm1,ymm0,ymm2
+~vector-size vpaddq ymm1,ymm0,qword ymm2
+~vector-size vpaddq ymm1,ymm0,dword ymm2
+~vector-size vpaddw ymm1,ymm0,dword ymm2
+~vector-size vpaddw ymm1,ymm0,qword ymm2
+~vector-size vaddps ymm1,ymm0,qword ymm2
+~vector-size vaddps ymm1,ymm0,dword ymm2
+~vector-size vaddpd ymm1,ymm0,dword ymm2
+~vector-size vaddpd ymm1,ymm0,qword ymm2
+~vector-size vaddss xmm1,xmm0,qword xmm2
+~vector-size vaddsd xmm1,xmm0,dword xmm2
+~vector-size vmovaps ymm0,qword ymm1
+~vector-size vmovaps ymm0,dword ymm1
+~vector-size vmovdqa ymm0,qword ymm1
+~vector-size vsqrtps ymm0,qword ymm1
+~vector-size vsqrtps ymm0,dword ymm1
+~vector-size vsqrtpd ymm0,dword ymm1
+~vector-size {evex} vpaddd ymm1,ymm0,qword ymm2
+~vector-size vpermilps ymm1,ymm0,qword ymm2
+~vector-size vfmadd213ps ymm1,ymm0,qword ymm2
+~vector-size vfmadd213pd ymm1,ymm0,dword ymm2
+^vpbroadcastd ymm0,qword xmm1
+~vector-size vpaddd ymm1,ymm0,qword ymm17
+~vector-size vpaddd xmm1,xmm0,qword xmm2
+~vector-size vpaddb xmm1,xmm0,qword xmm2
+~vector-size vshufps ymm1,ymm0,qword ymm2,3
+~vector-size kmovw k1,qword k2
+;lines bin
+;; A size in front of a register.
+bits 64|imul eax,qword ebx,3
+bits 64|bsf eax,qword ebx
+bits 64|bsf eax,ebx
+bits 64|movzx eax,qword bl
+bits 64|movzx eax,byte bl
+bits 64|movzx eax,word bl
+bits 64|movzx eax,byte bx
+bits 64|movzx eax,dword bx
+bits 64|movsxd rax,qword ebx
+bits 64|popcnt eax,qword ebx
+bits 64|add eax,qword ebx
+bits 64|add qword eax,ebx
+bits 64|not qword eax
+bits 64|not byte eax
+bits 64|push word rax
+bits 64|push dword rax
+bits 64|pop dword rax
+bits 64|call dword rax
+bits 64|jmp word rax
+bits 64|inc word eax
+bits 64|shl word eax,1
+bits 64|shl eax,word cl
+bits 64|xchg eax,word ebx
+bits 64|cmpxchg word eax,ebx
+bits 64|test eax,word ebx
+bits 64|lzcnt eax,word ebx
+bits 64|cmovz eax,word ebx
+^bits 64|paddd xmm1,qword xmm2
+^bits 64|paddd xmm1,dword xmm2
+~vector-size bits 64|movaps xmm1,dword xmm2
+bits 64|movd xmm1,qword eax
+bits 64|movd xmm1,dword eax
+bits 64|movd word eax,xmm1
+bits 64|cvtsi2sd xmm1,qword eax
+bits 64|cvtsi2sd xmm1,dword rax
+^bits 64|pshufd xmm1,qword xmm2,1
+~vector-size bits 64|movss xmm1,qword xmm2
+^bits 64|movsd xmm1,qword xmm2
+~vector-size bits 64|movsd xmm1,dword xmm2
+^bits 64|sqrtsd xmm1,qword xmm2
+~vector-size bits 64|sqrtsd xmm1,dword xmm2
+bits 64|crc32 eax,word bl
+bits 64|mulx eax,ebx,word ecx
+bits 64|andn eax,ebx,word ecx
+bits 64|bextr eax,word ebx,ecx
+bits 64|bextr eax,ebx,word ecx
+bits 64|sete word al
+bits 64|bswap word eax
+^bits 64|fld qword st1
+^bits 64|fadd qword st1
+bits 64|mov cr0,dword rax
+bits 64|mov ds,word ax
+bits 64|mov ds,dword ax
+bits 64|mov ds,qword ax
+bits 64|mov word ds,ax
+^bits 64|vpaddd ymm1,qword ymm0,ymm2
+^bits 64|vaddsd xmm1,xmm0,qword xmm2
+bits 64|vaddsd xmm1,xmm0,xmm2
+^bits 64|vaddss xmm1,xmm0,dword xmm2
+bits 64|vmovd xmm1,qword eax
+bits 64|vcvtsi2sd xmm1,xmm0,qword eax
+^bits 64|paddd mm1,dword mm2
+bits 64|paddd mm1,qword mm2
+^bits 64|movmskps eax,qword xmm1
+^bits 64|kmovw k1,word k2
+~vector-size bits 64|kmovw k1,qword k2
+bits 64|kmovd k1,qword eax
+bits 64|kmovw k1,word eax
+;lines bin
+;; Two sizes, or a size and a distance, for one operand.
+bits 64|mov qword dword[rbx],5
+bits 64|mov dword qword[rbx],5
+bits 64|mov byte word dword[rbx],5
+bits 64|push qword word 5
+bits 64|push word qword 5
+bits 64|push byte dword 5
+bits 64|push dword byte 5
+add ax,byte word 5
+add ax,word byte 5
+add ax,strict byte word 5
+add ax,strict word byte 5
+add ax,word strict byte 5
+bits 64|mov eax,dword qword ebx
+bits 64|mov eax,qword dword ebx
+jmp near short x|x:
+jmp short near x|x:
+jmp near dword x|x:
+jmp dword near x|x:
+jmp dword word x|x:
+jmp word dword x|x:
+fadd dword qword [bx]
+call far dword word [bx]
+call dword far [bx]
+call far near [bx]
+call near far [bx]
+mov ax,[byte word bx]
+mov ax,[word byte bx]
+mov ax,[byte dword bx]
+mov ax,[dword byte 5]
+mov byte byte [bx],5
+imul ax,bx,byte word 5
+jmp short far x|x:
+jmp far short x|x:
+call far to [bx]
+fadd to to st1
+fadd near st1
+bits 64|mov eax,[qword dword 5]
+bits 64|mov eax,[dword qword 5]
+bits 64|mov eax,[rel dword qword 5]
+bits 64|tzcnt rcx,qword dword[rbx]
+bits 64|tzcnt rcx,dword qword[rbx]
+db byte word 5
+db word byte 5
+dw byte word 5
+dw dword word 5
+db word (1,2)
+db word byte (1,2)
+db byte word (1,2)
+mov ax,[byte dword 5]
+mov ax,[byte word 5]
+mov ax,[word byte 5]
+mov ax,[dword word 5]
+mov ax,[word dword 5]
+bits 64|mov ax,[byte dword 5]
+bits 64|mov ax,[byte qword 5]
+bits 64|mov ax,[qword byte 5]
+bits 64|mov ax,[rel byte qword 5]
+bits 32|mov ax,[word byte 5]
+bits 32|mov ax,[byte word 5]
+bits 64|mov ax,[byte dword rbx]
+bits 64|mov ax,[dword byte rbx]
+bits 64|mov ax,[byte dword rbx+x]|x:
+;lines elf64
+;; The side of ?: that isn't chosen, and names next to registers that are compared
+%if 1 ? 1 : c|db 1|%endif
+%if 0 ? c : 1|db 1|%endif
+%assign a 1 ? 2 : c|db a
+%assign a 1 ? 2 : c/0|db a
+%if 1 ? 1 : 1/0|db 1|%endif
+%if c == rax|db 1|%endif
+%if c != rax|db 1|%endif
+%if rax == c|db 1|%endif
+x: dd 1 ? 1 : x*x
+x: dd 1 ? 1 : 1/0
+x: dd 1 ? 1 : a/0|a equ 1
+x: dd 1 ? 1 : a/0|a:
+x: dd 1 ? 1 : 1/a|a equ 0
+x: dd 1 ? 1 : ~x
+x: dd 0 ? ~x : 5
+x: dd 0 ? 5//0 : 5
+x: mov eax,1 ? 1 : 1/0
+x: mov rax,1 ? 1 : a|a:
+x: mov rax,1 ? 1 : a|a equ 7
+x: mov rax,1 ? 1 : x
+x: add rax,1 ? 1 : x
+x: add rax,1 ? 1 : a|a:
+x: add rax,a ? 1 : 2|a equ 7
+x: mov rax,[1 ? 1 : a]|a equ 7
+x: mov rax,[rax+(1 ? 1 : a)]|a equ 7
+x: mov rax,[rax+(1 ? 1 : a)]|a:
+%if 1 ? 1 : x|db 1|%endif|x:
+x:|%if 1 ? 1 : x|db 1|%endif
+x:|%if 1 ? 1 : ~x|db 1|%endif
+x:|%if 1 ? 1 : x*x|db 1|%endif
+a equ 1 ? 5 : b|db a
+a equ 1 ? 5 : b|db a|b equ 9
+a equ 0 \|\| b|db a|b equ 9
+%if 0 && 1/0|%endif
+^%if 1 \|\| 1/0|%endif
+%if 0 && x*x|%endif|x:
+x: dd 0 && 1/0
+x: dd 1 \|\| 1/0
+x: dd 1 \|\| ~x
+x: dd ~x && 0
+x: dd x == rax
+x: dd rax == x+rbx
+times 1 ? 1 : 1/0 db 1|x:
+resb 1 ? 1 : x|x:
+resb 1 ? 1 : 1/0|x:
+mov eax,(c+r13)==8
+dd c==r13
+%if c+rax == 8|db 1|%endif
+%if rax+c == 8|db 1|%endif
+dd (c+rax)==(c+rax)|c equ 5
+dd (c+rax)==(c+rax)
+dd c+rax==rax+c
+mov eax,[c==rax]
+mov eax,c!=rax
+mov eax,c ? rax : rbx
+mov eax,1 ? c : rbx
+mov eax,1 ? rbx : c
+mov eax,0 ? rbx : c
+pdep r11,r12[c+r13=8]
+pdep r11,r12[rax]|c:
+mov eax,ebx[rax]
+mov eax,ebx [rax]
+mov eax,ebx[5]
+mov eax,5[rbx]
+mov eax,5[rbx=8]
+mov eax,x[rbx]|x:
+mov eax,ebx[0]
+mov eax,[rbx][rcx]
+mov eax,[rbx=8]
+mov eax,r12[c+r13=8]
+pdep r11,r12,[r13=8]
+pdep r11,r12[r13=8],r13
+;lines bin
+;; APX: {zu}, register pairs, {dfv=} as a number, and {braces} where there's no instruction
+bits 64|{zu} add rax, 5
+bits 64|{evex} equ 5
+bits 64|{evex} align 4
+bits 64|{nf} align 4
+bits 64|{zu} align 4
+bits 64|{pt} align 4
+bits 64|{pt} section .text
+bits 64|{evex} section .text
+bits 64|{vex} extern foo
+bits 64|{evex} struc a
+bits 64|{nf}{nf}{evex}{evex} add al,bl
+bits 64|{evex} {vex} add al,bl
+bits 64|{pt} {pn} nop
+bits 64|{pt} times 2 db 1
+bits 64|{pt} jz $
+bits 64|jz {pt} $
+bits 64|{zu} times 2 resb 1
+bits 64|{nf} resb 1
+bits 64|{evex} resw 1
+bits 64|{evex}
+bits 64|{zu}
+bits 64|{nf}
+~nasm-crashes bits 64|{rex}
+~nasm-crashes bits 64|{rex2}
+bits 64|{pt}
+bits 64|add bl {zu}, dl
+bits 64|add bl {nf}, dl
+bits 64|add bl, dl {evex}
+bits 64|add {nf} bl, dl
+bits 64|{nf} {zu} {evex} add bl, dl
+bits 64|{rex2} add eax, ebx
+bits 64|{rex2} add eax, 5
+bits 64|{rex} add eax, ebx
+bits 64|{k1} db 1
+bits 64|{k1}
+bits 64|{dfv=of} db 1
+bits 64|{dfv=of}
+bits 64|{sae}
+bits 64|{1to8}
+bits 64|mov rax, 5
+bits 64|mov rax, 0x80000000
+bits 64|mov rax, -5
+bits 64|movabs rax, 5
+bits 64|mov rbx, qword 5
+bits 64|mov rbx, dword 5
+bits 64|push 5
+bits 64|push 500
+bits 64|{zu} imul bx, [rsi], 5
+bits 64|{zu} imul bx, si, 500
+bits 64|push rax:rbx
+bits 64|pushp rax:rbx
+bits 64|push2 rax:rbx
+bits 64|push2p rax:rbx
+bits 64|pop rax:rbx
+bits 64|popp rax:rbx
+bits 64|pop2 rax:rbx
+bits 64|pop2p rax:rbx
+bits 64|push rax, rbx
+bits 64|pop rax, rbx
+bits 64|popp rax, rbx
+bits 64|push r16:r17
+bits 64|push rax:rax
+bits 64|pop rax:rax
+bits 64|pop rsp:rax
+bits 64|pop rax:rsp
+bits 64|push rsp:rax
+bits 64|push eax:ebx
+bits 64|push ax:bx
+bits 64|push rax:rbx, rcx
+bits 64|push rcx, rax:rbx
+bits 64|push rax:5
+bits 64|push (rax:rbx)
+bits 64|push rax:rbx:rcx
+bits 64|{nf} push rax:rbx
+bits 64|{evex} push rax:rbx
+bits 64|{rex2} push rax:rbx
+bits 64|push rax : rbx
+bits 64|pop2 [rax]:rbx
+bits 64|push qword rax:rbx
+bits 64|push qword rax:qword rbx
+bits 64|push fs:rax
+bits 64|push rax:fs
+bits 64|mov rax:rbx, rcx
+bits 64|mov rcx, rax:rbx
+bits 64|div rdx:rax
+bits 64|mulx rax:rbx, rcx
+bits 64|jmp ax:5
+bits 64|jmp rax:rbx
+bits 64|push cs:rax
+^bits 64|pop fs:rax
+bits 64|push2 rax:[rbx]
+bits 64|push rax:rbx+1
+bits 64|{zu} push rax:rbx
+bits 64|mov fs:rax, rbx
+bits 64|mov rbx, fs:rax
+bits 64|db {dfv=of,cf}, ({dfv=zf}), {dfv=}+1 
+bits 64|db 1+{dfv=of} 
+bits 64|db -{dfv=of} 
+bits 64|db {dfv=of}*2 
+x equ {dfv=of}|db x 
+x equ {dfv=of}+1|db x 
+x equ 1+{dfv=of}|db x 
+x equ ({dfv=of}+1)|db x 
+x equ {dfv=of,sf}, 5|db x 
+x equ {k1}|db x 
+bits 64|ccmpl {dfv=of,cf} rdx, r30 
+bits 64|ccmpl {dfv=of,cf}, rdx, r30 
+bits 64|ccmpl 0x9, rdx, r30 
+bits 64|ccmpl 0x9 rdx, r30 
+bits 64|ccmpl ({dfv=of}), rdx, r30 
+bits 64|ccmpl ({dfv=of}) rdx, r30 
+bits 64|x equ ({dfv=of,sf,cf} & ~{dfv=sf})|ccmpl x, rdx, r30 
+bits 64|ccmpl 16, rdx, r30 
+~ccmp-range bits 64|ccmpl -1, rdx, r30 
+bits 64|ccmpl foo, rdx, r30|foo: 
+bits 64|mov al, {dfv=of} 
+bits 64|mov al, ({dfv=of}) 
+bits 64|mov eax, [{dfv=of}] 
+bits 64|mov eax, [rax+{dfv=of}] 
+%if {dfv=of} == 8|db 1|%endif 
+%assign x {dfv=of}+1|db x 
+%define x {dfv=of}|db x 
+times {dfv=sf} db 1 
+db {dfv=of, cf} 
+db {dfv=of cf} 
+db {dfv= of,cf} 
+~dfv-comma db {dfv=of,} 
+~dfv-comma db {dfv=,of} 
+db {DFV=OF} 
+db { dfv = of } 
+db {dfv=xx} 
+db {dfv=pf} 
+db {dfv=af} 
+db {dfv=of,of} 
+db {dfv=o} 
+db {dfv=0} 
+db {dfv=8} 
+db {dfv} 
+db {nf} 
+db {k1} 
+dw {dfv=of} 
+dd {dfv=of} 
+dd {dfv=of}.5 
+resb {dfv=of} 
+db {dfv=of,sf,zf,cf} 
+db {dfv=cf,pf} 
+bits 64|ccmpl {dfv=pf} rdx, r30 
+~dfv-comma bits 64|ccmpl {dfv=of,cf,} rdx, r30 
+bits 64|ccmpl {dfv=of, cf} rdx, r30 
+bits 64|{dfv=of} ccmpl rdx, r30 
+bits 64|ccmpl rdx, r30 
+bits 64|ccmpl {dfv=xx} rdx, r30 
+bits 64|ccmpl rdx, r30, {dfv=of} 
+bits 64|ctestb {dfv=of} al, 5 
+bits 64|add {dfv=of} al, 5 
+bits 64|ccmpl ({dfv=of}+{dfv=cf}), rdx, r30
+~ccmp-range bits 64|ccmpl -9, rdx, r30
+bits 32|{rex2} add eax, ebx
+bits 32|{rex2} nop
+bits 32|{zu} add ax, bx
+bits 32|{zu} kmovb k1, k2
+bits 32|push eax:ebx
+bits 32|{zu} mov eax, [5]
+bits 16|{rex2} add eax, ebx
+bits 16|{rex2} nop
+bits 16|{zu} add ax, bx
+bits 16|{zu} kmovb k1, k2
+bits 16|push eax:ebx
+bits 16|{zu} mov eax, [5]
+;lines elf64
+;; sizes in the brackets, and addresses that don't fit
+bits 64|l0:|mov eax,[rbx+l0+0x80000000]
+bits 64|l0:|mov eax,[rbx+l0+0x7fffffff]
+bits 64|l0:|mov eax,[ebx+l0+0x80000000]
+bits 64|l0:|mov eax,l0+0x100000000
+bits 64|l0:|push l0+0x80000000
+bits 64|l0:|push l0+0x100000000
+bits 64|l0:|mov rax, strict dword l0+0x80000000
+bits 64|l0:|add rax, l0+0x80000000
+bits 64|l0:|dd l0+0x100000000
+bits 64|l0:|dd l0-0x100000000
+bits 32|l0:|mov eax,[l0+0x100000000]
+bits 64|mov ax,[byte dword 5]
+bits 64|mov ax,[byte qword 5]
+bits 32|mov ax,[byte word 5]
+bits 16|mov ax,[byte 5]
+bits 32|mov ax,[word byte 5]
+bits 64|mov ax,[qword byte 5]
+bits 64|section .data|nop|l0:|section .text|mov eax,[rbx+l0+0x7ffffffe]
+~byte-disp bits 64|l0:|mov eax,[byte rbx+l0+0x80000000]
+~byte-disp bits 64|l0:|mov eax,[byte rbx+l0+0x80]
+~wrt-here bits 64|l0:|mov eax,[rbx+l0+0x80000000 wrt ..got]
+bits 64|l0:|mov eax,[a32 l0+0x180000000]
+bits 64|l0:|mov eax,[ebx+l0-0xffffffff]
+;lines bin,elf64
+;; sizes in the brackets, and addresses that don't fit
+bits 64|l0:|mov eax,[rbx+l0+0xffffffff]
+bits 64|l0:|mov eax,[rbx+l0+0x100000000]
+bits 64|l0:|mov eax,[rbx+l0-0x80000000]
+bits 64|l0:|mov eax,[rbx+l0-0x80000001]
+bits 64|l0:|mov eax,[l0+0x80000000]
+bits 64|l0:|mov eax,[l0+0xffffffff]
+bits 64|l0:|mov eax,[rel l0+0x80000000]
+~reach bits 64|l0:|mov eax,[rel l0+0x100000000]
+bits 64|l0:|mov eax,[abs l0+0x80000000]
+bits 64|l0:|mov eax,[ebx+l0+0x100000000]
+bits 64|l0:|mov eax,[rbx*4+l0+0x80000000]
+bits 64|extern e|mov eax,[rbx+e+0x80000000]
+bits 64|extern e|mov eax,[rbx+e+0x100000000]
+bits 64|extern e|mov eax,[e+0x80000000]
+bits 64|extern e|mov eax,[rel e+0x80000000]
+bits 64|l0:|mov eax,l0+0x80000000
+bits 64|l0:|mov rax,qword [rbx+l0+0x80000000]
+bits 64|l0:|add rax, l0+0x7fffffff
+bits 64|l0:|dd l0+0x80000000
+bits 64|l0:|call l0+0x80000000
+~reach bits 64|l0:|call l0+0x100000000
+~reach bits 64|l0:|jmp l0-0x80000001
+bits 32|l0:|mov eax,[ebx+l0+0x80000000]
+bits 32|l0:|mov eax,[ebx+l0+0x100000000]
+bits 32|l0:|mov eax,[l0+0x80000000]
+bits 64|mov ax,[dword byte 5]
+bits 64|mov ax,[word byte 5]
+bits 64|mov ax,[byte word 5]
+bits 64|mov ax,[byte 5]
+bits 64|mov ax,[dword 5]
+bits 64|mov ax,[qword 5]
+bits 64|mov ax,[byte rbx+5]
+bits 64|mov ax,[byte dword rbx+5]
+bits 64|mov ax,[dword byte rbx+5]
+bits 64|mov ax,[byte rel 5]
+bits 64|mov ax,[rel byte 5]
+bits 64|mov ax,[abs byte 5]
+bits 64|lea ax,[byte dword 5]
+bits 64|mov cx,[byte dword 5]
+bits 32|mov ax,[byte dword 5]
+bits 32|mov ax,[byte 5]
+bits 32|mov cx,[byte dword 5]
+bits 32|mov cx,[byte word 5]
+bits 16|mov ax,[byte dword 5]
+bits 64|es
+bits 64|fs
+bits 64|cs
+bits 64|ds
+bits 64|ss
+bits 64|gs
+bits 64|rep lock es
+bits 64|es rep
+bits 64|es lock
+bits 64|es nop
+bits 64|es ret
+bits 64|es: nop
+~prefix-data bits 64|es db 5
+bits 64|a: es
+bits 64|times 2 es
+bits 64|es o16
+bits 64|a32 es
+bits 64|lock
+bits 64|rep
+bits 32|es
+bits 16|es
+bits 64|ds mov eax,[rbx]
+bits 64|es cs
+bits 64|es fs
+~prefix-data bits 64|es resb 1
+bits 32|mov ax,[dword byte 5]
+bits 32|mov cx,[byte 5]
+bits 32|mov cx,[dword byte 5]
+bits 32|mov cx,[word byte 5]
+bits 16|mov cx,[byte 5]
+bits 16|mov cx,[byte dword 5]
+bits 16|mov ax,[dword byte 5]
+bits 64|mov cx,[byte qword 5]
+bits 64|mov cx,[qword byte 5]
+bits 64|mov al,[byte 5]
+bits 64|mov al,[byte abs 5]
+bits 64|x:mov al,[byte rel x]
+bits 64|x:mov al,[byte dword rel x]
+bits 64|x:mov al,[byte x]
+bits 64|mov cx,[qword 5]
+bits 64|mov cx,[rel qword 5]
+bits 64|lea cx,[qword 5]
+bits 32|lea cx,[byte 5]
+bits 32|jmp [byte 5]
+bits 64|nop|l0:|mov eax,[rbx+l0+0x7fffffff]
+bits 64|nop|l0:|mov eax,[rbx+l0+0x7ffffffe]
+bits 64|nop|l0:|mov eax,[rbx+l0-0x80000001]
+bits 64|section .data|nop|l0:|section .text|mov eax,[rbx+l0+0x7fffffff]
+bits 64|extern e|mov eax,[rbx+e+0x7fffffff]
+bits 64|mov eax,[rbx+l0+0x7fffffff]|nop|l0:
+bits 64|mov eax,[rbx+l0+0x7ffffff0]|nop|l0:
+bits 64|l0:|mov eax,[a32 l0+0x80000000]
+bits 64|l0:|mov eax,[ebx+l0-0x100000000]
+bits 64|l0:|vpgatherdd ymm1,[ymm2+l0+0x80000000],ymm3
+bits 16|l0:|mov eax,[bx+l0+0x10000]
+bits 16|l0:|mov eax,[bx+l0-0x10000]
+bits 16|l0:|mov eax,[bx+l0+0xffff]
+bits 32|l0:|mov eax,[ebx+l0+0xffffffff]
+;lines bin
+;; sizes in the brackets, and addresses that don't fit
+^bits 64|l0:|mov eax,l0+0x100000000
+^bits 64|l0:|push l0+0x100000000
+^bits 64|l0:|mov rax, strict dword l0+0x80000000
+^bits 64|l0:|add rax, l0+0x80000000
+^bits 64|l0:|dd l0+0x100000000
+^bits 64|l0:|dd l0-0x100000000
+^bits 32|l0:|mov eax,[l0+0x100000000]
+^bits 64|section .data|nop|l0:|section .text|mov eax,[rbx+l0+0x7ffffffe]
+bits 64|l0:|mov eax,[rbx+l0+0x80000000 wrt ..got]
+^bits 64|l0:|mov eax,[a32 l0+0x180000000]
+^bits 64|l0:|mov eax,[ebx+l0-0xffffffff]
+;lines bin
+;; the flags of cpu, and its names
+bits 16|cpu latevex|vpdpbusd xmm1,xmm2,[bx]
+bits 32|cpu latevex|vpdpbusd xmm1,xmm2,[eax]{1to4}
+bits 32|cpu noevex|vaddps xmm1,xmm2,xmm3|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu -+evex|add r16,1
+bits 64|cpu +-evex|add r16,1
+bits 64|cpu -+evex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu +-evex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu -+evex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu +-evex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu -+evex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu +-evex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu -|add r16,1
+bits 64|cpu -|vaddps xmm1,xmm2,xmm3
+bits 64|cpu -|vaddps zmm1,zmm2,zmm3
+bits 64|cpu -|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu 186|add r16,1
+bits 64|cpu 186|vaddps xmm1,xmm2,xmm3
+bits 64|cpu 186|vaddps zmm1,zmm2,zmm3
+bits 64|cpu 186|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu 286|add r16,1
+bits 64|cpu 286|vaddps xmm1,xmm2,xmm3
+bits 64|cpu 286|vaddps zmm1,zmm2,zmm3
+bits 64|cpu 286|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu -386|add r16,1
+bits 64|cpu *386|add r16,1
+bits 64|cpu 386|add r16,1
+bits 64|cpu -386|vaddps xmm1,xmm2,xmm3
+bits 64|cpu *386|vaddps xmm1,xmm2,xmm3
+bits 64|cpu 386|vaddps xmm1,xmm2,xmm3
+bits 64|cpu -386|vaddps zmm1,zmm2,zmm3
+bits 64|cpu *386|vaddps zmm1,zmm2,zmm3
+bits 64|cpu 386|vaddps zmm1,zmm2,zmm3
+bits 64|cpu -386|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu *386|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu 386|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu 486|add r16,1
+bits 64|cpu 486|vaddps xmm1,xmm2,xmm3
+bits 64|cpu 486|vaddps zmm1,zmm2,zmm3
+bits 64|cpu 486|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu 586|add r16,1
+bits 64|cpu 586|vaddps xmm1,xmm2,xmm3
+bits 64|cpu 586|vaddps zmm1,zmm2,zmm3
+bits 64|cpu 586|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu 686|add r16,1
+bits 64|cpu 686|vaddps xmm1,xmm2,xmm3
+bits 64|cpu 686|vaddps zmm1,zmm2,zmm3
+bits 64|cpu 686|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu 80186|add r16,1
+bits 64|cpu 80186|vaddps xmm1,xmm2,xmm3
+bits 64|cpu 80186|vaddps zmm1,zmm2,zmm3
+bits 64|cpu 80186|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu 80188|add r16,1
+bits 64|cpu 80188|vaddps xmm1,xmm2,xmm3
+bits 64|cpu 80188|vaddps zmm1,zmm2,zmm3
+bits 64|cpu 80188|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu 80386|add r16,1
+bits 64|cpu 80386|vaddps xmm1,xmm2,xmm3
+bits 64|cpu 80386|vaddps zmm1,zmm2,zmm3
+bits 64|cpu 80386|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu 80486|add r16,1
+bits 64|cpu 80486|vaddps xmm1,xmm2,xmm3
+bits 64|cpu 80486|vaddps zmm1,zmm2,zmm3
+bits 64|cpu 80486|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu 8086|add r16,1
+bits 64|cpu 8086|vaddps xmm1,xmm2,xmm3
+bits 64|cpu 8086|vaddps zmm1,zmm2,zmm3
+bits 64|cpu 8086|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu 8088|add r16,1
+bits 64|cpu 8088|vaddps xmm1,xmm2,xmm3
+bits 64|cpu 8088|vaddps zmm1,zmm2,zmm3
+bits 64|cpu 8088|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu -all|add r16,1
+bits 64|cpu *all|add r16,1
+bits 64|cpu all|add r16,1
+bits 64|cpu -all|vaddps xmm1,xmm2,xmm3
+bits 64|cpu *all|vaddps xmm1,xmm2,xmm3
+bits 64|cpu all|vaddps xmm1,xmm2,xmm3
+bits 64|cpu -all|vaddps zmm1,zmm2,zmm3
+bits 64|cpu *all|vaddps zmm1,zmm2,zmm3
+bits 64|cpu all|vaddps zmm1,zmm2,zmm3
+bits 64|cpu -all|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu *all|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu all|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu all noevex|add r16,1
+bits 64|cpu all noevex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu all noevex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu all noevex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu all nolatevex|add r16,1
+bits 64|cpu all nolatevex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu all nolatevex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu all nolatevex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu all novex|add r16,1
+bits 64|cpu all novex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu all novex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu all novex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu amd|add r16,1
+bits 64|cpu amd|vaddps xmm1,xmm2,xmm3
+bits 64|cpu amd|vaddps zmm1,zmm2,zmm3
+bits 64|cpu amd|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu amd64|add r16,1
+bits 64|cpu amd64|vaddps xmm1,xmm2,xmm3
+bits 64|cpu amd64|vaddps zmm1,zmm2,zmm3
+bits 64|cpu amd64|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu -any|add r16,1
+bits 64|cpu *any|add r16,1
+bits 64|cpu any|add r16,1
+bits 64|cpu -any|vaddps xmm1,xmm2,xmm3
+bits 64|cpu *any|vaddps xmm1,xmm2,xmm3
+bits 64|cpu any|vaddps xmm1,xmm2,xmm3
+bits 64|cpu -any|vaddps zmm1,zmm2,zmm3
+bits 64|cpu *any|vaddps zmm1,zmm2,zmm3
+bits 64|cpu any|vaddps zmm1,zmm2,zmm3
+bits 64|cpu -any|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu *any|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu any|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu any noevex|add r16,1
+bits 64|cpu any noevex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu any noevex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu any noevex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu apx|add r16,1
+bits 64|cpu apx|vaddps xmm1,xmm2,xmm3
+bits 64|cpu apx|vaddps zmm1,zmm2,zmm3
+bits 64|cpu apx|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu athlon|add r16,1
+bits 64|cpu athlon|vaddps xmm1,xmm2,xmm3
+bits 64|cpu athlon|vaddps zmm1,zmm2,zmm3
+bits 64|cpu athlon|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu atom|add r16,1
+bits 64|cpu atom|vaddps xmm1,xmm2,xmm3
+bits 64|cpu atom|vaddps zmm1,zmm2,zmm3
+bits 64|cpu atom|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu avx|add r16,1
+bits 64|cpu avx|vaddps xmm1,xmm2,xmm3
+bits 64|cpu avx|vaddps zmm1,zmm2,zmm3
+bits 64|cpu avx|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu avx10|add r16,1
+bits 64|cpu avx10|vaddps xmm1,xmm2,xmm3
+bits 64|cpu avx10|vaddps zmm1,zmm2,zmm3
+bits 64|cpu avx10|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu broadwell|add r16,1
+bits 64|cpu broadwell|vaddps xmm1,xmm2,xmm3
+bits 64|cpu broadwell|vaddps zmm1,zmm2,zmm3
+bits 64|cpu broadwell|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu conroe|add r16,1
+bits 64|cpu conroe|vaddps xmm1,xmm2,xmm3
+bits 64|cpu conroe|vaddps zmm1,zmm2,zmm3
+bits 64|cpu conroe|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu core|add r16,1
+bits 64|cpu core|vaddps xmm1,xmm2,xmm3
+bits 64|cpu core|vaddps zmm1,zmm2,zmm3
+bits 64|cpu core|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu core2|add r16,1
+bits 64|cpu core2|vaddps xmm1,xmm2,xmm3
+bits 64|cpu core2|vaddps zmm1,zmm2,zmm3
+bits 64|cpu core2|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu cyrix|add r16,1
+bits 64|cpu cyrix|vaddps xmm1,xmm2,xmm3
+bits 64|cpu cyrix|vaddps zmm1,zmm2,zmm3
+bits 64|cpu cyrix|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu -default|add r16,1
+bits 64|cpu *default|add r16,1
+bits 64|cpu default|add r16,1
+bits 64|cpu -default|vaddps xmm1,xmm2,xmm3
+bits 64|cpu *default|vaddps xmm1,xmm2,xmm3
+bits 64|cpu default|vaddps xmm1,xmm2,xmm3
+bits 64|cpu -default|vaddps zmm1,zmm2,zmm3
+bits 64|cpu *default|vaddps zmm1,zmm2,zmm3
+bits 64|cpu default|vaddps zmm1,zmm2,zmm3
+bits 64|cpu -default|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu *default|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu default|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu default noevex|add r16,1
+bits 64|cpu default noevex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu default noevex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu default noevex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu em64t|add r16,1
+bits 64|cpu em64t|vaddps xmm1,xmm2,xmm3
+bits 64|cpu em64t|vaddps zmm1,zmm2,zmm3
+bits 64|cpu em64t|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu -evex +vex|add r16,1
+bits 64|cpu -evex, +vex|add r16,1
+bits 64|cpu -evex +vex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu -evex, +vex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu -evex +vex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu -evex, +vex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu -evex +vex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu -evex, +vex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu - evex|add r16,1
+bits 64|cpu --evex|add r16,1
+bits 64|cpu -, evex|add r16,1
+bits 64|cpu -,evex|add r16,1
+bits 64|cpu -*evex|add r16,1
+bits 64|cpu *evex|add r16,1
+bits 64|cpu evex|add r16,1
+bits 64|cpu - evex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu --evex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu -, evex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu -,evex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu -*evex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu *evex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu evex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu - evex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu --evex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu -, evex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu -,evex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu -*evex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu *evex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu evex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu - evex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu --evex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu -, evex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu -,evex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu -*evex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu *evex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu evex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu -evex novex|add r16,1
+bits 64|cpu -evex novex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu -evex novex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu -evex novex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu -evex,vex|add r16,1
+bits 64|cpu -evex,vex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu -evex,vex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu -evex,vex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu fma|add r16,1
+bits 64|cpu fma|vaddps xmm1,xmm2,xmm3
+bits 64|cpu fma|vaddps zmm1,zmm2,zmm3
+bits 64|cpu fma|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu future|add r16,1
+bits 64|cpu future|vaddps xmm1,xmm2,xmm3
+bits 64|cpu future|vaddps zmm1,zmm2,zmm3
+bits 64|cpu future|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu generic|add r16,1
+bits 64|cpu generic|vaddps xmm1,xmm2,xmm3
+bits 64|cpu generic|vaddps zmm1,zmm2,zmm3
+bits 64|cpu generic|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu haswell|add r16,1
+bits 64|cpu haswell|vaddps xmm1,xmm2,xmm3
+bits 64|cpu haswell|vaddps zmm1,zmm2,zmm3
+bits 64|cpu haswell|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu i386|add r16,1
+bits 64|cpu i386|vaddps xmm1,xmm2,xmm3
+bits 64|cpu i386|vaddps zmm1,zmm2,zmm3
+bits 64|cpu i386|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu i486|add r16,1
+bits 64|cpu i486|vaddps xmm1,xmm2,xmm3
+bits 64|cpu i486|vaddps zmm1,zmm2,zmm3
+bits 64|cpu i486|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu ia-64|add r16,1
+bits 64|cpu ia64|add r16,1
+bits 64|cpu ia-64|vaddps xmm1,xmm2,xmm3
+bits 64|cpu ia64|vaddps xmm1,xmm2,xmm3
+bits 64|cpu ia-64|vaddps zmm1,zmm2,zmm3
+bits 64|cpu ia64|vaddps zmm1,zmm2,zmm3
+bits 64|cpu ia-64|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu ia64|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu intel64|add r16,1
+bits 64|cpu intel64|vaddps xmm1,xmm2,xmm3
+bits 64|cpu intel64|vaddps zmm1,zmm2,zmm3
+bits 64|cpu intel64|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu itanic|add r16,1
+bits 64|cpu itanic|vaddps xmm1,xmm2,xmm3
+bits 64|cpu itanic|vaddps zmm1,zmm2,zmm3
+bits 64|cpu itanic|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu itanium|add r16,1
+bits 64|cpu itanium|vaddps xmm1,xmm2,xmm3
+bits 64|cpu itanium|vaddps zmm1,zmm2,zmm3
+bits 64|cpu itanium|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu ivybridge|add r16,1
+bits 64|cpu ivybridge|vaddps xmm1,xmm2,xmm3
+bits 64|cpu ivybridge|vaddps zmm1,zmm2,zmm3
+bits 64|cpu ivybridge|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu k6|add r16,1
+bits 64|cpu k6|vaddps xmm1,xmm2,xmm3
+bits 64|cpu k6|vaddps zmm1,zmm2,zmm3
+bits 64|cpu k6|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu k7|add r16,1
+bits 64|cpu k7|vaddps xmm1,xmm2,xmm3
+bits 64|cpu k7|vaddps zmm1,zmm2,zmm3
+bits 64|cpu k7|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu k8|add r16,1
+bits 64|cpu k8|vaddps xmm1,xmm2,xmm3
+bits 64|cpu k8|vaddps zmm1,zmm2,zmm3
+bits 64|cpu k8|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu katmai|add r16,1
+bits 64|cpu katmai|vaddps xmm1,xmm2,xmm3
+bits 64|cpu katmai|vaddps zmm1,zmm2,zmm3
+bits 64|cpu katmai|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu latest|add r16,1
+bits 64|cpu latest|vaddps xmm1,xmm2,xmm3
+bits 64|cpu latest|vaddps zmm1,zmm2,zmm3
+bits 64|cpu latest|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu latevex|add r16,1
+bits 64|cpu latevex|cpu *latevex|add r16,1
+bits 64|cpu latevex|cpu *latevex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu latevex|cpu *latevex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu latevex|cpu *latevex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu latevex|cpu *nolatevex|add r16,1
+bits 64|cpu latevex|cpu *nolatevex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu latevex|cpu *nolatevex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu latevex|cpu *nolatevex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu latevex|cpu x64|add r16,1
+bits 64|cpu latevex|cpu x64|vaddps xmm1,xmm2,xmm3
+bits 64|cpu latevex|cpu x64|vaddps zmm1,zmm2,zmm3
+bits 64|cpu latevex|cpu x64|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu latevex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu latevex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu latevex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu latevex noevex|add r16,1
+bits 64|cpu latevex noevex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu latevex noevex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu latevex noevex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu latevex noevex novex|add r16,1
+bits 64|cpu latevex noevex novex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu latevex noevex novex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu latevex noevex novex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu latevex novex|add r16,1
+bits 64|cpu latevex novex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu latevex novex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu latevex novex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu lm|add r16,1
+bits 64|cpu lm|vaddps xmm1,xmm2,xmm3
+bits 64|cpu lm|vaddps zmm1,zmm2,zmm3
+bits 64|cpu lm|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu long|add r16,1
+bits 64|cpu long|vaddps xmm1,xmm2,xmm3
+bits 64|cpu long|vaddps zmm1,zmm2,zmm3
+bits 64|cpu long|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu merced|add r16,1
+bits 64|cpu merced|vaddps xmm1,xmm2,xmm3
+bits 64|cpu merced|vaddps zmm1,zmm2,zmm3
+bits 64|cpu merced|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu mmx|add r16,1
+bits 64|cpu mmx|vaddps xmm1,xmm2,xmm3
+bits 64|cpu mmx|vaddps zmm1,zmm2,zmm3
+bits 64|cpu mmx|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu nehalem|add r16,1
+bits 64|cpu nehalem|vaddps xmm1,xmm2,xmm3
+bits 64|cpu nehalem|vaddps zmm1,zmm2,zmm3
+bits 64|cpu nehalem|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu no386|add r16,1
+bits 64|cpu no386|vaddps xmm1,xmm2,xmm3
+bits 64|cpu no386|vaddps zmm1,zmm2,zmm3
+bits 64|cpu no386|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noall|add r16,1
+bits 64|cpu noall|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noall|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noall|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noany|add r16,1
+bits 64|cpu noany|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noany|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noany|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noapx|add r16,1
+bits 64|cpu noapx|add r16,rax,1
+bits 64|cpu noapx|add rax,rbx,r16
+bits 64|cpu noapx|andn r16,rax,rax
+bits 64|cpu noapx|ccmpz {dfv=} rax,5
+bits 64|cpu noapx|cpu 386|add r16,1
+bits 64|cpu noapx|cpu 386|cpu default|add r16,1
+bits 64|cpu noapx|cpu 386|cpu default|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noapx|cpu 386|cpu default|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noapx|cpu 386|cpu default|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noapx|cpu 386|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noapx|cpu 386|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noapx|cpu 386|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noapx|cpu all|add r16,1
+bits 64|cpu noapx|cpu all|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noapx|cpu all|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noapx|cpu all|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noapx|cpu any|add r16,1
+bits 64|cpu noapx|cpu any|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noapx|cpu any|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noapx|cpu any|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noapx|cpu *apx|add r16,1
+bits 64|cpu noapx|cpu *apx|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noapx|cpu *apx|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noapx|cpu *apx|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noapx|cpu default|add r16,1
+bits 64|cpu noapx|cpu default|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noapx|cpu default|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noapx|cpu default|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noapx|cpu *noapx|add r16,1
+bits 64|cpu noapx|cpu *noapx|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noapx|cpu *noapx|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noapx|cpu *noapx|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noapx|{evex} add r16,1
+bits 64|cpu noapx|{evex} add rax,rbx
+bits 64|cpu noapx|imul r16,rax
+bits 64|cpu noapx|imul r16,rax,1
+bits 64|cpu noapx|jmpabs 5
+bits 64|cpu noapx|mov byte [r16],1
+bits 64|cpu noapx|movrs rax,[r16]
+bits 64|cpu noapx|{nf} add r16,1
+bits 64|cpu noapx|push2 rax,rbx
+bits 64|cpu noapx|pushp rax
+bits 64|cpu noapx|push r16
+bits 64|cpu noapx|{rex2} add rax,rbx
+bits 64|cpu noapx|{rex2} nop
+bits 64|cpu noapx|vaddps xmm1,xmm2,[r16]
+bits 64|cpu noapx|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noapx|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noapx|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noapx noevex|add r16,1
+bits 64|cpu nodefault|add r16,1
+bits 64|cpu nodefault|vaddps xmm1,xmm2,xmm3
+bits 64|cpu nodefault|vaddps zmm1,zmm2,zmm3
+bits 64|cpu nodefault|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu -noevex|add r16,1
+bits 64|cpu *noevex|add r16,1
+bits 64|cpu noevex|add r16,1
+bits 64|cpu noevex|cpu 386|add r16,1
+bits 64|cpu noevex|cpu 386|cpu any|add r16,1
+bits 64|cpu noevex|cpu 386|cpu any|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu 386|cpu any|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex|cpu 386|cpu any|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu 386|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu 386|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex|cpu 386|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu all|add r16,1
+bits 64|cpu noevex|cpu all|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu all|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex|cpu all|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu any|add r16,1
+bits 64|cpu noevex|cpu any|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu any|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex|cpu any|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu default|add r16,1
+bits 64|cpu noevex|cpu default|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu default|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex|cpu default|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu *evex|add r16,1
+bits 64|cpu noevex|cpu evex|add r16,1
+bits 64|cpu noevex|cpu *evex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu evex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu *evex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex|cpu evex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex|cpu *evex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu evex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu latevex|cpu evex|add r16,1
+bits 64|cpu noevex|cpu latevex|cpu evex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu latevex|cpu evex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex|cpu latevex|cpu evex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu merced|add r16,1
+bits 64|cpu noevex|cpu merced|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu merced|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex|cpu merced|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu nolatevex|add r16,1
+bits 64|cpu noevex|cpu nolatevex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu nolatevex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex|cpu nolatevex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu sandybridge|add r16,1
+bits 64|cpu noevex|cpu sandybridge|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu sandybridge|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex|cpu sandybridge|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu *vex|add r16,1
+bits 64|cpu noevex|cpu *vex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noevex|cpu *vex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex|cpu *vex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex|{evex} vaddps xmm1,xmm2,[rax]{1to4}
+bits 64|cpu noevex|{evex} vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex|kmovw k1,k2
+bits 64|cpu noevex|{nf} add rax,rbx
+bits 64|cpu noevex|setzuz al
+bits 64|cpu noevex|vaddps xmm17,xmm2,xmm3
+bits 64|cpu noevex|vaddps xmm1{k1},xmm2,xmm3
+bits 64|cpu noevex|vaddps xmm1,xmm2,[r16]
+bits 64|cpu noevex|vaddps xmm1,xmm2,[rax]{1to4}
+bits 64|cpu -noevex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu *noevex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noevex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu -noevex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu *noevex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu -noevex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu *noevex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex|{zu} setz al
+bits 64|cpu noevex all|add r16,1
+bits 64|cpu noevex all|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noevex all|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex all|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex any|add r16,1
+bits 64|cpu noevex any|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noevex any|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex any|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex default|add r16,1
+bits 64|cpu noevex default|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noevex default|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex default|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex nolatevex|add r16,1
+bits 64|cpu noevex nolatevex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu noevex nolatevex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu noevex nolatevex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu noevex novex|{evex} vaddps xmm1,xmm2,xmm3
+bits 64|cpu *nolatevex|add r16,1
+bits 64|cpu nolatevex|add r16,1
+bits 64|cpu *nolatevex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu nolatevex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu *nolatevex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu nolatevex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu *nolatevex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu nolatevex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu none|add r16,1
+bits 64|cpu none|vaddps xmm1,xmm2,xmm3
+bits 64|cpu none|vaddps zmm1,zmm2,zmm3
+bits 64|cpu none|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu novex|add r16,1
+bits 64|cpu novex|andn eax,ebx,ecx
+bits 64|cpu novex|cpu *vex|add r16,1
+bits 64|cpu novex|cpu *vex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu novex|cpu *vex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu novex|cpu *vex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu novex|kmovw eax,k1
+bits 64|cpu novex|kmovw k1,eax
+bits 64|cpu novex|kmovw k1,k2
+bits 64|cpu novex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu novex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu novex|{vex2} vaddps xmm1,xmm2,xmm3
+bits 64|cpu novex|{vex3} andn eax,ebx,ecx
+bits 64|cpu novex|{vex} andn eax,ebx,ecx
+bits 64|cpu novex|vpcmov xmm1,xmm2,xmm3,xmm4
+bits 64|cpu novex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu novex noevex|add r16,1
+bits 64|cpu novex noevex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu novex noevex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu novex noevex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu opteron|add r16,1
+bits 64|cpu opteron|vaddps xmm1,xmm2,xmm3
+bits 64|cpu opteron|vaddps zmm1,zmm2,zmm3
+bits 64|cpu opteron|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu p2|add r16,1
+bits 64|cpu p2|vaddps xmm1,xmm2,xmm3
+bits 64|cpu p2|vaddps zmm1,zmm2,zmm3
+bits 64|cpu p2|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu p3|add r16,1
+bits 64|cpu p3|vaddps xmm1,xmm2,xmm3
+bits 64|cpu p3|vaddps zmm1,zmm2,zmm3
+bits 64|cpu p3|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu p4|add r16,1
+bits 64|cpu p4|vaddps xmm1,xmm2,xmm3
+bits 64|cpu p4|vaddps zmm1,zmm2,zmm3
+bits 64|cpu p4|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu p5|add r16,1
+bits 64|cpu p5|vaddps xmm1,xmm2,xmm3
+bits 64|cpu p5|vaddps zmm1,zmm2,zmm3
+bits 64|cpu p5|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu p55c|add r16,1
+bits 64|cpu p55c|vaddps xmm1,xmm2,xmm3
+bits 64|cpu p55c|vaddps zmm1,zmm2,zmm3
+bits 64|cpu p55c|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu p6|add r16,1
+bits 64|cpu p6|vaddps xmm1,xmm2,xmm3
+bits 64|cpu p6|vaddps zmm1,zmm2,zmm3
+bits 64|cpu p6|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu p7|add r16,1
+bits 64|cpu p7|vaddps xmm1,xmm2,xmm3
+bits 64|cpu p7|vaddps zmm1,zmm2,zmm3
+bits 64|cpu p7|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu penryn|add r16,1
+bits 64|cpu penryn|vaddps xmm1,xmm2,xmm3
+bits 64|cpu penryn|vaddps zmm1,zmm2,zmm3
+bits 64|cpu penryn|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu pentium|add r16,1
+bits 64|cpu pentium|vaddps xmm1,xmm2,xmm3
+bits 64|cpu pentium|vaddps zmm1,zmm2,zmm3
+bits 64|cpu pentium|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu pentium3|add r16,1
+bits 64|cpu pentium3|vaddps xmm1,xmm2,xmm3
+bits 64|cpu pentium3|vaddps zmm1,zmm2,zmm3
+bits 64|cpu pentium3|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu pentiumpro|add r16,1
+bits 64|cpu pentiumpro|vaddps xmm1,xmm2,xmm3
+bits 64|cpu pentiumpro|vaddps zmm1,zmm2,zmm3
+bits 64|cpu pentiumpro|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu ppro|add r16,1
+bits 64|cpu ppro|vaddps xmm1,xmm2,xmm3
+bits 64|cpu ppro|vaddps zmm1,zmm2,zmm3
+bits 64|cpu ppro|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu prescott|add r16,1
+bits 64|cpu prescott|vaddps xmm1,xmm2,xmm3
+bits 64|cpu prescott|vaddps zmm1,zmm2,zmm3
+bits 64|cpu prescott|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu privileged|add r16,1
+bits 64|cpu privileged|vaddps xmm1,xmm2,xmm3
+bits 64|cpu privileged|vaddps zmm1,zmm2,zmm3
+bits 64|cpu privileged|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu rex2|add r16,1
+bits 64|cpu rex2|vaddps xmm1,xmm2,xmm3
+bits 64|cpu rex2|vaddps zmm1,zmm2,zmm3
+bits 64|cpu rex2|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu sandybridge|add r16,1
+bits 64|cpu sandybridge|vaddps xmm1,xmm2,xmm3
+bits 64|cpu sandybridge|vaddps zmm1,zmm2,zmm3
+bits 64|cpu sandybridge|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu skylake|add r16,1
+bits 64|cpu skylake|vaddps xmm1,xmm2,xmm3
+bits 64|cpu skylake|vaddps zmm1,zmm2,zmm3
+bits 64|cpu skylake|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu sse5|add r16,1
+bits 64|cpu sse5|vaddps xmm1,xmm2,xmm3
+bits 64|cpu sse5|vaddps zmm1,zmm2,zmm3
+bits 64|cpu sse5|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu undoc|add r16,1
+bits 64|cpu undoc|vaddps xmm1,xmm2,xmm3
+bits 64|cpu undoc|vaddps zmm1,zmm2,zmm3
+bits 64|cpu undoc|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu westmere|add r16,1
+bits 64|cpu westmere|vaddps xmm1,xmm2,xmm3
+bits 64|cpu westmere|vaddps zmm1,zmm2,zmm3
+bits 64|cpu westmere|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu willamette|add r16,1
+bits 64|cpu willamette|vaddps xmm1,xmm2,xmm3
+bits 64|cpu willamette|vaddps zmm1,zmm2,zmm3
+bits 64|cpu willamette|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu x64|add r16,1
+bits 64|cpu x64|cpu all|add r16,1
+bits 64|cpu x64|cpu all|vaddps xmm1,xmm2,xmm3
+bits 64|cpu x64|cpu all|vaddps zmm1,zmm2,zmm3
+bits 64|cpu x64|cpu all|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu x64|cpu any|add r16,1
+bits 64|cpu x64|cpu any|vaddps xmm1,xmm2,xmm3
+bits 64|cpu x64|cpu any|vaddps zmm1,zmm2,zmm3
+bits 64|cpu x64|cpu any|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu x64|cpu apx|add r16,1
+bits 64|cpu x64|cpu apx|vaddps xmm1,xmm2,xmm3
+bits 64|cpu x64|cpu apx|vaddps zmm1,zmm2,zmm3
+bits 64|cpu x64|cpu apx|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu x64|cpu evex|add r16,1
+bits 64|cpu x64|cpu evex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu x64|cpu evex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu x64|cpu evex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu x64|cpu latevex|add r16,1
+bits 64|cpu x64|cpu latevex|vaddps xmm1,xmm2,xmm3
+bits 64|cpu x64|cpu latevex|vaddps zmm1,zmm2,zmm3
+bits 64|cpu x64|cpu latevex|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu x64|vaddps xmm1,xmm2,xmm3
+bits 64|cpu x64|vaddps zmm1,zmm2,zmm3
+bits 64|cpu x64|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu x86|add r16,1
+bits 64|cpu x86|vaddps xmm1,xmm2,xmm3
+bits 64|cpu x86|vaddps zmm1,zmm2,zmm3
+bits 64|cpu x86|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu x86_64|add r16,1
+bits 64|cpu x86-64|add r16,1
+bits 64|cpu x86_64|vaddps xmm1,xmm2,xmm3
+bits 64|cpu x86-64|vaddps xmm1,xmm2,xmm3
+bits 64|cpu x86_64|vaddps zmm1,zmm2,zmm3
+bits 64|cpu x86-64|vaddps zmm1,zmm2,zmm3
+bits 64|cpu x86_64|vpdpbusd xmm1,xmm2,xmm3
+bits 64|cpu x86-64|vpdpbusd xmm1,xmm2,xmm3
+cpu ?
+cpu 0x186
+cpu (386)
+cpu 386.
+cpu 386,486|bits 32|cpuid
+cpu 80186
+cpu 80386
+cpu ia-64|bits 64
+cpu no
+cpu none|bits 64|aesenc xmm1,xmm2
+cpu none|bits 64|popcnt eax,eax
+cpu x64:
+cpu x86|bits 64

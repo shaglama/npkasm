@@ -205,6 +205,8 @@ pub func:check_args = NIL(Session->:s, MacroId:mid, PpState->:pp, int64:range_ba
         int64:count = pp.arg_count[range_base + a];
         drop list_clear(@expanded);
         drop expand_tokens(s, @pp.arg_toks, first, count, @expanded);
+        drop name_contexts(s, @expanded);
+        drop settle(s, @expanded);
         string:what = "";
         int64:got = raw classify(s, @expanded, @what);
         if ((got & prm.kinds) == 0i64) {

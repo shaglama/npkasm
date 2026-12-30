@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """Assembles small programs with npkasm and with NASM, and compares what comes out.
 
-    compare.py [-v] [-k WORD] [FILE...]         (without a FILE, all in this folder)
+    compare.py [-v] [-k WORD] [-w] [FILE...]         (without a FILE, all in this folder)
 
 Two results match when both tools refuse the program, or when both take it, the
-files are the same, byte for byte, and the warnings stand on the same lines and
-are of the same classes. What the messages say isn't compared, and npkasm is
+files and what's printed are the same, byte for byte, and the warnings stand on
+the same lines and are of the same classes. What the messages say isn't compared, and npkasm is
 told to leave out the .note.GNU-stack it adds.
+
+With -w both tools give every warning they have, also those that are off
+unless asked for; what npkasm has beyond NASM's (OWN) aside.
 
 A file is of one of two kinds. In the first, every program has a line of its
 own, where | is a newline:
 
-    ;lines bin -O0          the format, and options, for the lines below
+    ;lines bin -O0          the format, and options, for the lines below; bin,elf64 for both
     mov ax, 5|nop
     ~reach jmp $+0x90000000         meant to differ, and why
     ^incbin 't.asm', 5000           only the warnings are meant to differ
@@ -26,15 +29,18 @@ ends in ` bin` is assembled with -f bin, any other with -f elf64. In it,
 gives both tools those on their command line, `;differs: reach` is ~reach, and
 `;warnings differ` is ^.
 """
-import argparse, collections, concurrent.futures, os, pathlib, re, shlex, struct, subprocess, sys, tempfile
+import argparse, collections, concurrent.futures, difflib, multiprocessing, os, pathlib, re, resource, shlex, struct, subprocess, sys, tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 NPKASM = os.environ.get("NPKASM", str(ROOT / "build/npkasm"))
 NASM = os.environ.get("NASM", "nasm")
-TIMEOUT = 5
+TIMEOUT = 60                # enough for the slowest on a busy machine: it only ends what never would
+MEMORY = 3 << 30            # for each: NASM can fill whatever there is
+OWN = {"orphan-local", "relax-limit", "pp-context-open", "struc-open"}
+EVERY = []                  # the options of -w
 HANGS = "nasm-hangs"        # NASM isn't run for these: npkasm just has to end properly
-WARNING = re.compile(r"^t\.asm:(\d+):(?:\d+:)? warning: .*-w\+([a-z0-9-]+)\]", re.M)
+WARNING = re.compile(r"^([^:\n]+:\d+):(?:\d+:)? warning: .*-w\+([a-z0-9-]+)\]", re.M)
 Case = collections.namedtuple("Case", "label source fmt options code warnings")
 
 
@@ -78,12 +84,30 @@ def what_differs(a, b, fmt):
                      f"\n   npkasm: {len(b)} bytes, {b[at:at + 24].hex(' ')}")
 
 
-def assemble(tool, fmt, folder, out, options):
+Run = collections.namedtuple("Run", "code messages output printed files")
+
+
+def assemble(tool, fmt, root, options):
+    """What comes of t.asm in the folder `root`, which is left as it was."""
+    before = {p.name for p in root.iterdir()}
     try:
-        r = subprocess.run([tool, "-f", fmt, *options, "-o", out, "t.asm"], cwd=folder, capture_output=True, timeout=TIMEOUT)
-        return r.returncode, (r.stdout + r.stderr).decode("latin1").strip()
+        r = subprocess.run([tool, "-f", fmt, *options, "-o", "t.o", "t.asm"], cwd=root, capture_output=True, timeout=TIMEOUT)
+        result = r.returncode, r.stderr.decode("latin1").strip(), r.stdout
     except subprocess.TimeoutExpired:
-        return "timeout", ""
+        result = "timeout", "", b""
+    made = {}
+    for p in root.iterdir():
+        if p.name not in before and p.is_file():
+            made[p.name] = p.read_bytes()
+            p.unlink()
+    return Run(result[0], result[1], made.pop("t.o", b""), result[2], made)
+
+
+def noise(source, line, name):
+    """What only -w brings out of NASM: its struc and alignb use a warning's old name, and the rest say nothing useful."""
+    text = source.split("\n")[int(line[6:]) - 1] if line.startswith("t.asm:") else ""
+    return (name == "unknown-warning" and re.search(r"endstruc|alignb", source) or name == "pragma-empty" or
+            name.startswith("reloc-") and "section .bss" in source or name == "label-redef" and re.match(r"\.$|extern", text))
 
 
 def difference(source, fmt, options=(), nasm_too=True):
@@ -95,19 +119,27 @@ def difference(source, fmt, options=(), nasm_too=True):
             (root / m[1]).parent.mkdir(parents=True, exist_ok=True)
             (root / m[1]).write_text(m[2].replace("\\n", "\n"), encoding="latin1")
         said = re.search(r"^;options (.*)$", source, flags=re.M)
-        options = [*options, *(shlex.split(said[1]) if said else [])]
-        ours, we_said = assemble(NPKASM, fmt, folder, "k.o", ["--no-gnu-stack", *options])
-        theirs, said = assemble(NASM, fmt, folder, "n.o", options) if nasm_too else ("timeout", "")
-        messages = f"\n   nasm:   {said[:600]}\n   npkasm: {we_said[:600]}"
-        if ours not in (0, 1):
-            return f"npkasm ended with {ours}" + messages, ""
-        if (theirs == 0) != (ours == 0):
-            return f"nasm ended with {theirs} and npkasm with {ours}" + messages, ""
-        if theirs != 0:
-            return "" if theirs == 1 else f"nasm ended with {theirs}", ""
-        n, k = sorted(WARNING.findall(said)), sorted(WARNING.findall(we_said))
-        warned = "" if n == k else f"nasm warns {n}, npkasm {k}"
-        return what_differs((root / "n.o").read_bytes(), (root / "k.o").read_bytes(), fmt), warned
+        options = [*EVERY, *options, *(shlex.split(said[1]) if said else [])]
+        ours = assemble(NPKASM, fmt, root, ["--no-gnu-stack", *options])
+        theirs = assemble(NASM, fmt, root, options) if nasm_too else Run("timeout", "", b"", b"", {})
+    messages = f"\n   nasm:   {theirs.messages[:600]}\n   npkasm: {ours.messages[:600]}"
+    if ours.code not in (0, 1):
+        return f"npkasm ended with {ours.code}" + messages, ""
+    if (theirs.code == 0) != (ours.code == 0):
+        return f"nasm ended with {theirs.code} and npkasm with {ours.code}" + messages, ""
+    if theirs.code != 0:
+        return "" if theirs.code == 1 else f"nasm ended with {theirs.code}", ""
+    n, k = sorted(WARNING.findall(theirs.messages)), sorted(WARNING.findall(ours.messages))
+    if EVERY:
+        n, k = [w for w in n if not noise(source, *w)], [w for w in k if w[1] not in OWN and not noise(source, *w)]
+    warned = "" if n == k else f"nasm warns {n}, npkasm {k}"
+    found = what_differs(theirs.output, ours.output, fmt)
+    for what, a, b in [("standard output", theirs.printed, ours.printed),
+                       *((name, theirs.files.get(name), ours.files.get(name)) for name in sorted({*theirs.files, *ours.files}))]:
+        if a != b:
+            lines = [(x or b"").decode("latin1").split("\n") for x in (a, b)]
+            found += f"\n   {what}\n" + "\n".join(list(difflib.unified_diff(*lines, "nasm", "npkasm", lineterm="", n=0))[:20])
+    return found, warned
 
 
 def cases_of(path):
@@ -120,13 +152,16 @@ def cases_of(path):
             yield Case(f"{name}: {title}", source, "bin" if title.endswith(" bin") else "elf64", (),
                        code and code[1], bool(re.search(r"^;warnings differ", source, flags=re.M)))
         return
-    fmt, options = "bin", ()
+    formats, options = ["bin"], ()
     for number, line in enumerate(text.split("\n"), 1):
         if line.startswith(";lines "):
-            _, fmt, *options = line.split()
+            formats, *options = line.split()[1:]
+            formats = formats.split(",")
         elif line and not line.startswith(";;"):
             m = re.fullmatch(r"(\^?)(?:~(\S+) )?(.*)", line)
-            yield Case(f"{name}:{number}: {m[3]}", m[3].replace("|", "\n") + "\n", fmt, tuple(options), m[2], bool(m[1]))
+            for fmt in formats:
+                label = f"{name}:{number}{f'[{fmt}]' if len(formats) > 1 else ''}: {m[3]}"
+                yield Case(label, m[3].replace("|", "\n") + "\n", fmt, tuple(options), m[2], bool(m[1]))
 
 
 def check(case):
@@ -153,12 +188,19 @@ def main():
     ap.add_argument("files", nargs="*")
     ap.add_argument("-k", default="", help="only the cases with this in their name")
     ap.add_argument("-v", action="store_true", help="say which cases are meant to differ")
+    ap.add_argument("-w", action="store_true", help="with -w+all")
     args = ap.parse_args()
+    EVERY.extend(["-w+all"] if args.w else [])
     files = args.files or sorted(HERE.glob("*.txt"))
     work = [c for p in files for c in cases_of(p) if args.k in c.label]
-    with concurrent.futures.ProcessPoolExecutor(min(os.cpu_count() or 2, 12)) as pool:
+    resource.setrlimit(resource.RLIMIT_AS, (MEMORY, resource.getrlimit(resource.RLIMIT_AS)[1]))
+    with concurrent.futures.ProcessPoolExecutor(min(os.cpu_count() or 2, 12), multiprocessing.get_context("fork")) as pool:
         results = list(pool.map(check, work, chunksize=16))
     failed = 0
+    for p in files:
+        if not any(True for _ in cases_of(p)):
+            failed += 1
+            print(f"FAIL {p}: no programs in it")
     for case, wrong in zip(work, results):
         if wrong:
             failed += 1

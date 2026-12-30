@@ -187,7 +187,7 @@ pub fixed int64:ROW_IMMS   = 22i64;  // two IK_ kinds, in the order they are wri
 pub fixed int64:ROW_OPSIZE = 24i64;  // 0 the mode's, 1 word, 2 dword, 3 W
 pub fixed int64:ROW_ASIZE  = 25i64;  // 1 needs 16-bit addresses, 2 32-bit ones, 3 64-bit ones; and 4 when o64 adds nothing, 8 when -O0 and -O1 don't take it,
                                      // 16 when they add the prefix of a register's size to it
-pub fixed int64:ROW_WL     = 26i64;  // bit 0 VEX.W or EVEX.W, the vector length above
+pub fixed int64:ROW_WL     = 26i64;  // bit 0 VEX.W or EVEX.W, bits 1-2 the vector length, 8 when it takes {zu}
 pub fixed int64:ROW_SHIFT  = 27i64;  // log2 of what an EVEX disp8 counts in
 pub fixed int64:ROW_STAR   = 28i64;  // 1 + the operand that may be left out, and repeats the one before
 pub fixed int64:ROW_MARKS  = 29i64;  // which {decorations} it takes: MARK_ bits
@@ -198,12 +198,21 @@ pub fixed int64:ROW_MORE   = 33i64;  // FORM2_ bits
 pub fixed int64:ROW_LEN    = 34i64;
 
 // The `cpu` levels ROW_CPU counts, from 0: 8086, 186, 286, 386, 486, 586,
-// 686, katmai, willamette, prescott, ia64, x64, nehalem, westmere, sandybridge.
-// Forms of later or special processors want the last.
+// 686, katmai, willamette, prescott, ia64, x64, nehalem, westmere, sandybridge,
+// and everything later. One more is no processor's, but `cpu default`.
 pub fixed int64:CPU_386 = 3i64;
 pub fixed int64:CPU_IA64 = 10i64;
 pub fixed int64:CPU_X64 = 11i64;
-pub fixed int64:CPU_ANY = 15i64;
+pub fixed int64:CPU_LATER = 15i64;
+pub fixed int64:CPU_ANY = 16i64;
+// The flags of `cpu`, which stand above the level: what's used unless it's asked
+// for by name ({evex}, {vex}), and whether there's an r16.
+pub fixed int64:CPU_LEVEL   = 31i64;
+pub fixed int64:CPU_EVEX    = 32i64;
+pub fixed int64:CPU_VEX     = 64i64;
+pub fixed int64:CPU_LATEVEX = 128i64;
+pub fixed int64:CPU_APX     = 256i64;
+pub fixed int64:CPU_FLAGS   = 352i64;   // the ones that are on at the start
 
 // What an operand may be. RM is a general register or memory; an R/M of any
 // other kind of register says which. Sizes are in bits.

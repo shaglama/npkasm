@@ -48,17 +48,31 @@ pub func:starts_statement = bool(Session->:s, Tok:t) never fails {
     pass (raw mnemonic(s, raw tok_name(s, t))).i != 0i64;
 };
 
+// Whether a word can be a name without a colon behind it. What begins a
+// statement can't, but for the few that NASM has as macros without parameters:
+// with more on the line, those are names to it.
+func:is_free = bool(Session->:s, Tok:t) never fails {
+    int64:kw = raw keyword(s, t);
+    if (kw == KW_WEAK || kw == KW_NOTRACK || raw is_wordless(kw)) { pass true; }
+    pass !(raw starts_statement(s, t));
+};
+
+// The directives that are nothing but one word.
+func:is_wordless = bool(int64:kw) never fails {
+    pass kw == KW_ENDSTRUC || kw == KW_IEND || (kw >= KW_USE16 && kw <= KW_USE64);
+};
+
 // Whether a word is a directive that means something only with words behind
 // it. NASM has these as macros with parameters.
 func:takes_words = bool(int64:kw) never fails {
     if (kw == KW_INCBIN || kw == KW_STRUC || kw == KW_ISTRUC || kw == KW_AT) { pass true; }
-    pass kw >= KW_SECTION && kw <= KW_OSABI && !(kw >= KW_USE16 && kw <= KW_USE64) && kw != KW_ORG;
+    pass kw >= KW_SECTION && kw <= KW_OSABI && !(kw >= KW_USE16 && kw <= KW_USE64) && kw != KW_WEAK;
 };
 
 // Whether what stands at `pos` can go on after a label that has no colon.
 func:after_label = bool(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
     Tok:t = raw peek(toks, pos, stop);
-    pass t.kind == TokKind.LBrace || raw is_reg_of(t, REG_SEG) || raw starts_statement(s, t);
+    pass t.kind == TokKind.LBrace || (raw keyword(s, t)) == KW_STRICT || raw is_reg_of(t, REG_SEG) || raw starts_statement(s, t);
 };
 
 // [directive ...]
@@ -122,7 +136,6 @@ func:do_incbin = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, SymId
     while (pos < stop && (<-toks)[pos].kind != TokKind.Comma) decreases stop - pos { pos += 1i64; }
     while ((raw peek(toks, pos, stop)).kind == TokKind.Comma && s.data_items.count < first + 3i64) unbounded {
         pos += 1i64;
-        if (pos == stop) { drop err(s, loc, MAC_EMPTY_ARG, "incbin"); break; }      // it's a macro in NASM
         Loc:at = (raw peek(toks, pos, stop)).loc;
         drop push_value(s, 8i64, raw parse_critical(s, toks, @pos, stop), at);
     }
@@ -132,15 +145,28 @@ func:do_incbin = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, SymId
     pass NIL;
 };
 
+// The words of an operand that say nothing about a plain number.
+func:pass_idle = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop) never fails {
+    while (<-pos < stop) decreases stop - <-pos {
+        int64:kw = raw keyword(s, raw peek(toks, <-pos, stop));
+        if (kw != KW_ABS && !(kw >= KW_BYTE && kw < KW_FAR)) { break; }
+        <-pos += 1i64;
+    }
+    pass NIL;
+};
+
 func:do_reserve = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, int64:width, SymId:label, ExprId:times, Loc:loc) never fails {
     StmtId:st = raw new_stmt(s, StmtKind.ResStmt, label, loc);
     int64:first = s.data_items.count;
     discard(raw take_sizes(s, toks, @pos, stop, width));    // NASM reads one here and lets it be
+    drop pass_idle(s, toks, @pos, stop);
+    if ((raw peek(toks, pos, stop)).kind == TokKind.LBrace) { drop err(s, loc, SYN_TOKEN, "how many was wanted here"); }
     drop push_value(s, width, raw parse_count(s, toks, @pos, stop, true), loc);
     s.stmts[st.i].elem_size = width;
     s.stmts[st.i].times = times;
     s.stmts[st.i].data_first = first;
     s.stmts[st.i].data_count = 1i64;
+    if (pos + 1i64 == stop && (<-toks)[pos].kind == TokKind.Comma) { pos += 1i64; }     // as behind the values of a db
     drop expect_end(s, toks, pos, stop);
     pass NIL;
 };
@@ -150,7 +176,7 @@ func:segment_prefix = int32(int32:prefixes, int64:seg) never fails {
 };
 
 func:prefix_bit = int32(int64:kw) never fails {
-    int32[18]:bits = [PFX_LOCK, PFX_REP, PFX_REP, PFX_REP, PFX_REPNE, PFX_REPNE, PFX_XACQUIRE, PFX_XRELEASE, PFX_BND, 0i32,
+    int32[18]:bits = [PFX_LOCK, PFX_REP, PFX_REP, PFX_REP, PFX_REPNE, PFX_REPNE, PFX_XACQUIRE, PFX_XRELEASE, PFX_BND, PFX_NOBND,
                       PFX_NOTRACK, PFX_WAIT, PFX_A16, PFX_A32, PFX_A64, PFX_O16, PFX_O32, PFX_O64];
     pass bits[kw - KW_LOCK];
 };
@@ -163,18 +189,29 @@ func:prefix_slot = int64(int64:kw) never fails {
     pass slots[kw - KW_LOCK];
 };
 
+// Where there's no instruction, nothing can be written with {evex} or {zu}.
+func:no_decorations = NIL(Session->:s, Deco:deco, Loc:loc) never fails {
+    if (deco.enc != 0i8 || deco.zu || deco.nf && s.opt.optimize < 2i64) { drop err(s, loc, ENC_DECORATION, "there's no instruction here"); }
+    pass NIL;
+};
+
 // Prefixes and the instruction behind them. A line of nothing but
 // prefixes is those bytes.
 func:do_insn = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, SymId:label, ExprId:times) never fails {
     Loc:loc = (raw peek(toks, pos, stop)).loc;
     Insn:insn = Insn{ mnem: NO_MNEM, ops: [NO_OPERAND, NO_OPERAND, NO_OPERAND, NO_OPERAND, NO_OPERAND],
                       op_count: 0i64, prefixes: 0i32, deco: NO_DECO, loc: loc };
-    bool:nobnd = false;
     int64[6]:held = [KW_NONE, KW_NONE, KW_NONE, KW_NONE, KW_NONE, KW_NONE];
     MnemId:m = NO_MNEM;
+    bool:braced = false;
     while (pos < stop) unbounded {              // each turn takes a prefix
         Tok:t = raw peek(toks, pos, stop);
-        if (t.kind == TokKind.LBrace) { discard(raw parse_decoration(s, toks, @pos, stop, @insn)); continue; }
+        if (t.kind == TokKind.LBrace) {
+            int64:kind = raw parse_decoration(s, toks, @pos, stop, @insn);
+            braced = true;
+            if (kind != DECO_LINE && kind != DECO_NONE) { drop err(s, t.loc, ENC_DECORATION, "this goes with an operand"); }
+            continue;
+        }
         if (raw is_reg_of(t, REG_SEG)) {
             int64:seg = raw reg_index(Reg{ v: t.num =>! int64 });
             if ((insn.prefixes & (PFX_SEG * PFX_SEG_MASK)) != 0i32) {
@@ -198,7 +235,6 @@ func:do_insn = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, SymId:l
             if (held[slot] == kw) { drop err(s, t.loc, ENC_REPEATED, ""); }
             else if (held[slot] != KW_NONE) { drop err(s, t.loc, ENC_PREFIX, "it can't stand with the one before"); }
             held[slot] = kw;
-            if (kw == KW_NOBND) { nobnd = true; }
             insn.prefixes = insn.prefixes | raw prefix_bit(kw);
             pos += 1i64;
             continue;
@@ -206,8 +242,12 @@ func:do_insn = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, SymId:l
         if (t.kind == TokKind.Ident && !t.escaped) { m = raw mnemonic(s, raw tok_name(s, t)); }
         if (m.i == 0i64) {
             drop place_label(s, label, loc);
-            if (raw starts_statement(s, t) && insn.prefixes == 0i32) { drop parse_statement(s, toks, pos, stop, NO_SYM, times); }
-            else { drop err(s, t.loc, SYN_UNKNOWN, raw tok_text(s, t)); }
+            bool:holds = (kw >= KW_DB && kw <= KW_RESZ) || kw == KW_INCBIN || kw == KW_EQU;
+            if (raw starts_statement(s, t) && (insn.prefixes & ~(PFX_TAKEN | PFX_NOTTAKEN)) == 0i32 && (holds || !braced)) {
+                if (kw >= KW_RESB && kw <= KW_RESZ) { drop no_decorations(s, insn.deco, loc); }
+                drop parse_statement(s, toks, pos, stop, NO_SYM, times);
+            }
+            else { drop err(s, t.loc, SYN_UNKNOWN, (raw tok_text(s, t)) + (is (raw tok_is(s, t, "org")) : " (it goes with -f bin)" : "")); }
             pass NIL;
         }
         insn.loc = t.loc;
@@ -222,11 +262,13 @@ func:do_insn = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, SymId:l
         }
     }
     if (m.i == 0i64) {
+        drop no_decorations(s, insn.deco, loc);
+        if ((insn.prefixes & (PFX_BND | PFX_NOBND)) != 0i32) { drop err(s, loc, ENC_PREFIX, "bnd and nobnd are for jumps, calls and returns"); }
         if ((insn.prefixes & (PFX_TAKEN | PFX_NOTTAKEN)) != 0i32) { drop err(s, loc, ENC_HINT_DROPPED, "a branch hint is for conditional jumps"); }
         if ((insn.prefixes & (PFX_XACQUIRE | PFX_XRELEASE)) != 0i32) { drop err(s, loc, ENC_HLE, ""); }
         if ((insn.prefixes & PFX_LOCK) != 0i32) { drop err(s, loc, ENC_LOCK, ""); }
     }
-    if (s.default_bnd && !nobnd) { insn.prefixes = insn.prefixes | PFX_AUTO_BND; }
+    if (s.default_bnd && (insn.prefixes & PFX_NOBND) == 0i32) { insn.prefixes = insn.prefixes | PFX_AUTO_BND; }
     // {evex} and kin may stand behind the mnemonic too.
     while (m.i != 0i64 && (raw peek(toks, pos, stop)).kind == TokKind.LBrace) unbounded {
         int64:before = pos;
@@ -296,20 +338,30 @@ func:parse_statement = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop,
         pass NIL;
     }
     if (kw <= KW_RESZ) { drop do_reserve(s, toks, pos, stop, raw width_of(kw), label, times, loc); pass NIL; }
+    if (stop - pos >= 2i64 && (<-toks)[stop - 1i64].kind == TokKind.Comma) {
+        // As in a macro's call, which these are in NASM.
+        bool:two = (<-toks)[stop - 2i64].kind == TokKind.Comma;
+        bool:fills = kw == KW_ALIGN || kw == KW_ALIGNB;
+        if (!s.sane_empty && !(two && fills)) {
+            if (times.i == 0i64) { drop err(s, loc, MAC_EMPTY_ARG, raw tok_text(s, head)); }
+            if (!two || (kw != KW_SECTION && kw != KW_SEGMENT)) { stop -= 1i64; }
+        }
+        if (s.sane_empty && kw == KW_SECTALIGN) { drop err(s, (<-toks)[stop - 1i64].loc, SYN_NEWLINE, ""); pass NIL; }
+        if (s.sane_empty && !fills && kw != KW_STRUC && kw != KW_ISTRUC && !(kw >= KW_GLOBAL && kw <= KW_COMMON)) { stop -= 1i64; }
+    }
     if (kw == KW_INCBIN) { drop do_incbin(s, toks, pos, stop, label, times, loc); pass NIL; }
     if (times.i != 0i64) {
         drop err(s, loc, SYN_TOKEN, "times goes with instructions and data only");
         drop place_label(s, label, loc);
         pass NIL;
     }
+    if (pos >= stop && raw takes_words(kw)) {
+        drop err(s, loc, SYN_UNKNOWN, raw tok_text(s, head));
+        drop place_label(s, label, loc);
+        pass NIL;
+    }
     if (kw == KW_ALIGN || kw == KW_ALIGNB) { drop do_align(s, toks, pos, stop, kw == KW_ALIGNB, label, loc); pass NIL; }
     drop place_label(s, label, loc);
-    bool:to_the_end = (kw == KW_SECTION || kw == KW_SEGMENT) && stop - pos >= 2i64 && (<-toks)[stop - 2i64].kind == TokKind.Comma;
-    if (kw != KW_AT && stop - pos >= 2i64 && (<-toks)[stop - 1i64].kind == TokKind.Comma && !to_the_end) {
-        // As in a macro's call, which these are in NASM.
-        drop err(s, loc, MAC_EMPTY_ARG, raw tok_text(s, head));
-        stop -= 1i64;
-    }
     pick (kw) {
         (KW_STRUC) { drop do_struc(s, toks, pos, stop, loc); },
         (KW_ENDSTRUC) { drop do_endstruc(s, loc); drop expect_end(s, toks, pos, stop); },
@@ -327,41 +379,54 @@ func:parse_statement = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop,
 // A line, or what stands behind `at field,`: labels, then a statement.
 func:parse_rest = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never fails {
     SymId:label = NO_SYM;
+    bool:labelled = false;      // also by one defined before, for which there's no `label`
     while (pos < stop) unbounded {              // each turn takes a label
         Tok:t = raw peek(toks, pos, stop);
         if (t.kind != TokKind.Ident) { break; }
         int64:kw = raw keyword(s, t);
-        if (kw >= KW_BYTE && kw <= KW_SEG) { break; }      // these words can't be labels
+        if (raw is_taken(s, t)) { break; }
         if (kw == KW_EQU && (raw peek(toks, pos + 1i64, stop)).kind != TokKind.Colon) { drop err(s, t.loc, SYN_TOKEN, "equ wants a name in front"); pass NIL; }
         Tok:next = raw peek(toks, pos + 1i64, stop);
-        bool:colon = next.kind == TokKind.Colon && kw != KW_TIMES && !(raw takes_words(kw));
+        bool:colon = next.kind == TokKind.Colon && !(raw takes_words(kw));
         int64:after = is (colon) : pos + 2i64 : pos + 1i64;
-        if ((raw keyword(s, raw peek(toks, after, stop))) == KW_EQU) {
+        if ((raw keyword(s, raw peek(toks, after, stop))) == KW_EQU && (colon || raw is_free(s, t))) {
             // An equ's name doesn't become the parent of .locals.
             drop place_label(s, label, t.loc);
             pos = after + 1i64;
             SymId:sym = raw symbol_for(s, t);
+            drop pass_idle(s, toks, @pos, stop);
+            bool:braced = (raw peek(toks, pos, stop)).kind == TokKind.LBrace;
             ExprId:value = raw parse_expr(s, toks, @pos, stop, 0i64);
+            if (braced && (raw peek(toks, pos - 1i64, stop)).kind != TokKind.RBrace) { drop err(s, t.loc, SYN_TOKEN, "a sum that begins with {dfv=...} wants parentheses"); }
             drop refuse_special(s, t);
+            drop warn_of_ptr(s, t);
+            if (raw is_wordless(kw)) { drop err(s, t.loc, MAC_NEAR, raw tok_text(s, t)); }
             drop define_equ(s, sym, value, t.loc);
             if ((raw peek(toks, pos, stop)).kind == TokKind.Comma && pos + 1i64 == stop) { pos = stop; }
             drop expect_end(s, toks, pos, stop);
             pass NIL;
         }
+        if (!colon && (raw keyword(s, next)) == KW_EQU && kw < KW_STRUC) {
+            drop err(s, t.loc, SYN_TOKEN, `equ wants a name in front, and &{raw tok_text(s, t)} is no name`);
+            pass NIL;
+        }
         if (!colon) {
             // NASM's directives are macros, so one without its words is a
             // name like any other.
-            bool:wordless = after >= stop && label.i == 0i64 && (raw takes_words(kw) || kw == KW_ORG);
-            if (wordless && kw != KW_ORG) { drop err(s, t.loc, MAC_NEAR, raw tok_text(s, t)); }
+            bool:wordless = after >= stop && !labelled && (raw takes_words(kw) || kw == KW_WEAK);
+            if (wordless && kw != KW_WEAK) { drop err(s, t.loc, MAC_NEAR, raw tok_text(s, t)); }
             if (kw == KW_INCBIN) { wordless = false; }
-            if (label.i != 0i64 || (!wordless && raw starts_statement(s, t))) { break; }
+            bool:named = !labelled && kw != KW_NOTRACK && raw is_free(s, t) && raw starts_statement(s, raw peek(toks, after, stop));
+            if (labelled || (!wordless && !named && raw starts_statement(s, t))) { break; }
             bool:alone = after >= stop;
             if (!alone && !(raw after_label(s, toks, after, stop))) { break; }
             if (alone) { drop err(s, t.loc, SYN_ALONE, raw tok_text(s, t)); }
         }
+        if (raw is_wordless(kw)) { drop err(s, t.loc, MAC_NEAR, raw tok_text(s, t)); }
         SymId:sym = raw define_label(s, t);
         drop place_label(s, label, t.loc);
         label = sym;
+        labelled = true;
         pos = after;
         if (!colon) { break; }
     }

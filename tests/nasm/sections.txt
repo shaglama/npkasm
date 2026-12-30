@@ -843,3 +843,63 @@ section e q*3|nop
 section e d3|nop
 section e dd3|nop
 section e dd:3|nop
+;lines elf64
+;; A section's name in quotes.
+~quoted-section section 'a'
+~quoted-section section 'a'.text
+~quoted-section section 'a'b
+~quoted-section section "a" b
+~quoted-section section `raw\n`
+~quoted-section section `a\x41`
+~quoted-section section 'a\n'
+~quoted-section section '.text'|nop
+~quoted-section section ".data"|db 1
+~quoted-section section '.data' align=16|db 1
+~quoted-section section a|section 'a'|nop
+~quoted-section [section '.text']|nop
+~quoted-section section '.bss'|resb 1
+;lines bin
+;; A section's name in quotes.
+;lines bin -w+all
+;; Relocations a flat binary settles itself
+x: call x|mov eax,x|dd x-$|dw x|section .data|call x|y: dd y|dd x
+org 0x100|x: dw x|mov ax,x|mov ax,[x]|jmp 5|call 0x500|dd 5|mov si,x+4|push word x
+%pragma bin zork|%pragma elf64 zork
+a equ x|x: dw a|absolute 0x40|q: resb 1|section .text|mov ax,[q]|dw q
+;lines bin,elf64
+;; names with a dollar sign
+section $foo|db 1
+section $.foo|db 1
+section .foo$bar|db 1
+section .foo:$bar|db 1
+section .foo-$bar|db 1
+section $$foo|db 1
+section $.text|nop
+section .foo:$bar:$baz align=4|db 1
+section .foo:bar|db 1|section .foo:$bar|db 2
+[section $foo]|db 1
+[section .foo:$bar]|db 1
+section $foo exec|db 1|section foo|db 2
+segment $foo|db 1
+section .a?b|db 1
+section .a@b~c#d|db 1
+section .a%b|db 1
+section .a+b,c|db 1
+section .foo:$bar|db 1|%defstr s __?SECT?__|db s
+section $foo exec|db 1|absolute 5|resb 1|__?SECT?__|db s|s equ 5
+[gprefix $x]|global a|a: db 1
+[gprefix x$y]|global a|a: db 1
+[lprefix $x]|a: db 1
+[gprefix $]|global a|a: db 1
+[gprefix $$x]|global a|a: db 1
+[list $+]|db 1
+~half-line [debug $x]|db 1
+[section .a] |db 1|section .b follows=$c|db 2|section $c|db 3
+section .b start=5 follows=.$c|db 2|section .$c|db 3
+;lines bin
+;; names with a dollar sign
+section .text$x|nop
+^section .a"b"|db 1
+;lines elf64
+;; names with a dollar sign
+~quoted-section section .a"b"|db 1

@@ -97,16 +97,45 @@ func:write_files = int32(Session->:s, string:output) never fails {
         }
         if (!(raw put_file(s, path, @rule))) { drop take_away(s, output); pass EXIT_USAGE; }
     }
-    pass EXIT_OK;
+    int32:answer = raw write_map(s);
+    if (answer != EXIT_OK) { drop take_away(s, output); }
+    pass answer;
 };
 
-// What -E or -M was asked for, to a file or to standard output.
+func:print_text = int32(Session->:s, string:text) never fails {
+    Result<NIL>:r = nio_put(@s.out, text);
+    if (!r.is_error) { pass EXIT_OK; }
+    drop err(s, NO_LOC, OUT_WRITE, "standard output");
+    pass EXIT_USAGE;
+};
+
+// The map goes to standard output unless [map] names another place.
+func:write_map = int32(Session->:s) never fails {
+    if (s.map_kinds == 0i64) { pass EXIT_OK; }
+    string:path = is (s.map_to.i == 0i64) : "" : raw name_of(s, s.map_to);
+    if (raw path.eq("stdout")) { path = ""; }
+    if (!(raw path.eq("stderr"))) { pass raw write_text(s, @s.map_text, path); }
+    int64:at = s.text.count;
+    for (int64:i in 0i64...s.map_text.count) { drop list_push(@s.text, s.map_text[i]); }
+    Result<NIL>:r = nio_put(@s.err, raw text_of(s, at, s.map_text.count));
+    pass is (r.is_error) : EXIT_USAGE : EXIT_OK;
+};
+
+// What -E, -M or [map] was asked for, to a file or to standard output.
 func:write_text = int32(Session->:s, List<uint8>->:bytes, string:path) never fails {
     if (path.len > 0i64) { pass is (raw put_file(s, path, bytes)) : EXIT_OK : EXIT_USAGE; }
     int64:at = s.text.count;
     for (int64:i in 0i64...(<-bytes).count) { drop list_push(@s.text, (<-bytes)[i]); }
-    Result<NIL>:r = nio_put(@s.out, raw text_of(s, at, (<-bytes).count));
-    pass is (r.is_error) : EXIT_USAGE : EXIT_OK;
+    pass raw print_text(s, raw text_of(s, at, (<-bytes).count));
+};
+
+// After an error what an earlier run has left isn't what the source says, and
+// whoever goes on to link it had better find nothing.
+func:no_old_files = NIL(Session->:s, string:output) never fails {
+    if (s.opt.deps_only || s.opt.expand_only && s.opt.output.len == 0i64) { pass NIL; }
+    drop take_away(s, output);
+    if (!s.opt.expand_only) { drop take_away(s, s.opt.listing + ""); }
+    pass NIL;
 };
 
 // Reads the source and assembles it, once. What's returned is the exit
@@ -118,10 +147,10 @@ func:assemble_once = int32(Session->:s) never fails {
     drop depends_on(s, s.opt.input + "");
     // The files, in the order they're assembled in.
     List<FileId>:order = raw list_init::<FileId>(4i64);
-    if (!(raw add_openers(s, @order))) { pass EXIT_USAGE; }
+    if (!(raw add_openers(s, @order))) { drop no_old_files(s, out_name); pass EXIT_USAGE; }
     bool:ok = false;
     string:main_content = raw read_input(s, s.opt.input + "", @ok);
-    if (!ok) { pass EXIT_USAGE; }
+    if (!ok) { drop no_old_files(s, out_name); pass EXIT_USAGE; }
     FileId:main_file = raw add_file(s, s.opt.input + "", main_content, NO_LOC);
     drop list_push(@order, main_file);
     if (s.opt.deps_only) { s.opt.expand_only = true; }
@@ -133,9 +162,18 @@ func:assemble_once = int32(Session->:s) never fails {
         pass raw write_text(s, @rule, s.opt.deps_file + "");
     }
     if (s.opt.expand_only) {
-        // With errors too, so that they can be looked for in what came of it.
+        // Standard output gets it with errors too: they can be looked for in
+        // what came of the source.
+        if (s.errors != 0i64 && s.opt.output.len > 0i64 && !s.opt.keep_all) { drop take_away(s, out_name); pass EXIT_SOURCE; }
         int32:answer = raw write_text(s, @s.expanded, s.opt.output + "");
-        pass is (s.errors != 0i64) : EXIT_SOURCE : answer;
+        pass is (answer == EXIT_OK && s.errors != 0i64) : EXIT_SOURCE : answer;
+    }
+    // A .local before any label belongs to the source's last one, as it does to
+    // NASM, whose passes begin where the one before has ended.
+    if (s.orphans && s.cur_global.i != s.above.i && !s.last_reading) {
+        s.above = s.cur_global;
+        s.unsettled = true;
+        pass EXIT_OK;
     }
     // Layout runs even over a file with errors, so what only it can see
     // (an undefined symbol, a forward reference) is still said. Writing
@@ -146,15 +184,29 @@ func:assemble_once = int32(Session->:s) never fails {
     if (s.errors == 0i64) { drop materialize(s); }
     if (s.errors == 0i64) {
         if (s.opt.format == OutFormat.Bin) {
-            drop emit_flat_bin(s);
+            drop emit_flat_bin(s, out_name);
         } else {
             drop build_eh_frame(s);
             drop build_debug_sections(s, main_file);
             drop emit_elf64(s, main_file);
         }
     }
+    if (s.errors != 0i64) { drop no_old_files(s, out_name); }
     if (s.errors != 0i64) { pass is (s.defect) : EXIT_DEFECT : EXIT_SOURCE; }
     pass raw write_files(s, out_name);
+};
+
+// What -Z's file gets, as far as it goes; that's tried before anything else
+// is written. When it can't be done they go to standard error, and so does
+// the reason.
+func:messages_written = bool(Session->:s) never fails {
+    if (s.opt.messages_to != TO_FILE || raw put_file(s, s.opt.messages + "", @s.message_bytes)) { pass true; }
+    s.opt.messages_to = TO_STDERR;
+    int64:at = s.text.count;
+    for (int64:i in 0i64...s.message_bytes.count) { drop list_push(@s.text, s.message_bytes[i]); }
+    drop put_messages(s, raw text_of(s, at, s.message_bytes.count));
+    drop let_go(s);
+    pass false;
 };
 
 // How often the source is read before giving up on it.
@@ -165,6 +217,9 @@ struct:KeptPlace = { string:name; OldPlace:place; };
 
 func:main = int32(cstring[]:argv) {
     List<KeptPlace>:kept = raw list_init::<KeptPlace>(1i64);
+    string:above = "";      // the last label
+    int64:heard = 0i64;     // how many messages have gone out
+    bool:placed = false;    // a reading got as far as layout
     int32:answer = EXIT_OK;
     for (int64:reading in 0i64...READINGS) {
         Session:s = raw new_session(raw default_options());
@@ -174,27 +229,40 @@ func:main = int32(cstring[]:argv) {
             s.olds[name.i] = kept[i].place;
         }
         s.last_reading = reading == READINGS - 1i64;
-        if (reading > 0i64) { drop tell_place(@s); }
+        if (above.len > 0i64) { s.above = raw symbol_of(@s, raw intern(@s, above + "")); }
+        s.cur_global = s.above;
+        s.holding = reading > 0i64;
+        s.heard = heard;
+        if (placed) { drop tell_place(@s); }
         int64:cli = raw parse_cli(@s, argv);
         bool:told = cli == CLI_HELP || cli == CLI_VERSION;
-        if (cli == CLI_HELP) { nio_put(@s.out, raw help_text()) ?! CannotWrite; }
-        else if (cli == CLI_VERSION) { nio_line(@s.out, VERSION + " (compatible with NASM version 3.01)") ?! CannotWrite; }
+        if (cli == CLI_HELP) { answer = raw print_text(@s, raw help_text()); }
+        else if (cli == CLI_VERSION) { answer = raw print_text(@s, VERSION + " (compatible with NASM version 3.01)\n"); }
         else if (cli == CLI_WRONG) { answer = EXIT_USAGE; }
         else if (s.opt.input.len == 0i64) {
             drop fatal(@s, NO_LOC, CLI_USAGE, "no input file; npkasm -h tells how it's used");
             answer = EXIT_USAGE;
-        } else { answer = raw assemble_once(@s); }
+        } else { answer = is (raw messages_written(@s)) : raw assemble_once(@s) : EXIT_USAGE; }
         if (s.unsettled) {
-            drop list_clear(@kept);
-            for (int64:i in 1i64...s.syms.count) {
+            heard += s.let_out;
+            if (s.above.i != 0i64) { above = raw name_of(@s, s.syms[s.above.i].name); }
+            if (s.places.count > 0i64) {
+                placed = true;
+                drop list_clear(@kept);
+            }
+            for (int64:i in 1i64...s.places.count) {
                 if (s.places[i].known) { drop list_push(@kept, KeptPlace{ name: raw name_of(@s, s.syms[i].name), place: s.places[i] }); }
             }
         } else {
             drop let_go(@s);
             if (s.opt.json_diag && !told) { drop write_report(@s, answer => int64); }
-            if (s.opt.messages_to == TO_FILE && !(raw put_file(@s, s.opt.messages + "", @s.message_bytes)) && answer == EXIT_OK) { answer = EXIT_USAGE; }
+            if (!(raw messages_written(@s))) { answer = EXIT_USAGE; }
         }
-        nio_end(@s.out) ?! CannotWrite;
+        Result<NIL>:printed = nio_end(@s.out);
+        if (printed.is_error && answer == EXIT_OK) {
+            drop err(@s, NO_LOC, OUT_WRITE, "standard output");
+            answer = EXIT_USAGE;
+        }
         nio_end(@s.err) ?! CannotWrite;
         if (!s.unsettled) { break; }
     }
@@ -203,8 +271,9 @@ func:main = int32(cstring[]:argv) {
 
 func:failsafe = int32(Error:e) {
     // A trap is a defect in npkasm: the exit code says so, whatever it was.
+    // Only a full disk or a closed pipe is somebody else's doing.
     pick (e) {
-        (CannotWrite)       { exit 3i32; },
+        (CannotWrite)       { exit 2i32; },
         (RequiresViolated)  { exit 3i32; },
         (EnsuresViolated)   { exit 3i32; },
         (IntOverflow)       { exit 3i32; },

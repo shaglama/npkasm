@@ -1,0 +1,1584 @@
+;lines bin
+;; How single-line macros and functions are expanded: spaces, words that touch,
+;; %+, %[ ], %map, braces, and arguments that come to nothing.
+;; calls in a macro's body, and %,
+%define greedy(a,b,c+) a + 66 %, b * 3 %, c|db greedy(1,2)|db greedy(1,2,3)|db greedy(1,2,3,4,5)
+%define g(a,b,c+) a %, b %, c|db g(1,2,3,4,5)
+%define g(a,b,c) a %, b %, c|db g(1,2,)|db g(1,,2)|db 9 g(,2,)|db g(1,,)
+%define g(a) 1 %, a %, 2|db g()|db g(5)
+%define e|%define g(a) 1 %, a|db g(e)|db g(e e)
+%define e|%define g(a) 1 %, e|db g(5)
+%define g 1 %, 2|db g
+%define g(a) 1%,a|db g(5)|db g()
+db 1 %, 2
+%macro m 2|db %1 %, %2|%endmacro|m 1,2
+%macro m 1|db %1|%endmacro|m 1 %, 2
+%define g(a) %, a|db 1 g(5)|db 1 g()
+%define join(sep) ''|%define _join(sep,str) sep,str|%define join(sep,s1,sn+) %strcat(s1, %map(_join:(sep) %, sn))|db join(':')|db join(':','a')|db join(':','a','b')|db join(':','a','b','c')
+%define d(x) x|db 9 %map(d %, 5)
+%define d(x) x|db %map(d 7, 5)
+%define d(x) x|db %map(d + 7, 5)
+%define d(x) x|db %map(d: + 7, 5)
+%define d(x) x|db %map(d:: 1 + 0, 5)
+%define d(x,y) x+y|db %map(d:(3) 7, 5)
+%define d(x,y) x+y|db %map(d:(3) : 1, 5)
+%define d(x,y) x+y|db %map(d :(3) : 1, 5)
+%define g(a) 1 %, a %, a|db g(5)|db g()
+%define g(a) [1 %, a]|%defstr s g(5)|db s
+%define g(a) 1 %, a|%defstr s g(5)|db s
+%define g(a) 1 %, a|%defstr s g()|db s
+%define g(a) 1 %, a|%xdefine q g(5)|db q
+%define g(a) 1 %, a|%xdefine q g()|db q
+%define q 1 %, 2|%xdefine r q|db r
+%xdefine r 1 %, 2|db r
+%xdefine r 1 %, |db r
+%define r 1 %, |db r
+%define r 1 %, |db r,3
+%define r 1 %, |db r 3
+%define r 1 %, ; hi|db r
+%define r 1 %,|db r
+%define g(a) (1 %, a)|%define h(x) x|db h(3) %, 4
+%assign x 1 %, 2|db x
+%macro m 1-*|%rep %0|db %1|%rotate 1|%endrep|%endmacro|%define g 1 %, 2 %, 3|m g
+%macro m 1-*|db %{1:-1}|%endmacro|%define g 1 %, 2 %, 3|m g
+%define g 1 %, 2|%if g|db 1|%endif
+%define g(a) 1 %, %tok(a)|db g('')|db g('5')
+%define g(a) 1 %, a %, |%define e|db g(e)
+%define e|%define g(a) 1 %, a e|db g(e)|db g(3)
+%define g(a,b) a %, b %, b|db 9,g(,)
+%define g(a,b) a %, b %, b|db 9,g(1,)
+%define g(a,b) %, a %, b|db 9 g(1,2)|db 9 g(,2)|db 9 g(,)
+%define g %{,} 2|db 1 g
+%define g(a) mov eax %, a|g(5)
+%define g(a) nop %, a|g()
+%define x %[1 %, 2]|db x
+%define f(x) x|db %map(f %, 1,2)
+%define f(x) x|%define g 1 %, 2|db %map(f, g)
+%define f(p,x) p+x|db %map(f:(4) %, 1,2)
+%define f(p,x) p+x|%define q(a) %map(f:(4):1 %, a)|db 9,q(1)|db 9,q()
+%define q(a) %sel(a %, 3)|db q(1)
+%define q(a) %sel(a %, 3,4)|db q(1)
+%define q(a) %str(a %, 3,4)|db q(1)
+%define q(a) %strcat('a' %, a)|db q('b')|db q()
+%define q(a) %count(1 %, a)|db q(5)|db q()
+%define q(a) %num(12 %, a)|db q(5)|db q()
+%define q(a) %strcat('a' %, a %, 'c')|db q('b')|db q()
+%define s(a) %str(<a>)|%define s(a,b) %str(<a:b>)|%define q(a) s(1 %, a)|db q(1)|db q()
+%define e|%define q %count(1 %, e)|db q
+%define e|%define q(a) %count(1 %, a)|db q(e)|db q(e e)|db q(e 1)
+%define q(a) %count(1 %, a)|db q( )|db q({1,2})|db q({})
+%define q(a) 1 %, a, 5|db q(3)|db q()
+%define q(a) x %, a %, a %, a %, 2|%defstr s q(3) - q()|db s
+%define q(a) x %, %, %, 2|%defstr s q(3) - q()|db s
+%define e|%define p e|%define q(a) x %, p|%defstr s q(3) 4|db s|%defstr s q() 4|db s
+%define e(x)|%define q(a) x %, e(3)|%defstr s q(3) 4|db s|%defstr s q() 4|db s
+%define e(x)|%define q(a) x %, e(3) e(4), 5|%defstr s q(3) 4|db s|%defstr s q() 4|db s
+%define q(a) x %, %null(a)|%defstr s q(3) 4|db s|%defstr s q() 4|db s
+%define q(a) x %, %[a]|%defstr s q(3) 4|db s|%defstr s q() 4|db s
+%define q(a) x %, %+a|%defstr s q(3) 4|db s
+%define q(a) x %, a|%define z(b) q(b) %, b|%defstr s z(1) - z()|db s
+%define y %, 2|db 1 y
+%macro m 1|%define z(a) %1 a|db z(+3)|%endmacro|m {1 %, 2}
+%define e|%define q x %, e, 5|%defstr s q|db s
+%define e|%define q x %, e e|%defstr s q|db s
+%define e|%define p e 1|%define q x %, p, 5|%defstr s q|db s
+%define q(a,b) x %, a b, 5|%defstr s q(,) q(,2) q(2,)|db s
+%define e|%define q(a,b) x %, e a, 5|%defstr s q(,) q(,2) q(2,) q(e,) q(a,)|db s
+%define e|%define s(a) <a>|%define s(a,b+) <a:b>|%define q s(1 , 2 %, e)|%defstr s q|db s
+%define s(&a) <a>|%define s(&a,&b+) <a:b>|%define q s(1 , 2 %, 3)|%defstr s q|db s
+%define c(a) %, a|%define d(b) 1 c(b) %, b|%defstr s d(2) d()|db s
+%define e(x)|%define q(a) x %, e(3) a, 5|%defstr s q() q(1)|db s
+%define q(a) x %, a 'abc' a, 5|%defstr s q() q(1)|db s
+%define q(a) x %, y a z a, 5|%defstr s q() q(1)|db s
+%define q(a) <a>|%defstr s q(1 %, 2) q({1 %, 2}) q(1 %,)|db s
+%define q(a) %count(a)|db q(1 %, 2)
+%define q(a) f(a)|%define f(a,b) a+b|db q(1 %, 2)
+%define q(&a) a|db q(1 %, 2)
+db %count(1 %, 2)
+db %str(1 %, 2)
+db %tok('1 %, 2')
+db %tok('1 %,')
+%deftok s '1 %, 2'|db s
+%define s %tok('1 %,') + 2|db s
+%define e|%define s %cond(1,1 %, e) , 2|db s
+%define e|%define s %cond(1,{1 %, e}) , 2|%defstr t s|db t
+%define s(a) %cond(1,{1 %, a}) , 2|%defstr t s() s(3)|db t
+%define s(a) %[1 %, a] , 2|%defstr t s() s(3)|db t
+%define s(a) 1 %, a |%define t s(5)|%define u(z) z t z|%defstr v u() - u(7)|db v
+%define q(a) 1 %, a|db q(%strlen())
+%define l 'b','c'|db %strcat('a', l)
+%define l 'b','c'|db %strcat(l)
+%define l 'b','c'|db %strcat(l,'d')
+%define l 'b' , 'c'|db %strcat('a', l)
+%define l 'b' , 'c'|db %strcat('a',{l},'d')
+%define l 'b' , 'c'|db %strcat('a','x' l,'d')
+%define l 'b','c'|db %count(l)
+%define l 'b','c'|db %count(1,l)
+%define l 1,2|db %sel(1,l)
+%define l 1,2|db %sel(2,l)
+%define l 1,2|db %sel(2,l,3)
+%define l 1,2,3|db %sel(l)
+%define l 1,2,3|db %cond(l)
+%define l 1,2|db %cond(0,l)
+%define l 1,2|db %cond(1,l)
+%define l 'abc',2|db %substr(l)
+%define l 'abc',2|db %substr(l,1)
+%define l 2,1|db %substr('abc',l)
+%define l 'b','c'|db %find('c',l)
+%define l 'b','c'|db %find(l,'b')
+%define l 'b','c'|db %findi('C',l)
+%define l 'b','c'|db %find('c','a',l)
+%define l 'b','c'|db %str(l)
+%define l 5,6|db %eval(l)
+%define l 5,6|db %eval(1,l)
+%define l 5,6|db %hex(l)
+%define l 5,6|db %hex(1,l)
+%define l 5,6|db %num(l)
+%define l 5,6|db %num(1,l)
+%define l 5,6|db %chr(l)
+%define l 5,6|db %chr(65,l)
+%define l 'b','c'|db %ord(l)
+%define l 'b',1|db %ord(l)
+%define l 5,6|db %abs(l)
+%define l 'b','c'|db %strlen(l)
+%define l '5','6'|db %tok(l)
+%define l 'b','c'|db %b2hs(l)
+%define l 'b','c'|db %b2hs('a',l)
+%define l '61','62'|db %hs2b(l)
+%define l '61','62'|db %hs2b('63',l)
+%define l 1,2|%define f(x) x+1|db %map(f,l)
+%define l 1,2|%define f(x) x+1|db %map(f,l,5)
+%define l f,2|%define f(x) x+1|db %map(l,5)
+%define g(x) 'b',x|db %strcat('a', g('c'))
+%define g(x) 'b',x|db %strcat('a', g('c'), 'd')
+db %strcat('a', %map(g, 'b','c'), 'd')
+%define g(x) x|db %strcat('a', %map(g, 'b','c'), 'd')
+%define l 1,2|db %selbits(l)
+%define l 1,2|db %selbits(l,3)
+%define l 1,2|db %null(l)
+%define l ('b','c')|db %count l
+%define l {1,2}|db %count(l)
+%define l (1,2)|db %count(l)
+%define l 1,2|%define f(x) x|db f(l)
+%define l 1,2|%define f(x+) x|db f(l)
+%define l 1,2|%define f(x,y+) x+y|db f(l)
+%define l 1,2|%define f(x,y+) x+y|db f(5,l)
+%define g(a) 1 a|%defstr s g()|db s
+%define g(a) 1 a, 5|%defstr s g()|db s
+%define g(a) 1 a 5|%defstr s g()|db s
+%define g(a) 1 a|%defstr s g() - 6|db s
+%define g(a) 1 a|%defstr s g()-6|db s
+%define g(a) a 1|%defstr s 5-g()-6|db s
+%define g(a) a a|%defstr s 5-g()-6|db s
+%define g(a) a a|%defstr s 5 -g()-6|db s
+%define e|%defstr s 5-e-6|db s
+%define e|%defstr s 5 e 6|db s
+%define e|%defstr s 5 e|db s
+%define e|%defstr s 5 e-6|db s
+%define e|%defstr s e 6|db s
+%define e|%define q 1 e|%defstr s q|db s
+%define e|%define q 1 e|%defstr s q-1|db s
+%define e|%xdefine q 1 e|%defstr s q-1|db s
+%define _join(sep,str) sep,str|%define join(sep,s1,sn+) %strcat(s1, %map(_join:(sep), sn))|db join(':','a','b')
+%define _join(sep,str) sep,str|%define join(sep,s1,sn+) %strcat(s1, %map(_join:(sep) %, sn))|db join(':','a','b')
+%define _join(sep,str) sep,str|%define join %strcat('a', %map(_join:(':'), 'b'))|db join
+%define _join(sep,str) sep,str|db %strcat('a', %map(_join:(':'), 'b'))
+%define g(x) 'b',x|db %strcat('a', %map(g, 'c'))
+%define g(x) 'b', x|db %strcat('a', %map(g, 'c'))
+%define g(x) 'b',x|%define j %strcat('a', %map(g, 'c'))|db j
+%define g(x) x|%define j %strcat('a', %map(g, 'c'))|db j
+%define g(x) x|%define j %strcat('a', %map(g, 'c','d'))|db j
+%define g(x) x|db %strcat('a', %map(g, 'c','d'))
+%define g(x) x|%define j(y) %strcat('a', %map(g, 'c','d'))|db j(1)
+%define g(x) x|%define j(y) %strcat('a', %map(g, 'c',y))|db j('d')
+%define g(x) x|%define j(y+) %strcat('a', %map(g, y))|db j('c','d')
+%define g(x) x|%define j(y+) %strcat('a', %map(g, y))|db j('c')
+%define g(x) x|%define j(y+) %strcat(y)|db j('c','d')
+%define g(x) x|%define j(y+) %strcat('a',y)|db j('c','d')
+%define g(x) x|%define j(y+) %strcat('a',y)|db j('c', 'd')
+%define g(x) x|%define j(y+) %strcat('a',{y})|db j('c', 'd')
+%define g(x) x|%define j(y) %strcat('a',y)|db j({'c', 'd'})
+%define l 'c','d'|%define j %strcat('a',l)|db j
+%define l 'c','d'|%define j(x) %strcat('a',l)|db j(1)
+%define l 'c','d'|%define j(x) %strcat('a',x)|db j(l)
+%define l 'c','d'|%define j(x) %count('a',x)|db j(l)
+%define l() 'c','d'|%define j(x) %count('a',l())|db j(1)
+%define l(y) y,'d'|%define j(x) %strcat('a',l(5))|db j(1)
+%define l(y) y,'d'|%define j(x) %strcat('a',l(x))|db j('5')
+%define l(y) y,'d'|%define j(x) %strcat(x,l(x))|db j('5')
+%define l(y) y,'d'|%define j(x) %strcat(x,l(x),x)|db j('5')
+%define l(y) y,'d'|%define j(x) %count(x,l(x),x)|db j('5')
+;lines bin
+;; commas and parentheses that come out of macros
+%define l 1,2|%define f(x,y) x+y|%define j f(l)|db j
+%define l 1,2|%define f(x,y) x+y|db f(l)
+%define l 1,2|%define f(x,y) x+y|%define j(z) f(l)|db j(1)
+%define l 1,2|%define f(x,y) x+y|%define j(z) f(z)|db j(l)
+%define l 1,2|%define f(x,y) x+y|%define j(z) f(z)|db j({1,2})
+%define l 1,2|%define f(x) x|%define f(x,y) x+y|%define j(z) f(z)|db j(l)
+%define f(x) x*2|%define h f|db h(3)
+%define f(x) x*2|%define h f|%define j h(3)|db j
+%define f(x) x*2|%define h f|%define j (3)|db h j
+%define f(x) x*2|%define j (3)|db f j
+%define f(x) x*2|%define j (3)|%define k f j|db k
+%define f(x) x*2|%define j (3)|%define k(a) f j|db k(1)
+%define f(x) x*2|%define k(a) f a|db k((3))
+%define f(x) x*2|%define j (3)|%define k(a) f a|db k(j)
+%define f(x) x*2|%define lp (|%define k(a) f lp a)|db k(3)
+%define f(x) x*2|%define lp (|db f lp 3)
+%define f(x) x*2|%define rp )|db f(3 rp
+%define f(x) x*2|%define rp )|%define k f(3 rp|db k
+^%define f(x) x*2|%define rp )|%define k f(3 rp + 1)|db k
+%define f(x) x*2|%define k f(f(f(3)))|db k
+%define f(x) f(x+1)|db f(3)
+%define a b|%define b a|a: db 1|dw a
+%define a b|%define b a+1|a equ 5|db a
+%define a b|%define b a+1|%define c a+b|a equ 5|b equ 7|db c
+%define f(x) [x]|%define g f|%define h g|%define i h(1)|%defstr s i|db s
+%define f(x) [x]|%define g f|%define h g|%defstr s h(1)|db s
+%define f(x) [x]|%define g f (1)|%define h g|%defstr s h|db s
+%define f(x) [x]|%define g(x) f|%defstr s g(1)(2)|db s
+%define f(x) [x]|%define g(x) f|%define h g(1)(2)|%defstr s h|db s
+%define f(x) [x]|%define g(x) x(5)|%defstr s g(f)|db s
+%define f(x) [x]|%define g(x) x(5)|%define h g(f)|%defstr s h|db s
+%define f(x,y) x+y|%define g(x) f x|db g((1,2))
+%define f(x,y) x+y|%define g(x) f x|db g({(1,2)})
+%define f(x,y) x+y|%define c ,|%define g f(1 c 2)|db g
+%define f(x,y) x+y|%define c ,|db f(1 c 2)
+%define f(&x) x|%define l 1,2|%define g f(l)|db g
+%define f(&x) x|%define l 12|%define g f(l)|db g
+%define f(&x) x|%define l 12|db f(l)
+%define f(!x) x|%define l 12|%define g f(l)|db g
+%define f(!&x) x|%define l 12|%define g f( l )|db g
+%define f(!&x) x|%define l 12|db f( l )
+%define f(=x) x|%define l 12+1|%define g f(l)|db g
+%define g %cond(1,l)|%define l 1,2|db g
+%define g %cond(0,l)|%define l 1,2|db g
+%define g %sel(2,l)|%define l 1,2|db g
+%define g %str(l)|%define l 1,2|db g
+%define g %eval(l)|%define l 1,2|db g
+%define g %substr(l)|%define l 'abc',2|db g
+%define g %substr(l,1)|%define l 'abc',2|db g
+%define g %find('c',l)|%define l 'b','c'|db g
+%define g %strlen(l)|%define l 'b','c'|db g
+%define g %strlen(l)|%define l 'bc'|db g
+%define g %isdef(l)|%define l 'bc'|db g
+%define g %isdef(l)|%define l zz|db g
+%define g %isdef(l)|db g
+%define g %isempty(l)|%define l|db g
+%define g %isidn(l,1)|%define l 1|db g
+%define g %isidn(l)|%define l 1,1|db g
+%define g %isid(l)|%define l foo|db g
+%define g %null(l)|%define l foo|db 5 g
+%define g %map(l)|%define l f,1,2|%define f(x) x+1|db g
+%define g %map(l,3)|%define l f,1,2|%define f(x) x+1|db g
+%define g %map(l,3)|%define l f|%define f(x) x+1|db g
+%define g %map(f,3)|%define f(x) x+1|db g
+%define f(x) x*2|db f(f(3))
+%define f(x) x*2|db f(f(f(3)))
+%define f(x) x*2|%define h f|db f(h(3))
+%define l 1,2|%define f(x,y) x+y|db %eval(f(l))
+%define l 1,2|%define f(x,y) x+y|%define id(x) x|db id(f(l))
+%define l 1,2|%define f(x,y) x+y|db %str(f(l))
+%define l 1,2|%define f(x,y) x+y|%define id(&x) x|db id(f(l))
+%define l 1,2|%define f(x,y) x+y|%define id(=x) x|db id(f(l))
+%define l 1,2|%define f(x,y) x+y|db %[f(l)]
+%define l 1,2|%define f(x,y) x+y|%xdefine k f(l)|db k
+%define l 1,2|%define f(x,y) x+y|%define k %[f(l)]|db k
+%define l 1,2|%define f(x,y) x+y|%assign k f(l)|db k
+%define l 1,2|%define f(x,y) x+y|%if f(l) == 3|db 1|%endif
+%define l 1,2|%define f(x,y) x+y|%macro m 1|db %1|%endmacro|m f(l)
+%define l 1,2|%define f(x,y) x+y|%macro m 1+|db %1|%endmacro|m f(l)
+%define l 1,2|%define f(x,y) x+y|%define g f(l)|%macro m 1+|db %1|%endmacro|m g
+%define l 1,2|%define f(x,y) x+y|db %sel(1,f(l),5)
+%define l 1,2|%define f(x,y) x+y|db %cond(1,f(l),5)
+%define l 1,2|%define f(x,y) x+y|db %strcat(f(l),5)
+%define l 1,2|%define f(x,y) x+y|%define z(a) a|db %map(z,f(l),5)
+%define l 1,2|%define f(x,y) x+y|db %map(f::2,l,5)
+%define l 1,2|%define f(x,y) x+y|db %map(f::2,1,l)
+%define l 1,2|%define f(x) x|db %map(f,(l),5)
+%define l 1,2|%define f(x,y) x+y|db (f(l))
+%define l 1,2|%define f(x,y) x+y|%define z(a) a|db z(z(f(l)))
+%define l 1,2|%define f(x,y) x+y|%define z(a) a|db z((f(l)))
+a equ 5|%define a a+1|%define f(x) x|%define g f(a)|db g
+a equ 5|%define a a+1|%define f(x) x|db f(a)
+a equ 5|%define a a+1|%define f(x) x|%define g f(f(a))|db g
+a equ 5|%define a a+1|%define f(x) x|db f(f(a))
+a equ 5|%define a a+1|%define f(x) x|%define g f((f(a)))|db g
+a equ 5|%define a a+1|%define f(x) x|%xdefine g f(a)|db g
+a equ 5|%define a a+1|%xdefine g a|db g
+a equ 5|%define a a+1|%xdefine g a|%xdefine h g|db h
+a equ 5|%define a a+1|%define g %eval(a)|db g
+a equ 5|%define a a+1|%define g %str(a)|db g
+a equ 5|%define a a+1|%define g %strcat(a,a)|db g
+a equ 5|%define a a+1|db %strcat(a,a)
+a equ 5|%define a a+1|db %tok('a')
+a equ 5|%define a a+1|%define g %tok('a')|db g
+a equ 5|%define a a+1|db %sel(1,a)
+a equ 5|%define a a+1|%define g %sel(1,a)|db g
+a equ 5|%define a a+1|%define f(x) x|db %map(f,a)
+a equ 5|%define a a+1|%define f(x) x|%define g %map(f,a)|db g
+a equ 5|%define a a+1|db %[a]
+a equ 5|%define a a+1|%define g %[a]|db g
+a equ 5|%define a a+1|%macro m 1|db %1|%endmacro|m a
+a equ 5|%define a a+1|%define f(x) x|%macro m 1|db f(%1)|%endmacro|m a
+a equ 5|%define a a+1|%define f(x) x|%macro m 1|db %1|%endmacro|m f(a)
+%define f(x) x|db f(f)(3)
+%define f(x) x|%define g f(f)(3)|db g
+%define f(x) x*2|%define g(x) f(x)+f(x+1)|%define h(x) g(g(x))|db h(3)
+%define f(x) (x*2)|%define g(x) f(x)+f(x+1)|db g(f(g(3)))
+%define min(a,b) ((a)<(b)?(a):(b))|%define min3(a,b,c) min(a,min(b,c))|db min3(5,3,4)
+%define min(a,b) ((a)<(b)?(a):(b))|db min(5,min(3,4))
+%define f(x) x*2|%define h f(3) f(4)|%defstr s h|db s
+%define f(x) x*2|%define h f(3)f(4) f (5)|%defstr s h|db s
+%define f(x) x*2|%define h f( 3 ) - f( 4 ) f (5 )|%defstr s h|db s
+%define f(x)  x * 2 |%define h f( 3 ) - f( 4 ) f (5 )|%defstr s h|db s
+%define f  x * 2 |%define h f-f - f|%defstr s h|db s
+a equ 5|a1 equ 50|%define a a+1|db a %+ 1
+a equ 5|a1 equ 50|%define a a+1|db 1 %+ 1, a
+a equ 5|a1 equ 50|%define a a+1|%define g 1 %+ 1, a|db g
+a equ 5|a1 equ 50|%define a a+1|%define f(x) x|%define g 1 %+ 1, f(a)|db g
+a equ 5|a1 equ 50|%define a a+1|%define g a %+ 1|db g
+a equ 5|a1 equ 50|%define a a+1|%define g(x) x %+ 1|db g(a)
+a equ 5|a1 equ 50|%define a a+1|%define f(x) x|%define g(x) f(x %+ 1)|db g(a)
+a equ 5|a1 equ 50|%define a a+1|%define f(x) x|%define g(x) f(x %+ 1)|db g(1)
+a equ 5|a1 equ 50|%define a1 a1+2|%define f(x) x|%define g(x) f(a %+ x)|db g(1)
+a equ 5|a1 equ 50|%define a1 a1+2|%define f(x) x|%define g(x) a %+ x|db g(1)
+a equ 5|a1 equ 50|%define a1 a1+2|db a %+ 1
+a equ 5|a1 equ 50|%define a1 a1+2|db a1, a %+ 1
+a equ 5|a1 equ 50|%define a1 a1+2|%define f(x) x|db f(a %+ 1)
+a equ 5|a1 equ 50|%define a1 a1+2|%define f(&x) x|db f(a %+ 1)
+a equ 5|a1 equ 50|%define a1 a1+2|%define f(&x) x|%define g f(a %+ 1)|db g
+a equ 5|a1 equ 50|%define a1 a1+2|%define f(=x) x|%define g f(a %+ 1)|db g
+a equ 5|a1 equ 50|%define a1 a1+2|%define g %str(a %+ 1)|db g
+a equ 5|a1 equ 50|%define a1 a1+2|%define g %strcat(a %+ 1,2)|db g
+a equ 5|a1 equ 50|%define a1 a1+2|db %strcat(a %+ 1,2)
+a equ 5|a1 equ 50|%define a1 a1+2|db %sel(1,a %+ 1,2)
+%define f(x) x*2|%define g f %+ (3)|db g
+%define f(x) x*2|db f %+ (3)
+%define ff(x) x*2|%define g f %+ f(3)|db g
+%define ff(x) x*2|db f %+ f(3)
+%define ff(x) x*2|%define g(a) a %+ f(3)|db g(f)
+%define ff(x) x*2|%define g(a) f %+ a(3)|db g(f)
+%define ff(x) x*2|%define g(a) f%+a(3)|db g(f)
+%define ff(x) x*2|%define f 9|%define g f %+ f(3)|db g
+%define ff(x) x*2|%define f 9|%define g(a) a %+ f(3)|db g(f)
+%define ff(x) x*2|%define h(x) x|%define g h(f %+ f(3))|db g
+%define c ,|%define ff(x,y) x*2+y|%define g f %+ f(3 c 4)|db g
+%define c ,|%define ff(x,y) x*2+y|db f %+ f(3 c 4)
+%define c1 ,|%define f(x,y) x*2+y|%define g f(3 c %+ 1 4)|db g
+%define cat(a,b) a %+ b|%define foobar 5|db cat(foo,bar)
+%define cat(a,b) a %+ b|%define foobar 5|%define foo 1|db cat(foo,bar)
+%define cat(a,b) a %+ b|%define foobar(x) x*2|db cat(foo,bar)(3)
+%define cat(a,b) a %+ b|%define foobar(x) x*2|%define g cat(foo,bar)(3)|db g
+%define cat(a,b) a %+ b|%define cat3(a,b,c) cat(a,cat(b,c))|%define foobarx 7|db cat3(foo,bar,x)
+%define cat(a,b) a %+ b|%define cat3(a,b,c) cat(cat(a,b),c)|%define foobarx 7|db cat3(foo,bar,x)
+%define cat(a,b) a %+ b|db cat(cat(1,2),3)
+%define cat(a,b) a%+b|%define g cat(1,2) %+ 3|db g
+%define e|%define g e %+ 3|db g
+%define e|%define g 3 %+ e|db g
+%define e|%define g 3 %+ e %+ 4|db g
+%define e(x)|%define g 3 %+ e(1) %+ 4|db g
+;lines bin
+;; %ifidn and %isidn
+%ifidn a+b,a + b|db 1|%else|db 2|%endif
+%ifidn a + b,a+b|db 1|%else|db 2|%endif
+%ifidn a + b,a + b|db 1|%else|db 2|%endif
+%ifidn a + b,a  +  b|db 1|%else|db 2|%endif
+%ifidn (a),( a )|db 1|%else|db 2|%endif
+%ifidn ( a ),(a)|db 1|%else|db 2|%endif
+%ifidn a b,a b|db 1|%else|db 2|%endif
+%ifidn [a],[a ]|db 1|%else|db 2|%endif
+%define e|%ifidn a e b,a b|db 1|%else|db 2|%endif
+%define e|%ifidn a b,a e b|db 1|%else|db 2|%endif
+%define e|%ifidn e a,a|db 1|%else|db 2|%endif
+%define e|%ifidn e a, a|db 1|%else|db 2|%endif
+%define e|%ifidn a,e a|db 1|%else|db 2|%endif
+%define e|%ifidn a e,a e|db 1|%else|db 2|%endif
+%define e|%ifidn a ,a e|db 1|%else|db 2|%endif
+%define e|%ifidn a e,a|db 1|%else|db 2|%endif
+%define e|%ifidn a+e,a+|db 1|%else|db 2|%endif
+%define e|%ifidn a+ e,a+|db 1|%else|db 2|%endif
+%define e|%ifidn a+ e,a+ e|db 1|%else|db 2|%endif
+%define e|db %isidn(a ,a)
+%define e|db %isidn(a, a)
+%define e|db %isidn(a,a )
+%define e|db %isidn(a e,a)
+%define e|db %isidn(a,a e)
+%define e|db %isidn( e a,a)
+%define f(x) %isidn(x ,1)|db f(1)
+%define f(x) %isidn(x, 1)|db f(1)
+%define f(x) %isidn(x ,x)|db f(1)
+%macro m 1|%ifidn %1 ,1|db 1|%else|db 2|%endif|%endmacro|m 1
+%macro m 1|%ifidn %1,1|db 1|%else|db 2|%endif|%endmacro|m {1 }
+%macro m 1|%ifidn %1,1|db 1|%else|db 2|%endif|%endmacro|m { 1}
+%macro m 1|%ifidn 1,%1|db 1|%else|db 2|%endif|%endmacro|m {1 }
+%macro m 1|%ifidn 1,%1|db 1|%else|db 2|%endif|%endmacro|m { 1}
+%macro m 1|%ifidn {%1},{1}|db 1|%else|db 2|%endif|%endmacro|m 1
+%macro m 1|%ifidn {%1},{1 }|db 1|%else|db 2|%endif|%endmacro|m 1
+%macro m 1|%ifidn %1,|db 1|%else|db 2|%endif|%endmacro|m
+%ifidni a ,A|db 1|%else|db 2|%endif
+%ifnidn a ,a|db 1|%else|db 2|%endif
+%ifidn 'a' ,"a"|db 1|%else|db 2|%endif
+%ifidn 'a',"a"|db 1|%else|db 2|%endif
+%if 0|%elifidn a ,a|db 1|%else|db 2|%endif
+%ifidn , a|db 1|%else|db 2|%endif
+db %isidn(a a,a ,)
+db %isidn(a a,a ,b)
+db %isidn(a,a,b)
+db %isidn(a,,b)
+db %isidn(a,b,)
+db %isidn(,,)
+db %isidn(,b,)
+db %isidn(a ,)
+db %isidn(a , b , c)
+db %isidn(a,(b,c))
+db %isidn((a,b),(b,c))
+db %isidn((a,b),{b,c})
+%define b ,|db %isidn(a a,a b)
+%define b ,|db %isidn(a,b)
+%define b ,|db %isidn(b,a)
+%define b ,|db %isidn(b)
+db %isidn()
+%defstr s %isidn()|db s
+%defstr s %isidn()a(|db s
+~said-once %define a%+|%defstr s %isidn()a(|db s
+%define a|%defstr s %isidn()a|db s
+%define a(x) x|%defstr s %isidn()a(|db s
+%define a(x) x|%defstr s a(1|db s
+%isidn()
+%define a(,) y|%define a(+) z|db a(,), a()
+%define a(p,q) 1|%define a(p+) 2|db a(,), a()
+%define a(p,q) 1|%define a(p+) 2|db %map(a:(3),1)
+%define a(p+) 2|db %map(a:(3),1)
+%define a(p+) 2|db %map(a:(3))
+%define a(p+) 2|db %map(a:(3),)
+%define a(p+) p|db %map(a:(3),4)
+%define a(p,q+) 2,q|db %map(a:(3),4)
+%define a(p,q+) 2,q|db %map(a:(3),4,5)
+%define a(p,q+) 2,q|db %map(a:(3,7),4,5)
+%define a(p) %map(a:())|db 1 a(2)
+%define a(p) %map(a:(),1)|db 1 a(2)
+%define a(p) 1|db %map(a:())
+%define a(p) 1|db 2 %map(a:())
+%define a(p) 1|db 2 %map(a)
+%define a(p) 1|db 2 %map(b)
+db 2 %map(b)
+db 2 %map(b:(3))
+db 2 %map(b:(3),1)
+db %isidn(a, ,b)
+db %isidn(a ,a,b)
+db %isidn(a , a,b)
+db %isidn(a , a ,b)
+db %isidn(a b ,a b,b)
+db %isidn(a b ,a,b)
+db %isidn(a b ,a ,b)
+db %isidn(a(b),a ,b)
+db %isidn(a (b),a ,b)
+db %isidn(a(b),a (b))
+db %isidn(a (b),a(b))
+db %isidn( ,,)
+db %isidn( , ,)
+db %isidn(, ,)
+db %isidn( ,)
+db %isidn( , )
+db %isidn(, )
+db %isidn(, ,a)
+db %isidn( , ,a)
+%ifidn , ,a|db 1|%else|db 2|%endif
+%ifidn , , |db 1|%else|db 2|%endif
+%ifidn a, ,|db 1|%else|db 2|%endif
+%ifidn a ,,|db 1|%else|db 2|%endif
+%ifidn a ,a,|db 1|%else|db 2|%endif
+%ifidn a ,a ,|db 1|%else|db 2|%endif
+%ifidn a ,a |db 1|%else|db 2|%endif
+%ifidn a,a |db 1|%else|db 2|%endif
+%ifidn a(b),a (b)|db 1|%else|db 2|%endif
+%ifidn a (b),a(b)|db 1|%else|db 2|%endif
+%ifidn a+b,a+b|db 1|%else|db 2|%endif
+%ifidn a + b, a + b|db 1|%else|db 2|%endif
+;lines bin
+;; %map
+%define a(!&p,!&q) p q|db %map(a:( 1 ),1, 2)
+%define a(!&p,!&q) p q|db %map(a:( 1 ) , 1 , 2 ,3 )
+%define a(!&p,!&q) p q|db %map(a:({ 1 }),1, 2)
+%define a(&p,&q) p q|db %map(a:( 1 ), 1 , 2 )
+%define a(!&p) p|db %map(a,1, 2 ,3 )
+%define a(&p) p|%define e|db %map(a,e)
+%define a(&p) p|db %map(a,)
+%define a(&p) p|db %map(a,1,2,3)
+%define a(p,q) p+q|db %map(a::2,1,2,3,4)
+%define a(p,q) p+q|db %map(a:(5):1,1,2,3,4)
+%define a(p,q) p+q|db %map(a::2,1,2,3)
+%define sep(a,b) a %, b|db %map(sep:(1),2,3)
+%define f(x) x*2|%define g(x) db %map(f,x,4)|g(3)
+%define f(x) x*2|db %map(f,f(1),f(2))
+%define g(x) %strcat('a',%null() %,12)|db g(1)
+%define a(,&q)q|%defstr s %map(a:(1 ),c)|db s
+%define a(,&q)q|%defstr s %map(a:(1 ) ,c)|db s
+%define a(,&q)q|%defstr s %map(a:( ),c)|db s
+%define a(&p,&q)p-q|%defstr s %map(a:(1 ),c)|db s
+%define a(&p,&q)p-q|%defstr s %map(a:( 1 ),c)|db s
+%define a(&p,&q)p-q|%defstr s %map(a:( 1 ), 1 , 2 )|db s
+%define a(&p,&q)p-q|%defstr s %map(a:( 1 ),1 ,2 )|db s
+%define a(&p,&q)p-q|%defstr s %map(a:( 1), 1 , 2 )|db s
+%define a(&p,&q,&r)p-q-r|%defstr s %map(a:(1 ,2 ),3)|db s
+%define a(&p,&q,&r)p-q-r|%defstr s %map(a:( 1, 2 ),3 )|db s
+%define a(&p,&q)p-q|%defstr s %map(a::2, 1 , 2 , 3 , 4 )|db s
+%define a(&p,!&q)p-q|%defstr s %map(a::2, 1 , 2 , 3 , 4 )|db s
+%define a(p+)[p]|%defstr s %map(a:(e ),)|db s
+%define a(p+)[p]|%defstr s %map(a:(e ),f)|db s
+%define a(p+)[p]|%defstr s %map(a:( e , f ), g , h)|db s
+%define a(!p+)[p]|%defstr s %map(a:( e , f ), g , h)|db s
+%define a(p+)[p]|%defstr s a( e , f , g )|db s
+%define a(p,q,r)[p-q-r]|%defstr s %map(a:( e , f ), g , h)|db s
+%define a(p,q,r)[p q r]|%defstr s %map(a:( e , f ), g , h)|db s
+%define b(,) x|%defstr s %sel(2,,%map(b:({,})))|db s
+%define b(,) x|%defstr s %map(b:({,}))|db s
+%define b(,) x|%defstr s %map(b:({,}),1)|db s
+%define b(p,q) [p:q]|%defstr s %map(b:({,}),1)|db s
+%define b(p,q) [p:q]|%defstr s %map(b:({,}),{1,2})|db s
+%define b(p,q) [p:q]|%define c %map(b:({,}),{1,2})|%defstr s c|db s
+%define b(p,q) [p:q]|%define c(t) %map(b:({,}),{t,2})|%defstr s c(3)|db s
+%define b(p,q) [p:q]|%define c(t) %map(b:({t,1}),{t,2})|%defstr s c(3)|db s
+%define b(p,q) [p:q]|%define c(!t) %map(b:(t),{t,2})|%defstr s c({5,3})|db s
+;lines bin
+;; numbers join only on a finished line
+%define f(x) x|db %eval(f(1)2)
+%define f(x) x|%assign x f(1)2|db x
+%define f(x) x|%if f(1)2 == 12|db 1|%else|db 2|%endif
+%define f(x) x|%rep f(1)2|db 1|%endrep
+%define f(x) x|db %strlen(f(1)2)
+%define f(x) x|db %strlen(f('1')2)
+%define f(x) x|db %sel(f(1)2,3)
+%define f(x) x|db %count(f(1)2,3)
+%define f(x) x|db %num(f(1)2)
+%define f(x) x|db %num(f(1)2h)
+%define f(x) x|db %hex(f(1)f(h))
+%define f(x) x|%macro m 2|db %1|%endmacro|%rotate f(1)2|m f(1)2,3
+%define f(x) x|%macro m f(1)2|db %1|%endmacro|m f(1)2,3
+%define f(x) x|%ifidn f(1)2,12|db 1|%else|db 2|%endif
+%define f(x) x|%ifidn f(a)2,a2|db 1|%else|db 2|%endif
+%define f(x) x|%ifnum f(1)2|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken f(1)2|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken f(1)f(h)|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken f(a)f(h)|db 1|%else|db 2|%endif
+^%define f(x) x|%substr s 'abcdefghijklmno' f(1)2|db s
+%define f(=x) x|db f(1%[1]),f(%null()1)
+%define f(x) x|%define g(=x) x|db g(f(1)2)
+%define f(x) x|%ifidn 5%[f(1)]5,515|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken 5%[f(1)]5|db 1|%else|db 2|%endif
+%macro m 1|%iftoken 5%1|db 1|%else|db 2|%endif|%endmacro|m 7
+%macro m 1|%iftoken 5%{1}5|db 1|%else|db 2|%endif|%endmacro|m 7
+%macro m 1|%assign x 5%1|db x|%endmacro|m 7
+%macro m 1|%assign x 5%{1}5|db x|%endmacro|m 7
+%macro m 1|%assign x 0x%1|db x|%endmacro|m 7
+%macro m 1|%assign x %{1}h|db x|%endmacro|m 7
+%macro m 1|%assign x %1h|db x|%endmacro|m 7
+%define h h|%macro m 1|%assign x %1 %+ h|db x|%endmacro|m 7
+%define e|%defstr s %+ e|db s, 1
+%define e|%defstr s %+e|db s, 1
+%define e|%defstr s x %+ e|db s, 1
+%define e|%defstr s x %+ e y|db s, 1
+%define e()|%defstr s %+ e()|db s, 1
+%define e()|%defstr s %+e()|db s, 1
+%define e()|%defstr s x %+ e()|db s, 1
+%define e()|%defstr s x %+ e() y|db s, 1
+%define e()|%defstr s x %+ e()y|db s, 1
+%defstr s %+ %null()|db s, 1
+%defstr s %+%null()|db s, 1
+%defstr s x %+ %null()|db s, 1
+%defstr s x %+%null()|db s, 1
+%defstr s x %+ %null() y|db s, 1
+%defstr s %strlen(%+ %null())|db s, 1
+%defstr s %strlen(%+%null())|db s, 1
+%defstr s %strlen(%+)|db s, 1
+%define e|%defstr s %strlen(%+ e)|db s, 1
+%define b(q) %+ q|%defstr s %str(b())|db s, 1
+%define b(q) %+ q|%defstr s b()|db s, 1
+%define b(q) x %+ q|%defstr s b()|db s, 1
+%macro m 1|db %0|%endmacro|%define e|m e
+%macro m 1-2|db %0|%endmacro|%define e|m e
+%macro m 1-*|db %0|%endmacro|%define e|m e
+%macro m 1+|db %0|%endmacro|%define e|m e
+%macro m 1-2 7,8|db %0,%1|%endmacro|%define e|m e
+%macro m 2|db %0|%endmacro|%define e|m e
+%macro m 0-1|db %0|%endmacro|%define e|m e
+%macro m 0-1|db %0|%endmacro|%define e|m e,
+%macro m 1|db %0,%{1:1}|%endmacro|%define e|m e
+%macro m 1|%rotate 1|db %0|%endmacro|%define e|m e
+%macro m 1|%rep %0|db 1|%endrep|%endmacro|%define e|m e
+%macro m 1|%iftoken 5%1|db 1|%else|db 2|%endif|%endmacro|m h
+%macro m 1|%iftoken 5%1|db 1|%else|db 2|%endif|%endmacro|m z
+%macro m 1|%iftoken 0x%1|db 1|%else|db 2|%endif|%endmacro|m ab
+%macro m 1|%iftoken %1h|db 1|%else|db 2|%endif|%endmacro|m 7
+%macro m 1|%iftoken %{1}h|db 1|%else|db 2|%endif|%endmacro|m 7
+%macro m 1|%iftoken %{1}5|db 1|%else|db 2|%endif|%endmacro|m 7
+%macro m 1|%iftoken %{1}5|db 1|%else|db 2|%endif|%endmacro|m 0x
+%macro m 1|%iftoken %{1}h|db 1|%else|db 2|%endif|%endmacro|m 0xb
+%macro m 1|%iftoken %{1}h|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken %{1}5|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken y%1|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken y%1|db 1|%else|db 2|%endif|%endmacro|m z
+%macro m 1|%iftoken 1.%1|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken %{1}.5|db 1|%else|db 2|%endif|%endmacro|m 1
+%macro m 1|%iftoken 1.5%1|db 1|%else|db 2|%endif|%endmacro|m e3
+%macro m 1|%iftoken 1e%1|db 1|%else|db 2|%endif|%endmacro|m 3
+%macro m 1|%iftoken %1%1|db 1|%else|db 2|%endif|%endmacro|m 7
+%macro m 1|%iftoken %1%1|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken %{1}y%{1}|db 1|%else|db 2|%endif|%endmacro|m 7
+%macro m 1|%iftoken $%1|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken $%1|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken 5%1|db 1|%else|db 2|%endif|%endmacro|m 'a'
+%macro m 1|%iftoken %{1}5|db 1|%else|db 2|%endif|%endmacro|m 'a'
+%macro m 1|%iftoken %{1}$|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken %{1}%{1}h|db 1|%else|db 2|%endif|%endmacro|m 5
+%define f(x) x|%iftoken 5%[h]|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken 5%[f(7)]|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken %[f(7)]h|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken %[f(7)]5|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken %[f(y)]5|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken 5%[f(y)]|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken %[f(7)]%[f(8)]|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken %[f(7)]%[f(h)]|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken %[f(7)]e|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken $%[f(y)]|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken $%[f(5)]|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken %[f(1.5)]e3|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken %[f(0x)]a|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken %[f(0x5)]a|db 1|%else|db 2|%endif
+%macro m 1|%iftoken 5%1|db 1|%else|db 2|%endif|%endmacro|m 1.5
+%macro m 1|%iftoken 5%1|db 1|%else|db 2|%endif|%endmacro|m 1e3
+%macro m 1|%iftoken 5%1|db 1|%else|db 2|%endif|%endmacro|m 0x5
+%macro m 1|%iftoken 5%1|db 1|%else|db 2|%endif|%endmacro|m 5h
+%macro m 1|%iftoken %{1}5|db 1|%else|db 2|%endif|%endmacro|m 5h
+%macro m 1|%iftoken %{1}5|db 1|%else|db 2|%endif|%endmacro|m 5z
+%macro m 1|%iftoken 5z%1|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken 5h%1|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken 5h%1|db 1|%else|db 2|%endif|%endmacro|m z
+%macro m 1|%iftoken 0b%1|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken @%1|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken y%1|db 1|%else|db 2|%endif|%endmacro|m 1.5
+%macro m 1|%iftoken y%1|db 1|%else|db 2|%endif|%endmacro|m 0x5
+%macro m 1|%iftoken eax%1|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken %{1}ax|db 1|%else|db 2|%endif|%endmacro|m e
+%macro m 1|%iftoken ..@y%1|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken $y%1|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken $y%1|db 1|%else|db 2|%endif|%endmacro|m z
+%macro m 1|%iftoken $5%1|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken .y%1|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken %1.y|db 1|%else|db 2|%endif|%endmacro|m z
+%macro m 1|%iftoken %1.y|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken %1$|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken %1?|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken %1?|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken %1_1|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken %1_1|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken 5_%1|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken 5%1|db 1|%else|db 2|%endif|%endmacro|m _5
+%macro m 1|%iftoken 5%1|db 1|%else|db 2|%endif|%endmacro|m _
+%macro m 1|%iftoken 1.5%1|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken 1.5%1|db 1|%else|db 2|%endif|%endmacro|m 1.5
+%macro m 1|%iftoken $$%1|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken %1%1|db 1|%else|db 2|%endif|%endmacro|m 0x5
+%macro m 1|%iftoken %1~|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken %1#|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken %1~z|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken %1?z|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken %1$z|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken %1$$|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken %1$|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%iftoken %1@|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken %1@z|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken %1.|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken %1:|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken %1#5|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken x%1|db 1|%else|db 2|%endif|%endmacro|m $
+%macro m 1|%iftoken x%1|db 1|%else|db 2|%endif|%endmacro|m ?
+%macro m 1|%iftoken x%1|db 1|%else|db 2|%endif|%endmacro|m ~
+%macro m 1|%iftoken x%1|db 1|%else|db 2|%endif|%endmacro|m #
+%macro m 1|%iftoken %1%2|db 1|%else|db 2|%endif|%endmacro|m y
+%define f(x) x|%iftoken f(y)$|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken f(y)?|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken f(y)~|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken f(y)$z|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken f(y)?z|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken f(y)f($)|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken f(y)@|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken %[f(y)]?|db 1|%else|db 2|%endif
+%define f(x) x|%iftoken %[f(y)]$|db 1|%else|db 2|%endif
+%define f(x) x|f(y)?: db 1|dw y?
+%define f(x) x|f(y)$: db 1|dw y$
+%define f(x) x|f(y)?z: db 1|dw y?z
+%macro m 1|%1?: db 1|%endmacro|m y|dw y?
+%macro m 1|%1$z: db 1|%endmacro|m y|dw y$z
+%macro m 1|%1$: db 1|%endmacro|m y|dw y$
+%macro m 1|db %1?2:3|%endmacro|m 1
+y equ 1|%macro m 1|db %1?2:3|%endmacro|m y
+y equ 1|%macro m 1|db %1 ?2:3|%endmacro|m y
+y equ 1|%macro m 1|db %1? 2:3|%endmacro|m y
+y equ 1|%define f(x) (x?2:3)|db f(y)
+y equ 1|%define f(x) x?2:3|db f(y)
+y equ 1|%define f(x) x? 2:3|db f(y)
+%define f(x) x|db 8 f(>)> 1
+%define f(x) x|db 1 f(<)< 1
+%define f(x) x|db 8f(/)/3
+%define f(x) x|db 1 f(|||)||| 1
+%define f(x) x|db 3 f(&)& 2
+%define f(x) x|db 3 f(=)= 3
+%define f(x) x|db 3 f(!)= 3
+%define f(x) x|dd f($)$
+%define f(x) x|dd f($)f(z)|z: db 1
+%define f(x) x|dd f($)f(5)
+%define f(x) x|dd f(0)f($)
+%define f(x) x|db f('a')f('b')
+%define f(x) x|db f(-)f(-)1
+%define f(x) x|db 7 f(%)f(%) 3
+%define f(x) x|db 7 f(%)f(3)
+%define f(x) x|db 7f(%)3
+%define f(x) x|db f(.)5
+%define f(x) x|dd f(1).f(5)
+%define f(x) x|dd f(1)f(.5)
+%define f(x) x|dd 1f(.5)
+%macro m 1|dd 1.%1|%endmacro|m 5
+%macro m 1|dd %1.5|%endmacro|m 1
+%macro m 1|dd %{1}.5|%endmacro|m 1
+%macro m 1|dd 1%1|%endmacro|m .5
+%macro m 1|%iftoken %str%1|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken %foo%1|db 1|%else|db 2|%endif|%endmacro|m y
+%macro m 1|%iftoken %foo%1|db 1|%else|db 2|%endif|%endmacro|m 5
+%macro m 1|%defstr s %str%1('a')|db s|%endmacro|m len
+%macro m 1|db %str%1('abc')|%endmacro|m len
+%macro m 1|%def%1 x 5|db x|%endmacro|m ine
+%macro m 1|%{1}fine x 5|db x|%endmacro|m de
+%macro m 1|db 3 >%1 1|%endmacro|m >
+%macro m 1|db 3 %1> 1|%endmacro|m >
+;lines bin
+;; %0 and ranges of a call with nothing
+%macro m 1-2 7,8|db 0x40+%0,0,%2|%endmacro|%define e|m e
+%macro m 1-3 7,8|db 0x40+%0,0,%2,%3|%endmacro|%define e|m e
+%macro m 1-3 7,8|db 0x40+%0,0,%2,%3|%endmacro|m
+%macro m 1-3 7,8|db 0x40+%0,0,%2,%3|%endmacro|m 1
+%macro m 1-3|db 0x40+%0,'%1'|%endmacro|%define e|m e
+%macro m 1-3|db 0x40+%0,'%1'|%endmacro|%define e|m e,
+%macro m 1-3|db 0x40+%0,'%1'|%endmacro|%define e|m e,e
+%macro m 1-3|db 0x40+%0,'%1'|%endmacro|m {}
+%macro m 1-*|%rep %0|db 1|%rotate 1|%endrep|db 0x40|%endmacro|%define e|m e
+%macro m 1-*|%rotate 1|db 0x40|%endmacro|%define e|m e
+%macro m 1+|db 0x40+%0,'%1'|%endmacro|%define e|m e
+%macro m 0-1 5|db 0x40+%0,%1|%endmacro|%define e|m e
+%macro m 0-1 5|db 0x40+%0,%1|%endmacro|%define e|m
+%macro m 1|db '%{1:1}',1|%endmacro|%define e|m e
+%macro m 1|db '%{-1:-1}',1|%endmacro|%define e|m e
+%macro m 1-*|db 1,%{1:-1}|%endmacro|%define e|m e
+%macro m 1-*|dw '%{1:-1}'|%endmacro|m
+%define a(q) [%[q]]|%defstr s a(1)|db s
+%define a(q) [5 %[q]]|%defstr s a(1)|db s
+%define a(q) [5%[q]]|%defstr s a(1)|db s
+%define a(q) [y%[q]]|%defstr s a(1)|db s
+%define a(q) [(%[q])q]|%defstr s a(1)|db s
+%define q r|%define a(q) [(%[q])q]|%defstr s a(1)|db s
+%define q r|%define a(r) [(%[q])r]|%defstr s a(1)|db s
+%define a(q) [%[q] ]|%defstr s a(1)|db s
+%define a(q) %[x q]|%defstr s a(1)|db s
+%define b(q) x %+ q|%defstr s b() y|db s
+%define b(q) x %+ q|%defstr s b()y|db s
+%define b(q) x %+q|%defstr s b()y|db s
+%define b(q) x%+q|%defstr s b()y|db s
+%define b(q) x%+ q|%defstr s b()y|db s
+%define b(q) x%+ q|%defstr s b() y|db s
+%define b(q) x%+q|%defstr s b() y|db s
+%define b(q) x%+q|%defstr s b()|db s
+%define b(q) %+q|%defstr s b()|db s
+%define b(q) %+ q|%defstr s b()|db s,1
+%define b(q) (%+ q)|%defstr s b()|db s,1
+%define b(q) (%+q)|%defstr s b()|db s,1
+%define b(q) (x%+ q)|%defstr s b()|db s,1
+%define b(q) (x%+q)|%defstr s b()|db s,1
+%define b(q) (x%+ q y)|%defstr s b()|db s,1
+%defstr s x %+ %null() y|db s
+%defstr s (x %+ %null())|db s
+%defstr s (x %+%null())|db s
+%defstr s (%+ %null())|db s
+%defstr s (%+%null())|db s
+%macro m 0-1|db 1,%{1:1}|%endmacro|m
+%macro m 0-1|db 1,%{1:-1}|%endmacro|m
+%macro m 0-2|db 1,%{1:2}|%endmacro|m 5
+%macro m 0-2|db 1,%{2:2}|%endmacro|m 5
+%macro m 0-2|db 1,%{2:3}|%endmacro|m 5
+%macro m 0-*|db 1,%{1:-1}|%endmacro|m
+%macro m 0-*|db 1,%{-1:-1}|%endmacro|m
+%macro m 1-*|db 1,%{1:-1}|%endmacro|m
+%macro m 0|db 1,%{1:-1}|%endmacro|m
+%define e|%defstr s x%+e|db s,1
+%define e|%defstr s x%+e y|db s,1
+%define e|%defstr s x %+e|db s,1
+%define e|%defstr s x%+ e|db s,1
+%define e|%defstr s x%+e e|db s,1
+%define e|%defstr s (x%+e)|db s,1
+%define e|%defstr s +%+e|db s,1
+%define e|%defstr s +%+ e|db s,1
+%define e|%defstr s 5%+e|db s,1
+%define e|%defstr s 'a'%+e|db s,1
+%define e|%xdefine s 5%+e|%defstr t (s)|db t,1
+%macro m 1|db %0|%endmacro|%define e|m %+e 
+%macro m 1|db %0|%endmacro|%define e|m %+ e 
+%macro m 1|db %0|%endmacro|%define e|m%+e e
+%macro m 1|db %0|%endmacro|%define e|m 5%+e
+%macro m 1|db %0|%endmacro|%define e|m %+e,
+%macro m 1|db %0|%endmacro|%define e()|m%+e()
+%macro m 1|db %0|%endmacro|m%+%null()
+%macro m 1|db %0|%endmacro|m%+ %null()
+%macro m 1|db %0|%endmacro|m %null()
+%macro m 1|db %0|%endmacro|m%null()
+%macro m 1|db %0|%endmacro|%define e|m%[e]
+%macro m 1|db %0|%endmacro|%define e|%define q m%+e|q
+%macro m 1|db %0|%endmacro|%define e|%define q m e|q
+%macro m 1|db %0|%endmacro|%define e|%define q m|q
+%macro m 1|db %0|%endmacro|%define e|%define q m|q e
+;lines bin
+;; spaces
+%define b|%xdefine e b %tok|%defstr s (e|db s
+%define b|%xdefine e b foo|%defstr s (e|db s
+%define b|%xdefine e b %foo|%defstr s (e|db s
+%define b|%xdefine e b 5|%defstr s (e|db s
+%define b|%xdefine e b +|%defstr s (e|db s
+%define b|%define e b %tok|%defstr s (e|db s
+%define b|%xdefine e b %tok x|%defstr s (e|db s
+%define e %tok|%defstr s ( e|db s
+%define b(,&q)q|%defstr s b(,%+ x)|db s
+%define b(,&q)q|%defstr s b(,x%+ y)|db s
+%define b(,&q)q|%defstr s b(,x %+ y)|db s
+%define b(,&q)q|%defstr s b(, %+ y)|db s
+%define b(,q)[q]|%defstr s b(,%+ y)|db s
+%define b(,q)[q]|%defstr s b(,x%+ y)|db s
+%defstr s (%+ x)|db s
+%defstr s x%+ y|db s
+%defstr s x%+ +|db s
+%defstr s +%+ x|db s
+%define e|%defstr s (e x)|db s
+%define e|%define b(,&q)q|%defstr s b(,e x)|db s
+%define g(&r)r|%defstr s g(%isidnu)|db s
+%define g(&r)r|%xdefine c g(%isidnu)|%defstr s c|db s
+%define g(a,&r)r|%xdefine c g( ,%isidnu)|%defstr s c|db s
+%define g(a,&r)r|%xdefine c g( ,u)|%defstr s c|db s
+%define g(a,!,&r)r|%xdefine c g(,,u)|%defstr s c|db s
+%define g(a,!,&r)r|%xdefine c g(() , ,u)|%defstr s c|db s
+%define g(a,!,&r)r|%defstr c g(() , ,u)|db c
+%define g(a,!,&r)r|%defstr c g(, ,u)|db c
+%define g(a,!q,&r)q r|%defstr c g(, ,u)|db c
+%define g(a,!q,&r)q r|%defstr c g(, 1,u)|db c
+%define g(a,!q,&r)q r|%defstr c g(,1 ,u)|db c
+%define g(a,!,&r)r|%defstr c g(() ,,u)|db c
+%define g(a,!q,&r)q r|%defstr c g(() ,,u)|db c
+%define g(a,!q,&r)q r|%defstr c g(() , ,u)|db c
+%define g(a,!q,&r)q r|%defstr c g(() ,1,u)|db c
+%define g(a,!q,&r)q r|%defstr c g(() , 1,u)|db c
+%define g(a,!q,&r)q r|%defstr c g(() , 1 ,u)|db c
+%define g(a,!q,&r)a q r|%defstr c g(2 , 1 ,u)|db c
+%define g(a,!q,&r)a q r|%defstr c g(2 ,,u)|db c
+%define g(a,!q,&r)a q r|%defstr c g(2 , ,u)|db c
+%define g(a,!q,&r)a[q]r|%defstr c g(2 , ,u)|db c
+%define g(a,!q,&r)a[q]r|%defstr c g(2 ,,u)|db c
+%define g(a,q,&r)a[q]r|%defstr c g(2 ,,u)|db c
+%define g(a,q,&r)a[q]r|%defstr c g(2 , ,u)|db c
+%define g(a,!q,r)a[q]r|%defstr c g(2 , ,u)|db c
+%define g(!a,!q,&r)a[q]r|%defstr c g(2 , ,u)|db c
+%define g(!a,q,&r)a[q]r|%defstr c g(2 , ,u)|db c
+%define g(a,!q,&r)a[q]r|%defstr c g( 2, ,u)|db c
+%define a(,q)%+ y q|%defstr s a(,a(,))|db s
+%define a(,q)%+ y q|%defstr s z a(,a(,))|db s
+%define a(,q)(%+ y q|%defstr s z a(,a(,))|db s
+%define a(,q)[%+ %+ y] q|%defstr s z a(,a(,))|db s
+%define a(,q)[x %+ (] q|%defstr s z a(,a(,))|db s
+%define a(,q)(y %+ [) q|%defstr s z a(,a(,))|db s
+%define a(,q)(5 %+ 5) q|%defstr s z a(,a(,))|db s
+%define a(,q)(5%q) q|%defstr s z a(,a(,))|db s
+%defstr s ( %+ y|db s
+%defstr s %+ y|db s
+%defstr s %+ %+ y|db s
+%define b(q)[q]|%defstr s b( %+ y )|db s
+db %isidn(a b , a , b)
+db %isidn(a b,a,b)
+db %isidn(a b, a , b)
+db %isidn(a ,a ,b)
+db %isidn(A,a,b)
+db %isidn(A b,a,b)
+db %isidni(A b,a,b)
+db %isidn(a b,c,b)
+db %isidn(a (b),a,b)
+db %isidn(a(b),a,b)
+db %isidn('s' b,'s',b)
+db %isidn('s' b,"s",b)
+db %isidn(,,a)
+db %isidn(,,,)
+db %isidn(,a)
+db %isidn(a b,a b,c)
+db %isidn(a b,a  b)
+db %isidn(a,)
+db %isidn(a b,)
+%ifidn a a,a ,|db 1|%endif
+%ifidn a,a,b|db 1|%else|db 2|%endif
+%ifidn ,,|db 1|%else|db 2|%endif
+%ifidn ,,a|db 1|%else|db 2|%endif
+%ifidn , ,|db 1|%else|db 2|%endif
+%ifidn a b , a , b|db 1|%else|db 2|%endif
+%ifidn a b,a|db 1|%else|db 2|%endif
+%ifidn a,a b|db 1|%else|db 2|%endif
+%define a(r) [r]|%defstr s a({} y)|db s
+%define a(r) [r]|%defstr s a({ y})|db s
+%define a(r) [r]|%defstr s a({ y })|db s
+%define a(r) [r]|%defstr s a({x} y)|db s
+%define a(r) [r]|%defstr s a({ } y)|db s
+%define a(r) [r]|%defstr s a({}y)|db s
+%define a(r) [r]|%defstr s a({ }y)|db s
+%define a(r) [r]|%defstr s a({}{} y)|db s
+%define a(r) [r]|%defstr s a({} {y})|db s
+%define a(r,q) [r-q]|%defstr s a({} ,y)|db s
+%define a(r,q) [r-q]|%defstr s a({ },y)|db s
+%define a(r,q) [r-q]|%defstr s a({x },y)|db s
+%define a(r,q) [r-q]|%defstr s a({x} ,y)|db s
+%define a(r,q) [r-q]|%defstr s a(,{} y)|db s
+%define a(r,q) [r-q]|%defstr s a(,{ }y)|db s
+%define a(&r,&q) [r-q]|%defstr s a({ } ,{ }y)|db s
+%define a(!&r) [r]|%defstr s a({ } y)|db s
+%defstr s%str|db s
+%defstr s%foo|db s
+%defstr s%isidn|db s
+%define s%str|%defstr t s|db t
+%macro mx 1|%defstr s%str|db s|%endmacro|mx 1
+%macro mx 0|%defstr s%str|db s|%endmacro|mx
+%macro mx 0|%defstr s%foo|db s|%endmacro|mx
+%macro mx 1|%defstr s%str|db s|%endmacro|%define b|mx%+b
+%macro mx 1|db 1|%endmacro|%define b|mx%+b
+%macro mx 1|db 1|%endmacro|%define b|mx b
+%macro mx 1|db 1|%endmacro|%define b|mx%+ b
+%macro mx 1|db 1|%endmacro|%define b|mx %+ b
+%macro mx 1|db 1|%endmacro|%define b|mx %+b
+%macro mx 1|db 1|%endmacro|mx%+
+%macro mx 1|db 1|%endmacro|mx %+
+%macro mx 0-1|db %0|%endmacro|mx%+
+%macro mx 0-1|db %0|%endmacro|mx %+
+%define a(r,q) [r-q]|%defstr s a({} {} ,y)|db s
+%define a(r,q) [r-q]|%defstr s a({}{ } ,y)|db s
+%define a(r,q) [r-q]|%defstr s a({} { } ,y)|db s
+%define a(r,q) [r-q]|%defstr s a({} { x} ,y)|db s
+%define a(r,q) [r-q]|%defstr s a({} { x},y)|db s
+%define a(r,q) [r-q]|%defstr s a({}{ x},y)|db s
+%define a(r,q) [r-q]|%defstr s a({{} x},y)|db s
+%define a(r,q) [r-q]|%defstr s a({ {} x},y)|db s
+%define a(r,q) [r-q]|%defstr s a({x }{} ,y)|db s
+%define a(r,q) [r-q]|%defstr s a({} () ,y)|db s
+;lines bin
+;; words that touch are expanded once more
+%define a(,q)y%isempty q|%defstr s a(,a(,))|db s
+%define a(,q)y q|%defstr s a(,a(,))|db s
+%define a(,q)y%foo q|%defstr s a(,a(,))|db s
+%define a(,q)%isempty q|%defstr s a(,a(,))|db s
+%define a z|%defstr s %isempty a|db s
+%define a z|%define b %isempty a|%defstr s b|db s
+%define a z|%define b %isempty|%defstr s b a|db s
+%define a z|%define b(q) %isempty q|%defstr s b(a)|db s
+%define a(q) z|%define b(q) %isempty q|%defstr s b(a(1))|db s
+%define a(q) %isempty z|%defstr s a(1) a(2)|db s
+%define a(q) %isempty q|%defstr s a(a(2))|db s
+%define a(q) y %isempty q|%defstr s a(a(2))|db s
+%define a(q) %isempty|%defstr s a(1) (2)|db s
+%define a(q) %isempty|%defstr s a(1)(2)|db s
+%define a(q) %isempty|%defstr s a(1)()|db s
+%define a x%strlen|%defstr s a()|db s
+%define a x%strlen|%defstr s a('b')|db s
+%define a x %strlen|%defstr s a('b')|db s
+%define a x%strlen()|%defstr s a|db s
+%defstr s x%strlen()|db s
+%defstr s %strlen()|db s
+%defstr s %strlen(a)|db s
+%define a 2 %strlen('abc'|db a
+%define a 2 %strlen('abc'|db a)
+%define a 2 %isempty(|db a
+%define a 2 %map(|db a
+%define a 2 %map(|%defstr s a|db s
+%define a 2 %map(|%defstr s %isempty(a)|db s
+%define a 2 %strlen('b'|%defstr s %isempty(a)|db s
+%define f(x) x|%define a 2 f(1|%defstr s %isempty(a)|db s
+%define f(x) x|%define a 2 f(1|%defstr s a|db s
+%define f(x) x|%define a 2 f(1|%defstr s a)|db s
+%define f(x) x|%defstr s f(1|db s
+%defstr s %strlen('a'|db s
+%defstr s 2 %strlen('a'|db s
+db 1, %strlen('a'
+db 1, %eval(1
+%define a(p,q) 1|%define a(p+) %map(a:(3),1)|db a(5)
+%define a(p,q) 1|%define a(p) a(p,2)|db a(5)
+%define a(p,q) 1|%define a(p+) a(p,2)|db a(5)
+%define a(p,q) 1|%define a(p) %map(a:(3),1)|db a(5)
+%define a(p+) 2|%define a(p,q) 1|db a(5,6)
+~said-once %define c %map(|%defstr s x%isempty(c)|db s
+%define c %map(|%defstr s x %isempty(c)|db s
+~said-once %define c %strlen(|%defstr s x%isempty(c)|db s
+%define c %strlen(|%defstr s %isempty(c)|db s
+~said-once %define c %strlen('a'|%defstr s x%isempty(c)|db s
+~said-once %define f(x) x|%define c f(|%defstr s x%isempty(c)|db s
+~said-once %define c %strlen(|%defstr s x%strlen(c)|db s
+%define c %strlen(|%defstr s x%tok('b')c|db s
+%defstr s x%isempty(%strlen()|db s
+%defstr s x%strlen(|db s
+%define f(x) x|%defstr s x%isempty(f()|db s
+~said-once %defstr s x%isidn()|db s
+%defstr s x %isidn()|db s
+~said-once %defstr s x%isidn(a a,a ,)|db s
+%defstr s x%eval(1/0)|db s
+%defstr s x%eval()|db s
+~said-once %define y x%isidn()|%defstr s y|db s
+~said-once %xdefine s x%isidn()
+~said-once %define s x%isidn()|s:
+~said-once x%isidn():
+db x%isidn()
+x%strlen(: db 1
+x%eval(1/0): db 1
+%defstr s 5%isidn()|db s
+%defstr s +%isidn()|db s
+~said-once %defstr s a%+b %isidn()|db s
+~said-once %defstr s %isidn() a%+b|db s
+%defstr s %strlen( a%+b|db s
+db %strlen( 1%+2
+db 1%+2, %isidn()
+db 1%+2, %substr(1)
+db 1%+2, %eval(1/0)
+db 1%+2, %map(zz,1)
+db 1%+2, %cond()
+%define a(,q)y%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)y%5 q|%defstr s a(,a(,))|db s
+%define a(,q)y5 q|%defstr s a(,a(,))|db s
+%define a(,q)yz q|%defstr s a(,a(,))|db s
+%define a(,q)y's' q|%defstr s a(,a(,))|db s
+%define a(,q)y( q|%defstr s a(,a(,))|db s
+%define a(,q)y$ q|%defstr s a(,a(,))|db s
+%define a(,q)y$$ q|%defstr s a(,a(,))|db s
+%define a(,q)y%$c q|%defstr s a(,a(,))|db s
+%define a(,q)y1.5 q|%defstr s a(,a(,))|db s
+%define a(,q)y+ q|%defstr s a(,a(,))|db s
+%define a(,q)y%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)y% q|%defstr s a(,a(,))|db s
+%define a(,q)y%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)5%foo q|%defstr s a(,a(,))|db s
+%define a(,q)5%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)5%5 q|%defstr s a(,a(,))|db s
+%define a(,q)55 q|%defstr s a(,a(,))|db s
+%define a(,q)5z q|%defstr s a(,a(,))|db s
+%define a(,q)5's' q|%defstr s a(,a(,))|db s
+%define a(,q)5( q|%defstr s a(,a(,))|db s
+%define a(,q)5$ q|%defstr s a(,a(,))|db s
+%define a(,q)5$$ q|%defstr s a(,a(,))|db s
+%define a(,q)5%$c q|%defstr s a(,a(,))|db s
+%define a(,q)51.5 q|%defstr s a(,a(,))|db s
+%define a(,q)5+ q|%defstr s a(,a(,))|db s
+%define a(,q)5%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)5% q|%defstr s a(,a(,))|db s
+%define a(,q)5%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)0x5%foo q|%defstr s a(,a(,))|db s
+%define a(,q)0x5%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)0x5%5 q|%defstr s a(,a(,))|db s
+%define a(,q)0x55 q|%defstr s a(,a(,))|db s
+%define a(,q)0x5z q|%defstr s a(,a(,))|db s
+%define a(,q)0x5's' q|%defstr s a(,a(,))|db s
+%define a(,q)0x5( q|%defstr s a(,a(,))|db s
+%define a(,q)0x5$ q|%defstr s a(,a(,))|db s
+%define a(,q)0x5$$ q|%defstr s a(,a(,))|db s
+%define a(,q)0x5%$c q|%defstr s a(,a(,))|db s
+%define a(,q)0x51.5 q|%defstr s a(,a(,))|db s
+%define a(,q)0x5+ q|%defstr s a(,a(,))|db s
+%define a(,q)0x5%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)0x5% q|%defstr s a(,a(,))|db s
+%define a(,q)0x5%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)'s'%foo q|%defstr s a(,a(,))|db s
+%define a(,q)'s'%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)'s'%5 q|%defstr s a(,a(,))|db s
+%define a(,q)'s'5 q|%defstr s a(,a(,))|db s
+%define a(,q)'s'z q|%defstr s a(,a(,))|db s
+%define a(,q)'s''s' q|%defstr s a(,a(,))|db s
+%define a(,q)'s'( q|%defstr s a(,a(,))|db s
+%define a(,q)'s'$ q|%defstr s a(,a(,))|db s
+%define a(,q)'s'$$ q|%defstr s a(,a(,))|db s
+%define a(,q)'s'%$c q|%defstr s a(,a(,))|db s
+%define a(,q)'s'1.5 q|%defstr s a(,a(,))|db s
+%define a(,q)'s'+ q|%defstr s a(,a(,))|db s
+%define a(,q)'s'%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)'s'% q|%defstr s a(,a(,))|db s
+%define a(,q)'s'%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)%foo%foo q|%defstr s a(,a(,))|db s
+%define a(,q)%foo%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)%foo%5 q|%defstr s a(,a(,))|db s
+%define a(,q)%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)%fooz q|%defstr s a(,a(,))|db s
+%define a(,q)%foo's' q|%defstr s a(,a(,))|db s
+%define a(,q)%foo( q|%defstr s a(,a(,))|db s
+%define a(,q)%foo$ q|%defstr s a(,a(,))|db s
+%define a(,q)%foo$$ q|%defstr s a(,a(,))|db s
+%define a(,q)%foo%$c q|%defstr s a(,a(,))|db s
+%define a(,q)%foo1.5 q|%defstr s a(,a(,))|db s
+%define a(,q)%foo+ q|%defstr s a(,a(,))|db s
+%define a(,q)%foo%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)%foo% q|%defstr s a(,a(,))|db s
+%define a(,q)%foo%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)$%foo q|%defstr s a(,a(,))|db s
+%define a(,q)$%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)$%5 q|%defstr s a(,a(,))|db s
+%define a(,q)$5 q|%defstr s a(,a(,))|db s
+%define a(,q)$z q|%defstr s a(,a(,))|db s
+%define a(,q)$'s' q|%defstr s a(,a(,))|db s
+%define a(,q)$( q|%defstr s a(,a(,))|db s
+%define a(,q)$$ q|%defstr s a(,a(,))|db s
+%define a(,q)$$$ q|%defstr s a(,a(,))|db s
+%define a(,q)$%$c q|%defstr s a(,a(,))|db s
+%define a(,q)$1.5 q|%defstr s a(,a(,))|db s
+%define a(,q)$+ q|%defstr s a(,a(,))|db s
+%define a(,q)$%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)$% q|%defstr s a(,a(,))|db s
+%define a(,q)$%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)$$%foo q|%defstr s a(,a(,))|db s
+%define a(,q)$$%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)$$%5 q|%defstr s a(,a(,))|db s
+%define a(,q)$$5 q|%defstr s a(,a(,))|db s
+%define a(,q)$$z q|%defstr s a(,a(,))|db s
+%define a(,q)$$'s' q|%defstr s a(,a(,))|db s
+%define a(,q)$$( q|%defstr s a(,a(,))|db s
+%define a(,q)$$$$ q|%defstr s a(,a(,))|db s
+%define a(,q)$$%$c q|%defstr s a(,a(,))|db s
+%define a(,q)$$1.5 q|%defstr s a(,a(,))|db s
+%define a(,q)$$+ q|%defstr s a(,a(,))|db s
+%define a(,q)$$%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)$$% q|%defstr s a(,a(,))|db s
+%define a(,q)$$%%foo q|%defstr s a(,a(,))|db s
+%define a(,q))%foo q|%defstr s a(,a(,))|db s
+%define a(,q))%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q))%5 q|%defstr s a(,a(,))|db s
+%define a(,q))5 q|%defstr s a(,a(,))|db s
+%define a(,q))z q|%defstr s a(,a(,))|db s
+%define a(,q))'s' q|%defstr s a(,a(,))|db s
+%define a(,q))( q|%defstr s a(,a(,))|db s
+%define a(,q))$ q|%defstr s a(,a(,))|db s
+%define a(,q))$$ q|%defstr s a(,a(,))|db s
+%define a(,q))%$c q|%defstr s a(,a(,))|db s
+%define a(,q))1.5 q|%defstr s a(,a(,))|db s
+%define a(,q))+ q|%defstr s a(,a(,))|db s
+%define a(,q))%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q))% q|%defstr s a(,a(,))|db s
+%define a(,q))%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)]%foo q|%defstr s a(,a(,))|db s
+%define a(,q)]%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)]%5 q|%defstr s a(,a(,))|db s
+%define a(,q)]5 q|%defstr s a(,a(,))|db s
+%define a(,q)]z q|%defstr s a(,a(,))|db s
+%define a(,q)]'s' q|%defstr s a(,a(,))|db s
+%define a(,q)]( q|%defstr s a(,a(,))|db s
+%define a(,q)]$ q|%defstr s a(,a(,))|db s
+%define a(,q)]$$ q|%defstr s a(,a(,))|db s
+%define a(,q)]%$c q|%defstr s a(,a(,))|db s
+%define a(,q)]1.5 q|%defstr s a(,a(,))|db s
+%define a(,q)]+ q|%defstr s a(,a(,))|db s
+%define a(,q)]%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)]% q|%defstr s a(,a(,))|db s
+%define a(,q)]%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)+%foo q|%defstr s a(,a(,))|db s
+%define a(,q)+%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)+%5 q|%defstr s a(,a(,))|db s
+%define a(,q)+5 q|%defstr s a(,a(,))|db s
+%define a(,q)+z q|%defstr s a(,a(,))|db s
+%define a(,q)+'s' q|%defstr s a(,a(,))|db s
+%define a(,q)+( q|%defstr s a(,a(,))|db s
+%define a(,q)+$ q|%defstr s a(,a(,))|db s
+%define a(,q)+$$ q|%defstr s a(,a(,))|db s
+%define a(,q)+%$c q|%defstr s a(,a(,))|db s
+%define a(,q)+1.5 q|%defstr s a(,a(,))|db s
+%define a(,q)++ q|%defstr s a(,a(,))|db s
+%define a(,q)+%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)+% q|%defstr s a(,a(,))|db s
+%define a(,q)+%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)1.5%foo q|%defstr s a(,a(,))|db s
+%define a(,q)1.5%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)1.5%5 q|%defstr s a(,a(,))|db s
+%define a(,q)1.55 q|%defstr s a(,a(,))|db s
+%define a(,q)1.5z q|%defstr s a(,a(,))|db s
+%define a(,q)1.5's' q|%defstr s a(,a(,))|db s
+%define a(,q)1.5( q|%defstr s a(,a(,))|db s
+%define a(,q)1.5$ q|%defstr s a(,a(,))|db s
+%define a(,q)1.5$$ q|%defstr s a(,a(,))|db s
+%define a(,q)1.5%$c q|%defstr s a(,a(,))|db s
+%define a(,q)1.51.5 q|%defstr s a(,a(,))|db s
+%define a(,q)1.5+ q|%defstr s a(,a(,))|db s
+%define a(,q)1.5%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)1.5% q|%defstr s a(,a(,))|db s
+%define a(,q)1.5%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)$y%foo q|%defstr s a(,a(,))|db s
+%define a(,q)$y%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)$y%5 q|%defstr s a(,a(,))|db s
+%define a(,q)$y5 q|%defstr s a(,a(,))|db s
+%define a(,q)$yz q|%defstr s a(,a(,))|db s
+%define a(,q)$y's' q|%defstr s a(,a(,))|db s
+%define a(,q)$y( q|%defstr s a(,a(,))|db s
+%define a(,q)$y$ q|%defstr s a(,a(,))|db s
+%define a(,q)$y$$ q|%defstr s a(,a(,))|db s
+%define a(,q)$y%$c q|%defstr s a(,a(,))|db s
+%define a(,q)$y1.5 q|%defstr s a(,a(,))|db s
+%define a(,q)$y+ q|%defstr s a(,a(,))|db s
+%define a(,q)$y%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)$y% q|%defstr s a(,a(,))|db s
+%define a(,q)$y%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)%$y%foo q|%defstr s a(,a(,))|db s
+%define a(,q)%$y%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)%$y%5 q|%defstr s a(,a(,))|db s
+%define a(,q)%$y5 q|%defstr s a(,a(,))|db s
+%define a(,q)%$yz q|%defstr s a(,a(,))|db s
+%define a(,q)%$y's' q|%defstr s a(,a(,))|db s
+%define a(,q)%$y( q|%defstr s a(,a(,))|db s
+%define a(,q)%$y$ q|%defstr s a(,a(,))|db s
+%define a(,q)%$y$$ q|%defstr s a(,a(,))|db s
+%define a(,q)%$y%$c q|%defstr s a(,a(,))|db s
+%define a(,q)%$y1.5 q|%defstr s a(,a(,))|db s
+%define a(,q)%$y+ q|%defstr s a(,a(,))|db s
+%define a(,q)%$y%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)%$y% q|%defstr s a(,a(,))|db s
+%define a(,q)%$y%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)@@%foo q|%defstr s a(,a(,))|db s
+%define a(,q)@@%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)@@%5 q|%defstr s a(,a(,))|db s
+%define a(,q)@@5 q|%defstr s a(,a(,))|db s
+%define a(,q)@@z q|%defstr s a(,a(,))|db s
+%define a(,q)@@'s' q|%defstr s a(,a(,))|db s
+%define a(,q)@@( q|%defstr s a(,a(,))|db s
+%define a(,q)@@$ q|%defstr s a(,a(,))|db s
+%define a(,q)@@$$ q|%defstr s a(,a(,))|db s
+%define a(,q)@@%$c q|%defstr s a(,a(,))|db s
+%define a(,q)@@1.5 q|%defstr s a(,a(,))|db s
+%define a(,q)@@+ q|%defstr s a(,a(,))|db s
+%define a(,q)@@%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)@@% q|%defstr s a(,a(,))|db s
+%define a(,q)@@%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)..@y%foo q|%defstr s a(,a(,))|db s
+%define a(,q)..@y%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)..@y%5 q|%defstr s a(,a(,))|db s
+%define a(,q)..@y5 q|%defstr s a(,a(,))|db s
+%define a(,q)..@yz q|%defstr s a(,a(,))|db s
+%define a(,q)..@y's' q|%defstr s a(,a(,))|db s
+%define a(,q)..@y( q|%defstr s a(,a(,))|db s
+%define a(,q)..@y$ q|%defstr s a(,a(,))|db s
+%define a(,q)..@y$$ q|%defstr s a(,a(,))|db s
+%define a(,q)..@y%$c q|%defstr s a(,a(,))|db s
+%define a(,q)..@y1.5 q|%defstr s a(,a(,))|db s
+%define a(,q)..@y+ q|%defstr s a(,a(,))|db s
+%define a(,q)..@y%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)..@y% q|%defstr s a(,a(,))|db s
+%define a(,q)..@y%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)"s"%foo q|%defstr s a(,a(,))|db s
+%define a(,q)"s"%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)"s"%5 q|%defstr s a(,a(,))|db s
+%define a(,q)"s"5 q|%defstr s a(,a(,))|db s
+%define a(,q)"s"z q|%defstr s a(,a(,))|db s
+%define a(,q)"s"'s' q|%defstr s a(,a(,))|db s
+%define a(,q)"s"( q|%defstr s a(,a(,))|db s
+%define a(,q)"s"$ q|%defstr s a(,a(,))|db s
+%define a(,q)"s"$$ q|%defstr s a(,a(,))|db s
+%define a(,q)"s"%$c q|%defstr s a(,a(,))|db s
+%define a(,q)"s"1.5 q|%defstr s a(,a(,))|db s
+%define a(,q)"s"+ q|%defstr s a(,a(,))|db s
+%define a(,q)"s"%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)"s"% q|%defstr s a(,a(,))|db s
+%define a(,q)"s"%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)`s`%foo q|%defstr s a(,a(,))|db s
+%define a(,q)`s`%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)`s`%5 q|%defstr s a(,a(,))|db s
+%define a(,q)`s`5 q|%defstr s a(,a(,))|db s
+%define a(,q)`s`z q|%defstr s a(,a(,))|db s
+%define a(,q)`s`'s' q|%defstr s a(,a(,))|db s
+%define a(,q)`s`( q|%defstr s a(,a(,))|db s
+%define a(,q)`s`$ q|%defstr s a(,a(,))|db s
+%define a(,q)`s`$$ q|%defstr s a(,a(,))|db s
+%define a(,q)`s`%$c q|%defstr s a(,a(,))|db s
+%define a(,q)`s`1.5 q|%defstr s a(,a(,))|db s
+%define a(,q)`s`+ q|%defstr s a(,a(,))|db s
+%define a(,q)`s`%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)`s`% q|%defstr s a(,a(,))|db s
+%define a(,q)`s`%%foo q|%defstr s a(,a(,))|db s
+%define a(,q){%foo q|%defstr s a(,a(,))|db s
+%define a(,q){%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q){%5 q|%defstr s a(,a(,))|db s
+%define a(,q){5 q|%defstr s a(,a(,))|db s
+%define a(,q){z q|%defstr s a(,a(,))|db s
+%define a(,q){'s' q|%defstr s a(,a(,))|db s
+%define a(,q){( q|%defstr s a(,a(,))|db s
+%define a(,q){$ q|%defstr s a(,a(,))|db s
+%define a(,q){$$ q|%defstr s a(,a(,))|db s
+%define a(,q){%$c q|%defstr s a(,a(,))|db s
+%define a(,q){1.5 q|%defstr s a(,a(,))|db s
+%define a(,q){+ q|%defstr s a(,a(,))|db s
+%define a(,q){%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q){% q|%defstr s a(,a(,))|db s
+%define a(,q){%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)5z%foo q|%defstr s a(,a(,))|db s
+%define a(,q)5z%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)5z%5 q|%defstr s a(,a(,))|db s
+%define a(,q)5z5 q|%defstr s a(,a(,))|db s
+%define a(,q)5zz q|%defstr s a(,a(,))|db s
+%define a(,q)5z's' q|%defstr s a(,a(,))|db s
+%define a(,q)5z( q|%defstr s a(,a(,))|db s
+%define a(,q)5z$ q|%defstr s a(,a(,))|db s
+%define a(,q)5z$$ q|%defstr s a(,a(,))|db s
+%define a(,q)5z%$c q|%defstr s a(,a(,))|db s
+%define a(,q)5z1.5 q|%defstr s a(,a(,))|db s
+%define a(,q)5z+ q|%defstr s a(,a(,))|db s
+%define a(,q)5z%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)5z% q|%defstr s a(,a(,))|db s
+%define a(,q)5z%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)%%%foo q|%defstr s a(,a(,))|db s
+%define a(,q)%%%foo5 q|%defstr s a(,a(,))|db s
+%define a(,q)%%%5 q|%defstr s a(,a(,))|db s
+%define a(,q)%%5 q|%defstr s a(,a(,))|db s
+%define a(,q)%%z q|%defstr s a(,a(,))|db s
+%define a(,q)%%'s' q|%defstr s a(,a(,))|db s
+%define a(,q)%%( q|%defstr s a(,a(,))|db s
+%define a(,q)%%$ q|%defstr s a(,a(,))|db s
+%define a(,q)%%$$ q|%defstr s a(,a(,))|db s
+%define a(,q)%%%$c q|%defstr s a(,a(,))|db s
+%define a(,q)%%1.5 q|%defstr s a(,a(,))|db s
+%define a(,q)%%+ q|%defstr s a(,a(,))|db s
+%define a(,q)%%%{foo} q|%defstr s a(,a(,))|db s
+%define a(,q)%%% q|%defstr s a(,a(,))|db s
+%define a(,q)%%%%foo q|%defstr s a(,a(,))|db s
+%define f(x) x|%define a(,q)q|%defstr s ya(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s ye%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z y a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z ya(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s 5a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s 5e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z 5 a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z 5a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s 0x5a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s 0x5e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z 0x5 a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z 0x5a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s 's'a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s 's'e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z 's' a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z 's'a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s %fooa(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s %fooe%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z %foo a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z %fooa(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s $a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s $e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z $ a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z $a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s $$a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s $$e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z $$ a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z $$a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s )a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s )e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z ) a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z )a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s ]a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s ]e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z ] a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z ]a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s +a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s +e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z + a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z +a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s 1.5a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s 1.5e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z 1.5 a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z 1.5a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s $ya(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s $ye%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z $y a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z $ya(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s @@a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s @@e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z @@ a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z @@a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s 5za(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s 5ze%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z 5z a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z 5za(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s %strlen()a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s %strlen()e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z %strlen() a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z %strlen()a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s f(5)a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s f(5)e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z f(5) a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z f(5)a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s f(y)a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s f(y)e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z f(y) a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s f(0x5)a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s f(0x5)e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z f(0x5) a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z f(0x5)a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s f(5h)a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s f(5h)e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z f(5h) a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z f(5h)a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s f('s')a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s f('s')e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z f('s') a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z f('s')a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s f(1.5)a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s f(1.5)e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z f(1.5) a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z f(1.5)a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s f()a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s f()e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z f() a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z f()a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s f(5 )a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s f(5 )e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z f(5 ) a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z f(5 )a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s f(+)a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s f(+)e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z f(+) a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z f(+)a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s f(eax)a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s f(eax)e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z f(eax) a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s f(1e5)a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s f(1e5)e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z f(1e5) a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z f(1e5)a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s f(0x)a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s f(0x)e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z f(0x) a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z f(0x)a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%defstr s f(5z)a(,a(,7))|db s
+%define f(x) x|%define e|%define a(,q)q|%defstr s f(5z)e%[e]a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%define z z f(5z) a(,a(,7))|%defstr s z|db s
+%define f(x) x|%define a(,q)q|%define z z f(5z)a(,a(,7))|%defstr s z|db s
+%define f(x) x|db f(5)h
+%define f(x) x|db f(5)f(h)
+%define f(x) x|db f(0x)5
+%define f(x) x|db f(0)x5
+%define f(x) x|dd f(1.5)e3
+%define f(x) x|dd f(1).5
+%define f(x) x|dd f(1.)5
+%define f(x) x|dd f(1e)5
+%define f(x) x|db 0 %+ b1
+%define f(x) x|db f(5) %+ h
+%define f(x) x|db f(1)2h
+%define f(x) x|db f(0)12h
+%define f(x) x|db f(0)a2h
+%define f(x) x|db f(0)a2h%+
+%define f(x) x|%defstr s 1 %+ 2 f(5)h|db s
+%define f(x) x|%define h 7|%defstr s 1 %+ 2 f(5)f(h)|db s
+%define f(x) x|%define a(,q)q|%defstr s 1 %+ 2 f(5)a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%defstr s 1 %+ 2 f(0x5)a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%defstr s 1 %+ 2 f(1.5)a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%defstr s 1 %+ 2 f(y)a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%defstr s 1 %+ 2 f(eax)a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%defstr s 1 %+ 2 f($)a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%defstr s 1 %+ 2 f(@@)a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%defstr s 1 %+ 2 f(%foo)a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%defstr s 1 %+ 2 f($y)a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%defstr s 1 %+ 2 f('s')a(,a(,7))|db s
+%define f(x) x|%define a(,q)q|%defstr s 1 %+ 2 f(5h)a(,a(,7))|db s
+%define f(x) x|%define a 7|%defstr s 1 %+ 2 f(5h)f(a)|db s
+%define f(x) x|%define ya 7|%defstr s 1 %+ 2 f(y)f(a)|db s
+%define f(x) x|%define ya 7|%defstr s f(y)f(a)|db s
+%define e|%defstr s (%[e])|db s
+%define e|%defstr s (%[e]x)|db s
+%define e|%defstr s x%[e]y|db s
+%define e|%defstr s %[e]y|db s
+%define e|%defstr s y%[e]|db s
+%define e|%defstr s y%[]z|db s
+%define e|%define z a%[e]b|%defstr s z|db s
+%define e|%macro m 1|%defstr s %1%[e]%1|db s|%endmacro|m q
+%define e|%macro m%[e]x 1|db 1|%endmacro|m x
+%define e|mo%[e]v al, 1
+%define e|m%[e]:
+%define e|a%[e]b: dw a%[e]b
+;lines bin
+;; %[ ] that comes to nothing
+%define e|%defstr s %[x e]y|db s
+%define e|%defstr s %[e x]y|db s
+%define e|%defstr s a%[e x]y|db s
+%define e|%defstr s a%[e x e]y|db s
+%define e|%defstr s a%[ x ]y|db s
+%define e|%defstr s a%[ ]y|db s
+%define e|%defstr s a%[%[e]]y|db s
+%define e|%defstr s a %[e] y|db s
+%define e|%defstr s %[e]|db s, 1
+%define e|%defstr s %[e]%[e]x|db s, 1
+%define e|%defstr s a%[%null()]y|db s
+%define e|%defstr s a%[%null(1) ]y|db s
+%define e|%defstr s a%[%null(1)]%[%null(1)]y|db s
+%define e|%xdefine s a%[e]b|%defstr t s|db t
+%define e|%define s %[e]b|%defstr t (s|db t
+%define f(x) [x]|%define e|%defstr t f(%[e]b)|db t
+%define f(&x) [x]|%define e|%defstr t f(%[e]b)|db t
+%define e|%ifidn a%[e]b,ab|db 1|%else|db 2|%endif
+%define e|%macro m 1-*|%defstr s %1|db s|%endmacro|m %[e]b
+%define e|%macro m 1-*|%defstr s %1|db s, %0|%endmacro|m %[e]
+%define e|%macro m 1-*|%defstr s %1|db s, %0|%endmacro|m %[e],
+%define e|db 1 %[e]
+%define e|db 1, %[e] 2
+%define e|db 1 %[e]+ 2
+%define e|x%[e]: db x
+%define e|%[e]x: db x
+%define e|%[e]%define z 1|db z
+%define e|%[e]db 1
+%define e|%[e]
+%define e|%strcat s 'a'%[e]'b'|db s
+%define e|%strcat s 'a'%[e]|db s
+%define e|%defstr s 5%[e]h|db s
+;lines bin
+;; %%1, %$1 and %+1
+db 7 %%5
+db 7%%5
+db 7 %% 5
+db 7 %%(5)
+%macro m 0|db 7 %%5|%endmacro|m
+%macro m 0|db 7 %% 5|%endmacro|m
+%macro m 0|%%5: db 7|%endmacro|m
+%macro m 0|%%1a: dw %%1a|%endmacro|m|m
+%macro m 0|%%1: jmp %%2|%%2: jmp %%1|%endmacro|m|m
+%macro m 0|%%$: db 7|%endmacro|m
+%macro m 0|%%$x: db 7|%endmacro|m
+%macro m 0|%%~x: db 7|%endmacro|m
+%macro m 0|%%#x: db 7|%endmacro|m
+%macro m 0|%{%5}: db 7|%endmacro|m
+%macro m 0|%{%$x}: db 7|%endmacro|m
+%macro m 1|db 7 %%%1|%endmacro|m 5
+%define q 7 %%5|db q
+%push c|%$5: dw %$5
+%push c|%$~: dw %$~
+%push c|%$#a: dw %$#a
+%push c|%push d|%$$5: dw %$$5
+%push c|%{$5}: dw %{$5}
+%push c|%assign %$1 5|db %$1
+%macro m 1|%push c|%$%1: dw %$%1|%$%1x: dw %$%1x|%endmacro|m 5
+%macro m 1|%%{1}: db 7|%endmacro|m 5
+%define e|%[e]%if 1|db 1|%else|db 2|%endif
+%define e|%[e]%if 0|db 1|%else|db 2|%endif
+%define e|%[e]%strlen('abc') db 2
+%macro mx 1|j%+1 x|%endmacro|x: mx CXZ
+%macro mx 1|j%+1 x|%endmacro|x: mx ecxz
+%macro mx 1|j%-1 x|%endmacro|x: mx ecxz
+%macro mx 1|%defstr s %+1 %-1|db s|%endmacro|mx NZ
+%macro mx 1|%defstr s %+1 %-1|db s|%endmacro|mx nAE
+%macro mx 1|%defstr s %+1|db s|%endmacro|mx 's'
+%macro mx 1|j%+1 x|%endmacro|x: mx $z
+%macro mx 1|j%+1 x|%endmacro|x: mx z 1
+%macro m 1|%push c|%$%1: dw %$%1|%$%1x: dw %$%1x|%endmacro|m foo
+%macro m 1|%push c|%$%1x: dw %$%1x|%endmacro|m foo
+%macro m 1|%push c|%$a%1: dw %$a%1|%endmacro|m foo
+%macro m 1|%push c|%$a%1: dw %$a%1|%endmacro|m 5
+%macro m 1|%push c|%${1}: db 1|%endmacro|m 5
+%macro m 1|%push c|%${1}: db 1|%endmacro|m foo
+%macro m 1|%%a%1: dw %%a%1|%endmacro|m foo
+%macro m 1|%%a%1: dw %%a%1|%endmacro|m 5
+;lines bin
+;; macros without an end
+~endless-macro %define a x%+b (a)|%defstr s x a|db s
+~endless-macro %push|%define a a%$v b|%defstr s x a|db s
+~endless-macro %define a x%+b a|%define q a a a|%defstr s x q|db s

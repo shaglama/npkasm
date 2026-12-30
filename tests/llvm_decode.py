@@ -84,7 +84,7 @@ def address(text):
 
 
 NUMBER = re.compile(r"^-?(0x[0-9a-f]+|\d+)$")
-HINTS = re.compile(r"\{(evex|vex|vex2|vex3|rex2|rex|nf|load|store|disp8|disp32)\}")
+HINTS = re.compile(r"\{(evex|vex|vex2|vex3|rex2|rex|nf|zu|load|store|disp8|disp32)\}")
 PREFIXES = re.compile(r"^\s*((lock|rep|repe|repne|data16|data32|addr32|addr16|a16|a32|o16|o32|o64|[c-gs]s|bnd|xacquire|xrelease|"
                       r"notrack|rex64)\s+)+")
 
@@ -97,11 +97,13 @@ UNLIKE = re.compile(r"^(t2rpntlvw\w+|v4fn?madds[sd]|v4fn?maddps|hreset|jmp|call|
 HALVED = re.compile(r"^vcvt(?:t?ph2\w+|\w+2ph\w*|\w+2bf8s?|\w+2hf8s?|pd2\w+|qq2\w+|uqq2\w+)$")
 
 
-def read_line(text):
+def read_line(text_in):
     """What a line says: its name, registers, address with its size, {decorations} and numbers."""
-    text = HINTS.sub(" ", text.lower().split("#")[0].replace("\t", " ")).strip()
+    text = HINTS.sub(" ", text_in.lower().split("#")[0].replace("\t", " ")).strip()
     name, _, rest = PREFIXES.sub("", text).strip().partition(" ")
     line = dict(name=name, text=text, regs=set(), mem=None, size=0, marks=set(), numbers=[])
+    if re.search(r"\{zu\}", text_in, re.I) and re.match(r"set|imul", name) or re.match(r"(?:set|imul)zu", name):
+        line["marks"].add("zu")
     flags = re.search(r"\{dfv=([a-z,]*)\}", rest)
     if flags:
         line["marks"].add("dfv=" + ",".join(sorted(filter(None, flags[1].split(",")))))
@@ -122,6 +124,8 @@ def read_line(text):
             line["numbers"].append(int(op, 0))
         elif op:
             line["regs"].add(op)
+    if name.startswith("imul") and not line["numbers"]:
+        line["marks"].discard("zu")         # these clear the register by themselves
     return line
 
 
@@ -232,7 +236,9 @@ def differs(ours, theirs, bits):
             return "the displacement"
         if a[0] and b[0] and a[0] != b[0]:
             return "the segment"
-        if ours["name"] in CHOOSES and ours["size"] and theirs["size"] and ours["size"] != theirs["size"]:
+        # movd's xmm forms take any size word, and are always for four bytes.
+        free = ours["name"] == "movd" and any(r.startswith("xmm") for r in ours["regs"])
+        if ours["name"] in CHOOSES and not free and ours["size"] and theirs["size"] and ours["size"] != theirs["size"]:
             return "the address's size"
     name = (lambda r: re.sub(r"^[xyz]mm", "mm", number(r))) if HALVED.match(ours["name"]) else number
     if ours["name"].startswith("vp2intersect"):

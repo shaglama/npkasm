@@ -24,6 +24,7 @@ use "../source/diag.npk".*;
 use "../source/clock.npk".*;
 use "../lex/lexer.npk".*;
 use "../lex/reg_keywords.npk".*;
+use "../lex/keywords.npk".*;
 use "../parse/expr.npk".*;
 use "./expr_eval.npk".*;
 use "./functions.npk".*;
@@ -41,16 +42,56 @@ func:takes_tail = bool(TokKind:k) never fails {
     pass (raw is_wordy(k)) || k == TokKind.CtxRef || k == TokKind.CtxParentRef || k == TokKind.MacroLocal;
 };
 
+// Whether `t` goes on a name it stands right behind: y$ and y? are names too.
+func:is_tail_sign = bool(Session->:s, Tok:t) never fails {
+    TokKind:k = t.kind;
+    pass k == TokKind.Dollar || k == TokKind.DblDollar || k == TokKind.Question || k == TokKind.Tilde ||
+         (k == TokKind.Bad && t.text_len > 0i64 && s.text[t.text_off] == 35u8);
+};
+
+// Whether two operators can be one when nothing stands between them.
+func:is_sign = bool(TokKind:k) never fails {
+    pass k == TokKind.Lt || k == TokKind.Le || k == TokKind.Gt || k == TokKind.Ge || k == TokKind.Assign || k == TokKind.EqCmp ||
+         k == TokKind.NeCmp || k == TokKind.Bang || k == TokKind.Amp || k == TokKind.Pipe || k == TokKind.Caret ||
+         k == TokKind.Slash || k == TokKind.Mod || k == TokKind.Shl || k == TokKind.ShrL || k == TokKind.Dollar;
+};
+
 // Puts `t` at the end of `dst`, or into its last token when they stand
-// glued together there: after a substitution or a splice, foo%1 is one name.
+// glued together there and a parameter or a %[ ] made the seam: a name with
+// a word, foo%1, and a number with a number, 1%1. A number and a name stay
+// two tokens for now, as in NASM: `settle` joins them once the line is done.
 pub func:push_glued = NIL(Session->:s, List<Tok>->:dst, int64:floor, Tok:t) never fails {
     int64:n = (<-dst).count;
-    if (n > floor && !t.space_before && (raw is_wordy(t.kind)) && !t.escaped &&
-        (raw takes_tail((<-dst)[n - 1i64].kind))) {
-        (<-dst)[n - 1i64] = raw joined_word(s, (<-dst)[n - 1i64], t);
+    if (n <= floor || t.space_before) { drop list_push(dst, t); pass NIL; }
+    Tok:last = (<-dst)[n - 1i64];
+    bool:word = raw is_wordy(t.kind);
+    bool:name = (raw is_name_tok(last) || last.kind == TokKind.MacroLocal) && last.text_len > 0i64;     // %$%1 is no name
+    bool:digits = word && !name && t.kind != TokKind.Ident && t.kind != TokKind.Reg && (raw is_wordy(last.kind)) &&
+                  s.text[last.text_off + last.text_len - 1i64] != 46u8;
+    // A %$name that's a macro is expanded first, and then joined.
+    if (name && (raw is_ctx(last)) && raw is_macro_here(s, last)) { name = false; }
+    if ((name && word || digits) && !t.escaped && !last.escaped) {
+        (<-dst)[n - 1i64] = raw joined_word(s, last, t);
         pass NIL;
     }
+    if (name && (word || raw is_tail_sign(s, t)) || digits) {
+        drop list_truncate(dst, n - 1i64);
+        drop read_again(s, dst, last, t);
+        pass NIL;
+    }
+    s.seams = true;
     drop list_push(dst, t);
+    pass NIL;
+};
+
+// Two tokens' spellings, joined and read again as tokens, onto the end of `dst`.
+func:read_again = NIL(Session->:s, List<Tok>->:dst, Tok:left, Tok:right) never fails {
+    int64:from = s.text.count;
+    drop push_spelling(s, left);
+    drop push_spelling(s, right);
+    int64:start = (<-dst).count;
+    drop lex_span(s, NO_FILE, 0i64, from, s.text.count, left.loc, dst);
+    if ((<-dst).count > start) { (<-dst)[start].space_before = left.space_before; }
     pass NIL;
 };
 
@@ -144,6 +185,19 @@ pub func:push_text_of = int64(Session->:s, List<Tok>->:toks, int64:first, int64:
     pass at;
 };
 
+// Whether a string can be a file's or a variable's name, or a line's text: an
+// error when there's a control character in it. A tab is fine, and what stands
+// behind a NUL doesn't count.
+pub func:is_clean = bool(Session->:s, Tok:t) never fails {
+    if (t.kind != TokKind.Str) { pass true; }
+    for (int64:i in 0i64...t.text_len) {
+        uint8:b = s.text[t.text_off + i];
+        if (b == 0u8) { break; }
+        if (b < 32u8 && b != 9u8) { drop err(s, t.loc, MAC_SYNTAX, "a control character can't stand in this string"); pass false; }
+    }
+    pass true;
+};
+
 // A string token holding pool bytes npkasm put together.
 pub func:made_string = Tok(int64:off, int64:len, Loc:loc) never fails {
     Tok:t = NO_TOK;
@@ -212,6 +266,10 @@ pub func:named = Tok(Session->:s, Tok:t, StrId:id) never fails {
     pass r;
 };
 
+pub func:is_ctx = bool(Tok:t) never fails {
+    pass t.kind == TokKind.CtxRef || t.kind == TokKind.CtxParentRef;
+};
+
 // The name a %$name stands for. The context it means has to be open.
 pub func:ctx_name = StrId(Session->:s, Tok:t) never fails {
     int64:below = is (t.kind == TokKind.CtxParentRef) : t.num =>! int64 : 0i64;
@@ -226,6 +284,70 @@ pub func:ctx_name = StrId(Session->:s, Tok:t) never fails {
     pass raw serial_name(s, s.ctx_stack[s.ctx_stack.count - 1i64 - below].id, t.text_off, t.text_len);
 };
 
+// What to look a %$name up by. The token itself stays as it's written, for the
+// context it means is the one that's open where the name is used in the end,
+// as in NASM. Only where there's none does the bare name take its place.
+func:in_context = Tok(Session->:s, Tok->:t) never fails {
+    Tok:written = <-t;
+    if (written.text_len == 0i64) { pass written; }
+    Tok:name = raw named(s, written, raw ctx_name(s, written));
+    int64:below = is (written.kind == TokKind.CtxParentRef) : written.num =>! int64 : 0i64;
+    if (s.ctx_stack.count <= below) { <-t = name; }
+    pass name;
+};
+
+// Whether a %$name is a macro in the context it stands for now.
+func:is_macro_here = bool(Session->:s, Tok:t) never fails {
+    int64:below = is (t.kind == TokKind.CtxParentRef) : t.num =>! int64 : 0i64;
+    if (t.text_len == 0i64 || s.ctx_stack.count <= below) { pass false; }
+    pass (raw single_of(s, raw ctx_name(s, t))).i != 0i64;
+};
+
+// The name a directive is given, with the word right behind a %$name, as in
+// %define %{$a}b. False when that %$name is a macro: then it's its value that
+// stands there, and that's no name.
+pub func:join_name = bool(Session->:s, List<Tok>->:line) never fails {
+    int64:n = (<-line).count;
+    if (n < 4i64 || !(raw is_ctx((<-line)[1i64])) || (<-line)[2i64].space_before || !(raw is_wordy((<-line)[2i64].kind))) { pass true; }
+    if (raw is_macro_here(s, (<-line)[1i64])) { pass false; }
+    Tok:whole = raw joined_word(s, (<-line)[1i64], (<-line)[2i64]);
+    (<-line)[1i64] = whole;
+    for (int64:i in 3i64...n) { (<-line)[i - 1i64] = (<-line)[i]; }
+    drop list_truncate(line, n - 1i64);
+    pass true;
+};
+
+// Puts the names that the %$names of a finished line stand for in their
+// places. Those behind struc and istruc are in the context these open.
+pub func:name_contexts = NIL(Session->:s, List<Tok>->:line) never fails {
+    int64:n = (<-line).count;
+    int64:at = 0i64;
+    while (at < n) decreases n - at {
+        if (raw is_ctx((<-line)[at])) { break; }
+        at += 1i64;
+    }
+    if (at >= n) { pass NIL; }
+    bool:deeper = false;
+    for (int64:i in 0i64...n) {
+        Tok:t = (<-line)[i];
+        if (raw is_ctx(t)) {
+            StrId:name = NO_STR;
+            if (deeper && t.kind == TokKind.CtxRef && t.text_len > 0i64) { name = raw serial_name(s, s.macro_serial + 1i64, t.text_off, t.text_len); }
+            else {
+                if (deeper && t.kind == TokKind.CtxParentRef) { t.num -= 1u64; }
+                name = raw ctx_name(s, t);
+            }
+            Tok:now = raw named(s, t, name);
+            (<-line)[i] = now;
+            s.seams = true;
+        } else if (t.kind == TokKind.Ident && !deeper) {
+            int64:kw = raw keyword(s, t);
+            deeper = kw == KW_STRUC || kw == KW_ISTRUC;
+        }
+    }
+    pass NIL;
+};
+
 // --- definitions -------------------------------------------------------------------
 
 // The first of a name's single-line definitions, or none; an alias too.
@@ -234,9 +356,11 @@ pub func:head_of = MacroId(Session->:s, StrId:name) never fails {
     pass raw next_single(s, name, NO_MACRO);
 };
 
-// The first of a list that's older than `than`. A macro's number says when
-// it was made.
-func:older = MacroId(Session->:s, MacroId:head, MacroId:than) never fails {
+// The first of a list that's older than `than`, on which letter case counts
+// or not (`ci`). A macro's number says when it was made, and `than` can be on
+// the other list.
+func:older = MacroId(Session->:s, MacroId:head, bool:ci, MacroId:than) never fails {
+    if (than.i != 0i64 && s.macros[than.i].ci == ci) { pass s.macros[than.i].next; }
     MacroId:m = head;
     while (m.i != 0i64 && than.i != 0i64 && m.i >= than.i) unbounded { m = s.macros[m.i].next; }
     pass m;
@@ -245,17 +369,17 @@ func:older = MacroId(Session->:s, MacroId:head, MacroId:than) never fails {
 // The single-line definition a name reaches after `m`, from the newest to
 // the oldest; whether its case counts makes no difference to the order.
 pub func:next_single = MacroId(Session->:s, StrId:name, MacroId:m) never fails {
-    MacroId:exact = raw older(s, s.names[name.i].macro_id, m);
+    MacroId:exact = raw older(s, s.names[name.i].macro_id, false, m);
     if (!s.ci_singles) { pass exact; }
-    MacroId:folded = raw older(s, MacroId{ i: s.names[(raw fold_of(s, name)).i].ci_single => int64 }, m);
+    MacroId:folded = raw older(s, MacroId{ i: s.names[(raw fold_of(s, name)).i].ci_single => int64 }, true, m);
     pass is (exact.i > folded.i) : exact : folded;
 };
 
 // The same for multi-line ones.
 pub func:next_multi = MacroId(Session->:s, StrId:name, MacroId:m) never fails {
-    MacroId:exact = raw older(s, s.names[name.i].multi_id, m);
+    MacroId:exact = raw older(s, s.names[name.i].multi_id, false, m);
     if (!s.ci_multis) { pass exact; }
-    MacroId:folded = raw older(s, MacroId{ i: s.names[(raw fold_of(s, name)).i].ci_multi => int64 }, m);
+    MacroId:folded = raw older(s, MacroId{ i: s.names[(raw fold_of(s, name)).i].ci_multi => int64 }, true, m);
     pass is (exact.i > folded.i) : exact : folded;
 };
 
@@ -353,7 +477,11 @@ pub func:enter_single = NIL(Session->:s, MacroDef:given, List<Tok>->:body) never
     if (prior.i != 0i64) {
         MacroDef:p = s.macros[prior.i];
         if (p.ci != d.ci) { drop err(s, d.loc, MAC_CASE, raw name_of(s, d.name)); prior = NO_MACRO; }
-        else if (p.parens != d.parens) { drop err(s, d.loc, MAC_MIXED, raw name_of(s, d.name)); pass NIL; }
+        else if (p.parens != d.parens) {
+            int64:errors = s.errors;
+            drop err(s, d.loc, MAC_MIXED, raw name_of(s, d.name));
+            if (s.errors > errors) { pass NIL; }
+        }
         else if (p.params_count < d.params_count) { drop err(s, d.loc, MAC_SHADOW, raw name_of(s, d.name)); prior = NO_MACRO; }
     }
     if (s.listing_on && s.opt.list_defines) { drop list_define(s, " ;;; %" + (is (d.ci) : "i" : "") + (is (d.alias.i != 0i64) : "defalias " : "define "), d, body, 0i64, (<-body).count); }
@@ -367,9 +495,12 @@ pub func:enter_single = NIL(Session->:s, MacroDef:given, List<Tok>->:body) never
         for (int64:i in 0i64...n) { drop list_push(@s.macro_tokens, (<-body)[i]); }
     }
     made.body_count = n;
+    if (n > 0i64) { s.macro_tokens[made.body_first].space_before = false; }
+    made.maybe = false;
     for (int64:i in 0i64...n) {
         Tok:t = s.macro_tokens[made.body_first + i];
         s.macro_tokens[made.body_first + i].painted = false;
+        if (t.kind == TokKind.MaybeComma) { made.maybe = true; }
         if (t.kind == TokKind.PpName && (s.text[t.text_off] == 63u8 || s.text[t.text_off] == 42u8)) { made.asks_name = true; }
     }
     if (prior.i != 0i64) {
@@ -415,12 +546,12 @@ pub func:set_number = NIL(Session->:s, StrId:name, bool:ci, uint64:value, Loc:lo
 
 // Whether a token can be the name in a definition.
 pub func:is_name_tok = bool(Tok:t) never fails {
-    pass t.kind == TokKind.Ident || t.kind == TokKind.Reg || t.kind == TokKind.CtxRef || t.kind == TokKind.CtxParentRef;
+    pass t.kind == TokKind.Ident || t.kind == TokKind.Reg || raw is_ctx(t);
 };
 
 // The name a definition is made under.
 pub func:define_name = StrId(Session->:s, Tok:t) never fails {
-    if (t.kind == TokKind.CtxRef || t.kind == TokKind.CtxParentRef) { pass raw ctx_name(s, t); }
+    if (raw is_ctx(t)) { pass raw ctx_name(s, t); }
     if (t.kind == TokKind.Reg) { s.reg_macros = true; }
     pass raw tok_id(s, t);
 };
@@ -436,9 +567,19 @@ pub func:do_define = NIL(Session->:s, List<Tok>->:toks, bool:eager, bool:ci) nev
     }
     MacroDef:d = NO_MACRO_DEF;
     d.loc = (<-toks)[1i64].loc;
-    d.name = raw define_name(s, (<-toks)[1i64]);
-    d.ci = ci;
+    Tok:called = (<-toks)[1i64];
     int64:body_at = 2i64;
+    if ((raw is_ctx((<-toks)[2i64])) && !(<-toks)[2i64].space_before) {
+        // What a %$name right behind the name comes to is a part of it.
+        List<Tok>:rest = raw list_init::<Tok>(2i64);
+        List<Tok>:whole = raw list_init::<Tok>(2i64);
+        drop list_push(@whole, called);
+        drop expand_tokens(s, toks, 2i64, 1i64, @rest);
+        for (int64:i in 0i64...rest.count) { drop push_glued(s, @whole, 0i64, rest[i]); }
+        if (whole.count == 1i64) { called = whole[0i64]; body_at = 3i64; }
+    }
+    d.name = raw define_name(s, called);
+    d.ci = ci;
     if (body_at < ntoks && (<-toks)[body_at].kind == TokKind.LParen && !(<-toks)[body_at].space_before) {
         d.parens = true;
         d.params_first = s.macro_params.count;
@@ -459,11 +600,25 @@ pub func:do_define = NIL(Session->:s, List<Tok>->:toks, bool:eager, bool:ci) nev
         }
         drop list_push(@body, bt);
     }
+    // What an argument of the macro around this left at the end counts too.
+    bool:spaced = (<-toks)[(<-toks).count - 1i64].kind == TokKind.Newline && (<-toks)[(<-toks).count - 1i64].space_before;
     if (eager) {
+        // A space that something left in front counts; the one behind the
+        // macro's name doesn't.
         List<Tok>:now = raw list_init::<Tok>(16i64);
+        if (body.count > 0i64) { body[0i64].space_before = false; }
+        drop list_push(@now, raw trace(d.loc, TRACE_SPACE));
         drop expand_tokens(s, @body, 0i64, body.count, @now);
+        if (now.count == 1i64 || !now[1i64].space_before) {
+            for (int64:i in 1i64...now.count) { now[i - 1i64] = now[i]; }
+            drop list_truncate(@now, now.count - 1i64);
+        }
+        if (s.space_after || (spaced && now.count > 0i64) || (body.count > 0i64 && now.count == 0i64)) { drop list_push(@now, raw trace(d.loc, TRACE_SPACE)); }
         drop enter_single(s, d, @now);
-    } else { drop enter_single(s, d, @body); }
+    } else {
+        if (spaced && body.count > 0i64) { drop list_push(@body, raw trace(d.loc, TRACE_SPACE)); }
+        drop enter_single(s, d, @body);
+    }
     pass NIL;
 };
 
@@ -545,11 +700,12 @@ func:parse_params = int64(Session->:s, List<Tok>->:toks, int64:from, int64:ntoks
 pub func:cut_args = int64(List<Tok>->:src, int64:first, int64:count, int64:at, bool:whole,
                           List<int64>->:arg_first, List<int64>->:arg_count) never fails {
     int64:depth = 0i64;
+    int64:braces = 0i64;    // inside these a ( or ) is just a token
     int64:from = at;
     int64:i = at;
     while (i < count) decreases count - i {
         TokKind:k = (<-src)[first + i].kind;
-        bool:ends = depth == 0i64 && (k == TokKind.Comma || k == TokKind.RParen);
+        bool:ends = depth == 0i64 && braces == 0i64 && (k == TokKind.Comma || k == TokKind.RParen);
         if (ends) {
             int64:a = from;
             int64:b = i;
@@ -562,8 +718,10 @@ pub func:cut_args = int64(List<Tok>->:src, int64:first, int64:count, int64:at, b
             from = i + 1i64;
             if (k == TokKind.RParen) { pass i + 1i64; }
         }
-        if (k == TokKind.LParen || k == TokKind.LBrace) { depth += 1i64; }
-        if ((k == TokKind.RParen || k == TokKind.RBrace) && depth > 0i64) { depth -= 1i64; }
+        if (k == TokKind.LBrace) { braces += 1i64; }
+        else if (braces > 0i64) { if (k == TokKind.RBrace) { braces -= 1i64; } }
+        else if (k == TokKind.LParen) { depth += 1i64; }
+        else if (k == TokKind.RParen && depth > 0i64) { depth -= 1i64; }
         i += 1i64;
     }
     pass 0i64 - 1i64;
@@ -581,6 +739,61 @@ func:new_exp = ExpId(Session->:s, MacroId:which, Loc:loc) never fails {
     pass ExpId{ i: id };
 };
 
+// Traces of what isn't there any more. They live only while a macro's body
+// is being expanded, for the %, in front of them.
+fixed uint64:TRACE_EMPTY = 0u64;    // a parameter that had nothing for it
+fixed uint64:TRACE_CALL = 1u64;     // a call that left nothing
+fixed uint64:TRACE_FROM = 2u64;     // here a parameter's argument begins
+fixed uint64:TRACE_TO = 3u64;       // and here it ends
+pub fixed uint64:TRACE_SPACE = 4u64;    // a space, with nothing in this expansion behind it
+
+// Gives the space in front of what has gone to the token behind it, on top of
+// `tail`, or says that there is none.
+func:space_behind = bool(List<Tok>->:tail) never fails {
+    int64:at = (<-tail).count;
+    while (at > 0i64 && (<-tail)[at - 1i64].kind == TokKind.Trace) decreases at { at -= 1i64; }
+    if (at == 0i64) { pass false; }
+    (<-tail)[at - 1i64].space_before = true;
+    pass true;
+};
+
+// Whether there's more than traces on `tail`.
+func:anything = bool(List<Tok>->:tail) never fails {
+    for (int64:i in 0i64...(<-tail).count) { if ((<-tail)[i].kind != TokKind.Trace) { pass true; } }
+    pass false;
+};
+
+// Takes the TRACE_SPACE off the end of an expansion, if there's one.
+pub func:open_space = bool(List<Tok>->:made, int64:floor) never fails {
+    int64:n = (<-made).count;
+    if (n <= floor || (<-made)[n - 1i64].kind != TokKind.Trace) { pass false; }
+    drop list_truncate(made, n - 1i64);
+    pass true;
+};
+
+pub func:trace = Tok(Loc:loc, uint64:what) never fails {
+    Tok:t = raw end_tok(loc);
+    t.kind = TokKind.Trace;
+    t.num = what;
+    pass t;
+};
+
+// The macro that `t` names and that takes n arguments, or none, as when it's
+// being expanded already.
+pub func:taking = MacroId(Session->:s, Tok:t, int64:n) never fails {
+    StrId:name = raw real_name(s, raw tok_id(s, t));
+    MacroId:m = raw single_of(s, name);
+    while (m.i != 0i64) unbounded {     // one step along the name's list
+        if (s.macros[m.i].parens && raw takes_args(s.macros[m.i], n)) { break; }
+        m = raw next_single(s, name, m);
+    }
+    pass is (s.macros[m.i].active) : NO_MACRO : m;
+};
+
+// How deep single-line macros can go into each other at most, whatever the
+// limit is set to. The stack has room for twice as many.
+fixed int64:SINGLES_DEEP = 4000i64;
+
 // Expands `body` tokens, which macro `mid` came to, with the macro off.
 func:expand_result = NIL(Session->:s, MacroId:mid, List<Tok>->:body, int64:first, int64:count,
                          List<Tok>->:dst, Tok:called, ExpId:within) never fails {
@@ -588,16 +801,16 @@ func:expand_result = NIL(Session->:s, MacroId:mid, List<Tok>->:body, int64:first
     ExpId:exp = raw new_exp(s, mid, raw placed(within, called.loc, start));
     s.tokens_made += count;
     if (s.tokens_made > s.opt.limit_tokens) { drop fatal(s, called.loc, LIM_TOKENS, ""); pass NIL; }
-    if (s.single_depth >= s.opt.limit_macro_depth) {
+    if (s.single_depth >= s.opt.limit_macro_depth || s.single_depth >= SINGLES_DEEP) {
         drop fatal(s, called.loc, LIM_MACRO_DEPTH, raw name_of(s, s.macros[mid.i].name));
         pass NIL;
     }
     s.macros[mid.i].active = true;
     s.single_depth += 1i64;
-    drop expand_into(s, body, first, count, dst, exp);
+    drop expand_back(s, body, first, count, dst, exp);
     s.single_depth -= 1i64;
     s.macros[mid.i].active = false;
-    if ((<-dst).count > start) { (<-dst)[start].space_before = called.space_before; }
+    if (called.space_before && (<-dst).count > start) { (<-dst)[start].space_before = true; }
     pass NIL;
 };
 
@@ -636,7 +849,8 @@ func:builtin_text = string(Session->:s, int64:which) never fails {
 
 // The macros that ask npkasm something: __LINE__ and kin.
 func:push_builtin = NIL(Session->:s, int64:which, Tok:t, List<Tok>->:dst, ExpId:within) never fails {
-    Loc:loc = raw placed(within, t.loc, (<-dst).count);
+    int64:start = (<-dst).count;
+    Loc:loc = raw placed(within, t.loc, start);
     if (which == BI_LINE) {
         drop push_number(s, dst, (raw written_line(s, loc)) =>! uint64, loc, t.space_before);
     } else if (which == BI_BITS) {
@@ -658,6 +872,7 @@ func:push_builtin = NIL(Session->:s, int64:which, Tok:t, List<Tok>->:dst, ExpId:
         drop list_push(@s.text, 93u8);
         drop lex_span(s, NO_FILE, 0i64, at, s.text.count, loc, dst);
     }
+    if (t.space_before && (<-dst).count > start) { (<-dst)[start].space_before = true; }
     pass NIL;
 };
 
@@ -680,6 +895,7 @@ func:expand_macro = int64(Session->:s, List<Tok>->:src, int64:first, int64:count
     }
     if (d.builtin != 0i64) { drop push_builtin(s, d.builtin, t, dst, within); pass at; }
     if (!d.parens) {
+        if (d.active) { pass 0i64 - 1i64; }
         if (!d.asks_name) {
             drop expand_result(s, head, @s.macro_tokens, d.body_first, d.body_count, dst, t, within);
             pass at;
@@ -710,16 +926,34 @@ func:expand_macro = int64(Session->:s, List<Tok>->:src, int64:first, int64:count
         m = raw next_single(s, raw tok_id(s, t), m);
     }
     if (mid.i == 0i64) {
-        drop err(s, t.loc, MAC_ARITY, raw name_of(s, d.name));
-        pass after;
+        drop err(s, t.loc, MAC_NO_CALL, raw name_of(s, d.name));
+        pass 0i64 - 1i64;
     }
-    d = s.macros[mid.i];
-    if (d.active) { pass 0i64 - 1i64; }
+    if (s.macros[mid.i].active) { pass 0i64 - 1i64; }
+    drop call_single(s, mid, t, src, @arg_first, @arg_count, nargs, dst, within);
+    pass after;
+};
+
+// Whether argument `a` goes to a parameter with a !, which takes it as it's
+// written.
+pub func:keeps_space = bool(Session->:s, MacroId:mid, int64:a) never fails {
+    MacroDef:d = s.macros[mid.i];
+    int64:k = is (a >= d.params_count) : d.params_count - 1i64 : a;
+    pass k >= 0i64 && (s.macro_params[d.params_first + k].kinds & SPF_KEEP) != 0i64;
+};
+
+// Expands a call of macro `mid` with these arguments, which `src` holds. A
+// token stands behind each: the comma or ) that ended it. Those from `ready`
+// on have been through `push_bare` and go in as they are.
+pub func:call_single = NIL(Session->:s, MacroId:mid, Tok:t, List<Tok>->:src, List<int64>->:arg_first, List<int64>->:arg_count,
+                           int64:ready, List<Tok>->:dst, ExpId:within) never fails {
+    MacroDef:d = s.macros[mid.i];
+    int64:nargs = (<-arg_first).count;
     // The last parameter can take all the rest, commas and all.
     if (d.greedy && nargs > d.params_count) {
-        int64:last = arg_first[nargs - 1i64] + arg_count[nargs - 1i64];
+        int64:last = (<-arg_first)[nargs - 1i64] + (<-arg_count)[nargs - 1i64];
         nargs = d.params_count;
-        arg_count[nargs - 1i64] = last - arg_first[nargs - 1i64];
+        (<-arg_count)[nargs - 1i64] = last - (<-arg_first)[nargs - 1i64];
     }
     // The arguments as their parameters ask for them. With a ! one is just
     // as written.
@@ -728,30 +962,54 @@ func:expand_macro = int64(Session->:s, List<Tok>->:src, int64:first, int64:count
     bool:space = false;
     for (int64:a in 0i64...nargs) {
         int64:from = bare.count;
-        int64:next = arg_first[a] + arg_count[a];
-        bool:keep = a < d.params_count && (s.macro_params[d.params_first + a].kinds & SPF_KEEP) != 0i64;
+        int64:next = (<-arg_first)[a] + (<-arg_count)[a];
+        if (a >= ready) { space = false; }
+        bool:keep = a >= ready || (a < d.params_count && raw keeps_space(s, mid, a));
         if (keep) {
-            for (int64:k in arg_first[a]...next) { drop list_push(@bare, (<-src)[k]); }
+            for (int64:k in (<-arg_first)[a]...next) { if ((<-src)[k].kind != TokKind.Trace) { drop list_push(@bare, (<-src)[k]); } }
             if (space && bare.count > from) { bare[from].space_before = true; space = false; }
-        } else { drop push_bare(src, arg_first[a], arg_count[a], @space, @bare); }
+            if ((<-src)[next].space_before) { space = false; }
+        } else { drop push_bare(src, (<-arg_first)[a], (<-arg_count)[a], @space, @bare); }
         drop list_push(@ends, keep && (<-src)[next].space_before);
-        arg_first[a] = from;
-        arg_count[a] = bare.count - from;
+        (<-arg_first)[a] = from;
+        (<-arg_count)[a] = bare.count - from;
     }
-    // The body with the arguments in it.
+    // The body with the arguments in it. The macro is off already while they
+    // are expanded for a parameter that wants that.
+    s.macros[mid.i].active = true;
     List<Tok>:sub = raw list_init::<Tok>(16i64);
     for (int64:k in 0i64...d.body_count) {
         Tok:b = s.macro_tokens[d.body_first + k];
         if (b.kind == TokKind.Param && b.num >= 1u64 && (b.num =>! int64) <= d.params_count) {
             int64:n = b.num =>! int64;
-            if (n <= nargs) { drop push_arg(s, @bare, arg_first[n - 1i64], arg_count[n - 1i64], ends[n - 1i64], s.macro_params[d.params_first + n - 1i64].kinds, b, @sub); }
+            // For the %, in front of a parameter, or at an argument's end.
+            bool:marked = d.maybe || (n <= nargs && (<-arg_count)[n - 1i64] > 0i64 &&
+                                      bare[(<-arg_first)[n - 1i64] + (<-arg_count)[n - 1i64] - 1i64].kind == TokKind.MaybeComma);
+            if (marked) { drop list_push(@sub, raw trace(b.loc, TRACE_FROM)); }
+            if (n <= nargs) { drop push_arg(s, @bare, (<-arg_first)[n - 1i64], (<-arg_count)[n - 1i64], ends[n - 1i64], s.macro_params[d.params_first + n - 1i64].kinds, b, @sub); }
             else { drop push_arg(s, @bare, 0i64, 0i64, false, s.macro_params[d.params_first + n - 1i64].kinds, b, @sub); }
+            if (marked) { drop list_push(@sub, raw trace(b.loc, TRACE_TO)); }
         } else if (b.kind == TokKind.PpName && (s.text[b.text_off] == 63u8 || s.text[b.text_off] == 42u8)) {
             drop list_push(@sub, raw own_name(s, b, t, d.name));
         } else { drop list_push(@sub, b); }
     }
+    // A parameter that isn't used has its argument looked at all the same.
+    for (int64:a in 0i64...nargs) {
+        if (a >= d.params_count) { break; }
+        MacroParam:prm = s.macro_params[d.params_first + a];
+        if ((prm.kinds & ~SPF_KEEP) == 0i64 || (<-arg_count)[a] == 0i64) { continue; }
+        bool:used = false;
+        for (int64:k in 0i64...d.body_count) {
+            Tok:b = s.macro_tokens[d.body_first + k];
+            if (b.kind == TokKind.Param && b.num == ((a + 1i64) =>! uint64)) { used = true; break; }
+        }
+        if (used) { continue; }
+        List<Tok>:aside = raw list_init::<Tok>(8i64);
+        drop push_arg(s, @bare, (<-arg_first)[a], (<-arg_count)[a], ends[a], prm.kinds, t, @aside);
+    }
+    s.macros[mid.i].active = false;
     drop expand_result(s, mid, @sub, 0i64, sub.count, dst, t, within);
-    pass after;
+    pass NIL;
 };
 
 // %? and %?? (and %*? and %*??) in a macro's body: its name as it was
@@ -759,7 +1017,6 @@ func:expand_macro = int64(Session->:s, List<Tok>->:src, int64:first, int64:count
 pub func:own_name = Tok(Session->:s, Tok:b, Tok:t, StrId:defined) never fails {
     bool:twice = b.text_len >= 2i64 && s.text[b.text_off + b.text_len - 2i64] == 63u8;
     Tok:nm = is (twice) : raw named(s, t, defined) : t;
-    nm.painted = true;
     nm.space_before = b.space_before;
     pass nm;
 };
@@ -811,9 +1068,12 @@ func:push_radix = NIL(Session->:s, List<Tok>->:dst, uint64:value, int64:how, Loc
 pub func:push_bare = NIL(List<Tok>->:src, int64:from, int64:len, bool->:space, List<Tok>->:dst) never fails {
     bool:braced = len > 0i64 && (<-src)[from].kind == TokKind.LBrace;
     int64:depth = 0i64;
+    int64:start = (<-dst).count;
     for (int64:i in 0i64...len) {
         Tok:t = (<-src)[from + i];
-        if (i > 0i64 && t.space_before) { <-space = true; }
+        if (t.kind == TokKind.Trace) { continue; }
+        // One in front of everything counts only within the braces.
+        if (t.space_before && (depth > 0i64 || (<-dst).count > start)) { <-space = true; }
         if (braced) {
             if (t.kind == TokKind.RBrace) { depth -= 1i64; }
             bool:outer = depth == 0i64 && (i == 0i64 || t.kind == TokKind.RBrace);
@@ -824,7 +1084,7 @@ pub func:push_bare = NIL(List<Tok>->:src, int64:from, int64:len, bool->:space, L
         <-space = false;
         drop list_push(dst, t);
     }
-    if (len > 0i64 && (<-src)[from + len].space_before) { <-space = true; }
+    if ((<-src)[from + len].space_before && (<-dst).count > start) { <-space = true; }
     pass NIL;
 };
 
@@ -832,13 +1092,15 @@ pub func:push_bare = NIL(List<Tok>->:src, int64:from, int64:len, bool->:space, L
 // `spaced` says whether a space comes after it.
 func:push_arg = NIL(Session->:s, List<Tok>->:src, int64:from, int64:len, bool:spaced, int64:how, Tok:b, List<Tok>->:sub) never fails {
     int64:start = (<-sub).count;
+    bool:open = false;
     if ((how & ~SPF_KEEP) == 0i64) {
         for (int64:j in 0i64...len) { drop list_push(sub, (<-src)[from + j]); }
+        open = spaced;
     } else {
         List<Tok>:now = raw list_init::<Tok>(8i64);
         drop expand_tokens(s, src, from, len, @now);
         bool:led = now.count > 0i64 && now[0i64].space_before;
-        bool:ends = spaced;
+        bool:ends = spaced || s.space_after;
         if ((how & SPF_EVAL) != 0i64) {
             uint64:v = raw eval_tokens(s, @now, b.loc);
             drop list_clear(@now);
@@ -852,13 +1114,22 @@ func:push_arg = NIL(Session->:s, List<Tok>->:src, int64:from, int64:len, bool:sp
             int64:at = s.text.count;
             if (led) { drop list_push(@s.text, 32u8); }
             discard(raw push_text_of(s, @now, 0i64, now.count));
-            if (ends) { drop list_push(@s.text, 32u8); }
+            // One that comes to nothing leaves a space, as in NASM.
+            if (ends || (len > 0i64 && now.count == 0i64 && !led)) { drop list_push(@s.text, 32u8); }
             drop list_push(sub, raw made_string(at, s.text.count - at, b.loc));
         } else {
             for (int64:j in 0i64...now.count) { drop list_push(sub, now[j]); }
+            open = ends;
         }
     }
-    if ((<-sub).count > start) { (<-sub)[start].space_before = b.space_before; }
+    if ((<-sub).count > start) {
+        Tok:t = (<-sub)[start];
+        if (b.space_before) { t.space_before = true; }
+        else if ((how & (SPF_STR | SPF_STR_Q | SPF_EVAL)) != 0i64) { t.space_before = false; }
+        (<-sub)[start] = t;
+    }
+    else if (b.space_before) { open = true; }
+    if (open) { drop list_push(sub, raw trace(b.loc, TRACE_SPACE)); }
     pass NIL;
 };
 
@@ -876,7 +1147,7 @@ pub func:eval_rest = uint64(Session->:s, List<Tok>->:toks, Loc:loc, bool:strict)
     s.pp_expr = false;
     uint64:v = 0u64;
     if (pos < n && strict) { drop err(s, (<-toks)[pos].loc, SYN_TOKEN, "the expression should have ended here"); }
-    else {
+    else if (!(raw refuse_wrt(s, toks, pos, n))) {
         if (pos < n) { drop err(s, (<-toks)[pos].loc, MAC_TRAILING, ""); }
         Value:got = raw eval_pp_expr(s, e);
         if (got.class == ValueClass.Abs) { v = got.bits; }
@@ -907,106 +1178,315 @@ pub func:environment = bool(Session->:s, int64:name, int64:len, int64->:at) neve
     pass false;
 };
 
+// The macro a token names, if it names one.
+func:named_macro = MacroId(Session->:s, Tok:t) never fails {
+    if (t.kind == TokKind.Ident || (t.kind == TokKind.Reg && s.reg_macros)) { pass raw single_of(s, raw tok_id(s, t)); }
+    pass NO_MACRO;
+};
+
+// %!NAME: what the environment says of it.
+func:push_environment = NIL(Session->:s, Tok:t, List<Tok>->:dst, Loc:loc) never fails {
+    int64:at = 0i64;
+    if (!(raw environment(s, t.text_off + 1i64, t.text_len - 1i64, @at))) {
+        drop err(s, t.loc, MAC_ENVIRONMENT, raw text_of(s, t.text_off + 1i64, t.text_len - 1i64));
+        pass NIL;
+    }
+    int64:start = (<-dst).count;
+    drop lex_span(s, NO_FILE, 0i64, at, s.text.count, loc, dst);
+    if ((<-dst).count > start) { (<-dst)[start].space_before = t.space_before; }
+    pass NIL;
+};
+
 // Replaces the single-line macros in src[first .. first+count), putting the
-// result at the end of `dst`. `within` is the expansion this is the inside
-// of, or none.
-func:expand_into = NIL(Session->:s, List<Tok>->:src, int64:first, int64:count, List<Tok>->:dst, ExpId:within) never fails {
+// result at the end of `dst`. This is how a line is read, from left to
+// right: a call takes what stands in its ( ) as it's written.
+pub func:expand_into = NIL(Session->:s, List<Tok>->:src, int64:first, int64:count, List<Tok>->:dst) never fails {
     int64:i = 0i64;
+    bool:space = false;     // what has gone left a space for the next token
     while (i < count) decreases count - i {
         if (s.stopped) { break; }
         Tok:t = (<-src)[first + i];
         i += 1i64;
-        if (t.kind == TokKind.CtxRef || t.kind == TokKind.CtxParentRef) { t = raw named(s, t, raw ctx_name(s, t)); }
-        if ((t.kind == TokKind.Ident && !t.painted && !t.escaped) || (t.kind == TokKind.Reg && s.reg_macros && !t.painted)) {
-            MacroId:mid = raw single_of(s, raw tok_id(s, t));
-            if (mid.i != 0i64) {
-                if (s.macros[mid.i].active) { t.painted = true; }
-                else {
-                    int64:was = (<-dst).count;
-                    int64:after = raw expand_macro(s, src, first, count, i, mid, t, dst, within);
-                    // A %+ in front of a macro that comes to nothing has done its work.
-                    if (after >= 0i64 && (<-dst).count == was && was > 0i64 && (<-dst)[was - 1i64].kind == TokKind.Paste) {
-                        (<-dst)[was - 1i64].painted = true;
-                    }
-                    if (after >= 0i64) { i = after; continue; }
-                }
-            }
-        } else if (t.kind == TokKind.PpName && s.text[t.text_off] == 33u8) {
-            // %!NAME: what the environment says of it.
-            int64:at = 0i64;
-            if (!(raw environment(s, t.text_off + 1i64, t.text_len - 1i64, @at))) {
-                drop err(s, t.loc, MAC_ENVIRONMENT, raw text_of(s, t.text_off + 1i64, t.text_len - 1i64));
+        if (space) { t.space_before = true; space = false; }
+        Tok:name = is (raw is_ctx(t)) : raw in_context(s, @t) : t;
+        int64:was = (<-dst).count;
+        if (t.kind == TokKind.PpName) {
+            if (s.text[t.text_off] == 33u8) { drop push_environment(s, t, dst, t.loc); continue; }
+            int64:after = raw expand_function(s, src, first, count, i, t, dst);
+            if (after >= 0i64) {
+                space = raw open_space(dst, was) || (t.space_before && (<-dst).count == was);
+                if (space && (<-dst).count == was && was > 0i64 && (<-dst)[was - 1i64].kind == TokKind.Paste) { (<-dst)[was - 1i64].escaped = true; space = false; }
+                i = after;
                 continue;
             }
-            int64:start = (<-dst).count;
-            drop lex_span(s, NO_FILE, 0i64, at, s.text.count, raw placed(within, t.loc, start), dst);
-            if ((<-dst).count > start) { (<-dst)[start].space_before = t.space_before; }
-            continue;
-        } else if (t.kind == TokKind.PpName) {
-            int64:after = raw expand_function(s, src, first, count, i, t, dst);
-            if (after >= 0i64) { i = after; continue; }
+        } else {
+            MacroId:mid = raw named_macro(s, name);
+            if (mid.i != 0i64) {
+                int64:after = raw expand_macro(s, src, first, count, i, mid, name, dst, NO_EXP);
+                // A %+ in front of a macro that comes to nothing has done its work.
+                if (after >= 0i64) {
+                    bool:ends = raw open_space(dst, was);
+                    bool:gone = (<-dst).count == was;
+                    space = ends || (t.space_before && gone);
+                    if (gone && was > 0i64 && (<-dst)[was - 1i64].kind == TokKind.Paste) {
+                        (<-dst)[was - 1i64].escaped = space;
+                        space = false;
+                    }
+                    i = after;
+                    continue;
+                }
+            }
         }
-        t.loc = raw placed(within, t.loc, (<-dst).count);
         drop list_push(dst, t);
     }
+    s.space_after = space;
     pass NIL;
 };
 
-// %+ : the spellings of its two neighbours, read again as tokens. Works on
-// `line` from `floor` on, and says whether there was anything to join.
+// The same for what a macro comes to, `within` being that expansion. This
+// goes from right to left, as in NASM, so what follows a name has been
+// expanded when the name is looked at: a call's arguments are parted by the
+// commas its ( ) hold then. That's what lets a macro's body call a macro in
+// its own argument, as in min(a, min(b, c)).
+pub func:expand_back = NIL(Session->:s, List<Tok>->:src, int64:first, int64:count, List<Tok>->:dst, ExpId:within) never fails {
+    int64:left = count;     // how many are still to do
+    // What has nothing to expand behind it goes through as it is.
+    int64:lead = 0i64;
+    while (lead < count) decreases count - lead {
+        Tok:t = (<-src)[first + lead];
+        if (t.kind == TokKind.PpName || (raw is_ctx(t)) || t.kind == TokKind.MaybeComma || t.kind == TokKind.Trace || t.kind == TokKind.Paste) { break; }
+        if ((raw named_macro(s, t)).i != 0i64) { break; }
+        t.loc = raw placed(within, t.loc, lead);
+        drop list_push(dst, t);
+        lead += 1i64;
+    }
+    if (lead == count) { pass NIL; }
+    List<Tok>:tail = raw list_init::<Tok>(count - lead + 8i64);      // what's done, the last token first
+    List<Tok>:call = raw list_init::<Tok>(8i64);
+    List<Tok>:made = raw list_init::<Tok>(8i64);
+    bool:nothing = false;       // the argument being gone through has come to nothing so far
+    bool:open = false;          // there's a space at the very end
+    bool:parted = false;        // ... or was, between a %+ and what came to nothing
+    while (left > lead) decreases left {
+        if (s.stopped) { break; }
+        left -= 1i64;
+        Tok:t = (<-src)[first + left];
+        if (t.kind == TokKind.Trace) {
+            if (t.num == TRACE_TO) { nothing = true; }
+            if (t.num == TRACE_SPACE && !(raw space_behind(@tail))) { open = true; }
+            if (t.num == TRACE_FROM && nothing) { t.num = TRACE_EMPTY; drop list_push(@tail, t); nothing = false; }
+            continue;
+        }
+        Tok:name = is (raw is_ctx(t)) : raw in_context(s, @t) : t;
+        if (t.kind == TokKind.MaybeComma) {
+            // %, with nothing behind it goes away.
+            if (tail.count == 0i64 || nothing || (tail[tail.count - 1i64].kind == TokKind.Trace && tail[tail.count - 1i64].num == TRACE_EMPTY)) {
+                if (t.space_before && !(raw space_behind(@tail))) { open = true; }
+                continue;
+            }
+            t.kind = TokKind.Comma;
+            t.text_off += t.text_len / 2i64;
+            t.text_len = 1i64;
+        }
+        MacroId:mid = raw named_macro(s, name);
+        if (t.kind == TokKind.PpName && s.text[t.text_off] == 33u8) {
+            drop list_clear(@made);
+            drop push_environment(s, t, @made, raw placed(within, t.loc, left));
+            for (int64:k in 0i64...made.count) { drop list_push(@tail, made[made.count - 1i64 - k]); }
+            if (made.count > 0i64) { nothing = false; }
+            continue;
+        }
+        if (mid.i != 0i64 || t.kind == TokKind.PpName) {
+            // Its arguments, if any, are what the ( ) behind it hold.
+            drop list_clear(@call);
+            drop list_clear(@made);
+            int64:at = tail.count;
+            while (at > 0i64 && tail[at - 1i64].kind == TokKind.Trace) decreases at { at -= 1i64; }
+            if (at > 0i64 && tail[at - 1i64].kind == TokKind.LParen && (mid.i == 0i64 || s.macros[mid.i].parens || s.macros[mid.i].alias.i != 0i64)) {
+                int64:depth = 0i64;
+                int64:braces = 0i64;
+                while (at > 0i64) decreases at {
+                    at -= 1i64;
+                    Tok:a = tail[at];
+                    drop list_push(@call, a);
+                    if (a.kind == TokKind.LBrace) { braces += 1i64; }
+                    else if (braces > 0i64) { if (a.kind == TokKind.RBrace) { braces -= 1i64; } }
+                    else if (a.kind == TokKind.LParen) { depth += 1i64; }
+                    else if (a.kind == TokKind.RParen) { depth -= 1i64; if (depth == 0i64) { break; } }
+                }
+            }
+            int64:after = is (mid.i != 0i64) : raw expand_macro(s, @call, 0i64, call.count, 0i64, mid, name, @made, within)
+                                             : raw expand_function(s, @call, 0i64, call.count, 0i64, t, @made);
+            if (after >= 0i64) {
+                if (after > 0i64) { drop list_truncate(@tail, at); }
+                bool:ends = raw open_space(@made, 0i64);
+                bool:pasted = left > 0i64 && (<-src)[first + left - 1i64].kind == TokKind.Paste;
+                bool:space = ends || (t.space_before && made.count == 0i64 && !pasted);
+                parted = t.space_before && pasted && made.count == 0i64;
+                if (space && !(raw space_behind(@tail))) { open = true; }
+                if (made.count > 0i64) { nothing = false; }
+                else if (after > 0i64) { nothing = false; drop list_push(@tail, raw trace(t.loc, TRACE_CALL)); }
+                for (int64:k in 0i64...made.count) { drop list_push(@tail, made[made.count - 1i64 - k]); }
+                continue;
+            }
+        }
+        if (t.kind == TokKind.Paste) {
+            t.escaped = parted || (open && !(raw anything(@tail)));
+            if (t.escaped) { open = false; }
+        }
+        parted = false;
+        t.loc = raw placed(within, t.loc, left);
+        nothing = false;
+        drop list_push(@tail, t);
+    }
+    while (tail.count > 0i64) decreases tail.count {
+        Tok:t = raw list_pop(@tail);
+        if (t.kind != TokKind.Trace) { drop list_push(dst, t); }
+    }
+    if (open) { drop list_push(dst, raw trace(NO_LOC, TRACE_SPACE)); }
+    pass NIL;
+};
+
+// Whether `t` stands right behind `last` and makes one token with it.
+func:touches = bool(Session->:s, Tok:last, Tok:t) never fails {
+    if (t.space_before) { pass false; }
+    if (raw is_wordy(t.kind)) { pass (raw takes_tail(last.kind)) || last.kind == TokKind.Dollar; }
+    if ((raw is_sign(t.kind)) && raw is_sign(last.kind)) { pass true; }
+    pass (raw is_name_tok(last)) && raw is_tail_sign(s, t);
+};
+
+// Whether `t` stands right behind a name, and is a word or a %name itself.
+// What is before it isn't a name when it's a number.
+func:joins_name = bool(Tok:last, Tok:t) never fails {
+    if (t.space_before || !(raw is_name_tok(last) || last.kind == TokKind.MacroLocal || last.kind == TokKind.PpName)) { pass false; }
+    pass t.kind == TokKind.PpName || t.kind == TokKind.Question || (raw is_ctx(t)) || raw is_wordy(t.kind);
+};
+
+// Joins what stands together once a line is expanded, on `line` from `floor`
+// on: the two neighbours of a %+, and a name and the word behind it, as
+// f(a)2 leaves them. They're read again as tokens. Says whether there was
+// anything of the kind, which may have made a macro's name. A %name behind a
+// name counts too, though the two stay apart.
 func:paste = bool(Session->:s, List<Tok>->:line, int64:floor) never fails {
     int64:n = (<-line).count;
     int64:at = floor;
-    while (at < n && (<-line)[at].kind != TokKind.Paste) decreases n - at { at += 1i64; }
-    if (at + 1i64 >= n) {
-        if (at < n && (<-line)[at].painted) { drop list_truncate(line, at); }
+    while (at < n) decreases n - at {
+        if ((<-line)[at].kind == TokKind.Paste) { break; }
+        if (at > floor && raw joins_name((<-line)[at - 1i64], (<-line)[at])) { break; }
+        at += 1i64;
+    }
+    if (at >= n) { pass false; }
+    if (at + 1i64 == n && (<-line)[at].kind == TokKind.Paste) {
+        if ((<-line)[at].escaped) { drop list_truncate(line, at); }
         pass false;
     }
-    List<Tok>:out = raw list_init::<Tok>(16i64);
+    List<Tok>:out = raw list_init::<Tok>(n - at);
     for (int64:k in at...n) { drop list_push(@out, (<-line)[k]); }
     drop list_truncate(line, at);
+    bool:names = false;
     int64:i = 0i64;
     while (i < out.count) decreases out.count - i {
         Tok:t = out[i];
         i += 1i64;
-        if (t.kind != TokKind.Paste) { drop list_push(line, t); continue; }
+        if (t.kind != TokKind.Paste) {
+            int64:last = (<-line).count - 1i64;
+            bool:joined = last >= floor && raw joins_name((<-line)[last], t);
+            if (joined) { names = true; }
+            if (!joined || t.kind == TokKind.PpName || raw is_ctx(t)) { drop list_push(line, t); }
+            else if ((<-line)[last].kind == TokKind.PpName) { drop read_again(s, line, raw list_pop(line), t); }
+            else { drop push_glued(s, line, floor, t); }
+            continue;
+        }
         // Nothing on one side: there's nothing to join. One at the very end
         // is left there, for whoever reads the line to complain about, unless
-        // an empty macro stood behind it.
-        if (i >= out.count && !t.painted) { drop list_push(line, t); continue; }
+        // a space and something that came to nothing stood behind it.
+        if (i >= out.count && !t.escaped) { drop list_push(line, t); continue; }
         while (i < out.count && out[i].kind == TokKind.Paste) decreases out.count - i { i += 1i64; }
-        if (i >= out.count || (<-line).count <= floor) { continue; }
+        if (i >= out.count) { continue; }
+        names = true;
+        if ((<-line).count <= floor) { out[i].space_before = false; continue; }
         Tok:left = raw list_pop(line);
         Tok:right = out[i];
         i += 1i64;
-        if ((raw takes_tail(left.kind)) && raw is_wordy(right.kind)) {
+        if ((raw takes_tail(left.kind)) && (raw is_wordy(right.kind)) && !left.escaped && !right.escaped) {
             drop list_push(line, raw joined_word(s, left, right));
-            continue;
-        }
-        int64:from = s.text.count;
-        drop push_spelling(s, left);
-        drop push_spelling(s, right);
-        int64:start = (<-line).count;
-        drop lex_span(s, NO_FILE, 0i64, from, s.text.count, left.loc, line);
-        if ((<-line).count > start) { (<-line)[start].space_before = left.space_before; }
+        } else { drop read_again(s, line, left, right); }
+    }
+    pass names;
+};
+
+// Joins what still stands together on a line that's done, as if it was read
+// as text again: a number and what is behind it, as f(1)2 leaves them, and
+// the two halves of an operator.
+pub func:settle = NIL(Session->:s, List<Tok>->:line) never fails {
+    s.seams = false;
+    int64:n = (<-line).count;
+    int64:at = 1i64;
+    while (at < n) decreases n - at {
+        if (raw touches(s, (<-line)[at - 1i64], (<-line)[at])) { break; }
+        at += 1i64;
+    }
+    if (at >= n) { pass NIL; }
+    List<Tok>:out = raw list_init::<Tok>(n - at);
+    for (int64:k in at...n) { drop list_push(@out, (<-line)[k]); }
+    drop list_truncate(line, at);
+    for (int64:k in 0i64...out.count) {
+        Tok:last = (<-line)[(<-line).count - 1i64];
+        if (!(raw touches(s, last, out[k]))) { drop list_push(line, out[k]); continue; }
+        drop list_truncate(line, (<-line).count - 1i64);
+        if ((raw is_wordy(out[k].kind)) && last.kind != TokKind.Dollar && !last.escaped && !out[k].escaped) {
+            drop list_push(line, raw joined_word(s, last, out[k]));
+        } else { drop read_again(s, line, last, out[k]); }
+    }
+    pass NIL;
+};
+
+// Whether `line` still has, from `floor` on, just these tokens.
+func:same_places = bool(List<Tok>->:toks, List<Tok>->:line, int64:floor) never fails {
+    int64:n = (<-toks).count;
+    if ((<-line).count - floor != n) { pass false; }
+    for (int64:i in 0i64...n) {
+        Tok:a = (<-toks)[i];
+        Tok:b = (<-line)[floor + i];
+        if (a.kind != b.kind || a.text_off != b.text_off || a.text_len != b.text_len) { pass false; }
     }
     pass true;
 };
+
+// How much text one line's expansion can make, how often it's gone over, and
+// how many tokens it's gone over in all. A macro that quotes itself over and
+// over doubles the text every time, and one that joins a name which calls it
+// again never ends.
+fixed int64:TEXT_AT_ONCE = 33554432i64;
+fixed int64:ROUNDS = 1000000i64;
+fixed int64:TOKENS_AGAIN = 4000000i64;
 
 // Expands src[first .. first+count) for good, %+ and all, onto the end of
 // `dst`.
 pub func:expand_tokens = NIL(Session->:s, List<Tok>->:src, int64:first, int64:count, List<Tok>->:dst) never fails {
     int64:floor = (<-dst).count;
-    drop expand_into(s, src, first, count, dst, NO_EXP);
-    int64:left = 64i64;
+    int64:texts = s.text.count;
+    drop expand_into(s, src, first, count, dst);
+    bool:space = s.space_after;
+    int64:left = ROUNDS;
+    int64:done = 0i64;
     // What %+ made is read again, and can hold a %+ of its own.
     while (left > 0i64 && raw paste(s, dst, floor)) decreases left {
         left -= 1i64;
         List<Tok>:again = raw list_init::<Tok>(16i64);
         for (int64:k in floor...(<-dst).count) { drop list_push(@again, (<-dst)[k]); }
+        done += again.count;
+        if (left == 0i64 || done > TOKENS_AGAIN || s.text.count - texts > TEXT_AT_ONCE) {
+            drop fatal(s, again[0i64].loc, LIM_TOKENS, "the macros on this line never come to an end");
+            drop list_truncate(dst, floor);
+            break;
+        }
         drop list_truncate(dst, floor);
-        drop expand_into(s, @again, 0i64, again.count, dst, NO_EXP);
+        drop expand_into(s, @again, 0i64, again.count, dst);
+        if (s.space_after) { space = true; }
+        if (raw same_places(@again, dst, floor)) { break; }     // there was nothing in it
     }
+    s.space_after = space;
     pass NIL;
 };
 
@@ -1035,6 +1515,8 @@ pub func:expand_line = NIL(Session->:s, List<Tok>->:line, List<Tok>->:work) neve
     drop list_clear(line);
     int64:made = (<-work).count;
     if (made > 0i64 && (<-work)[made - 1i64].kind == TokKind.Paste && nl.space_before) { made -= 1i64; }
+    if (s.space_after) { nl.space_before = true; }
+    s.seams = true;
     for (int64:i in 0i64...made) { drop list_push(line, (<-work)[i]); }
     drop list_push(line, nl);
     pass NIL;
@@ -1042,15 +1524,18 @@ pub func:expand_line = NIL(Session->:s, List<Tok>->:line, List<Tok>->:work) neve
 
 // %[ ... ]: what stands inside is expanded now, before anything else reads
 // the line, and joins the words it touches (ymm%[lane]).
-func:splice_into = NIL(Session->:s, List<Tok>->:src, int64:first, int64:count, List<Tok>->:dst) never fails {
+func:splice_into = bool(Session->:s, List<Tok>->:src, int64:first, int64:count, List<Tok>->:dst) never fails {
     int64:i = 0i64;
     bool:touching = false;      // the last thing put down was a splice's result
+    bool:space = false;         // what has gone left a space for the next token
     while (i < count) decreases count - i {
         Tok:t = (<-src)[first + i];
         i += 1i64;
+        if (space) { t.space_before = true; }
         if (t.kind != TokKind.SpliceOpen) {
             if (touching) { drop push_glued(s, dst, 0i64, t); } else { drop list_push(dst, t); }
             touching = false;
+            space = false;
             continue;
         }
         int64:depth = 1i64;
@@ -1064,17 +1549,19 @@ func:splice_into = NIL(Session->:s, List<Tok>->:src, int64:first, int64:count, L
         }
         List<Tok>:inner = raw list_init::<Tok>(8i64);
         List<Tok>:made = raw list_init::<Tok>(8i64);
-        drop splice_into(s, src, first + i, close - i, @inner);
+        bool:ends = raw splice_into(s, src, first + i, close - i, @inner);
         drop expand_tokens(s, @inner, 0i64, inner.count, @made);
+        // One that comes to nothing leaves a space, as in NASM.
+        space = ends || s.space_after || (made.count == 0i64 && (t.space_before || inner.count > 0i64));
         for (int64:k in 0i64...made.count) {
             Tok:m = made[k];
-            if (k == 0i64) { m.space_before = t.space_before; }
+            if (k == 0i64 && t.space_before) { m.space_before = true; }
             drop push_glued(s, dst, 0i64, m);
         }
         touching = true;
         i = close + 1i64;
     }
-    pass NIL;
+    pass space;
 };
 
 pub func:splice_line = NIL(Session->:s, List<Tok>->:line, List<Tok>->:work) never fails {
@@ -1083,7 +1570,7 @@ pub func:splice_line = NIL(Session->:s, List<Tok>->:line, List<Tok>->:work) neve
     if (!some) { pass NIL; }
     Tok:nl = raw list_pop(line);
     drop list_clear(work);
-    drop splice_into(s, line, 0i64, (<-line).count, work);
+    if (raw splice_into(s, line, 0i64, (<-line).count, work)) { nl.space_before = true; }
     drop list_clear(line);
     for (int64:i in 0i64...(<-work).count) { drop list_push(line, (<-work)[i]); }
     drop list_push(line, nl);

@@ -167,6 +167,15 @@ pub func:unknown_test = bool(int64:word) pure never fails {
     pass word == PW_IF + TEST_UNKNOWN * 2i64 || word == PW_ELIF + TEST_UNKNOWN * 2i64;
 };
 
+// Whether a word is one of the few directives that -t takes without their %.
+pub func:needs_no_percent = bool(Session->:s, Tok:t) never fails {
+    if (t.kind != TokKind.Ident || t.escaped) { pass false; }
+    int64:word = raw word_of(s, is (t.num != 0u64) : StrId{ i: t.num =>! int64 } : raw intern_at(s, t.text_off, t.text_len));
+    if (raw unknown_test(word)) { StrId:low = raw fold_of(s, raw intern_at(s, t.text_off, t.text_len)); pass raw reads(s, s.names[low.i].at, s.names[low.i].len, "ifdifi"); }
+    pass word == PW_IF || word == PW_IF + TEST_DEF * 2i64 || word == PW_IF + TEST_DEF * 2i64 + 1i64 || word == PW_ELIF ||
+         word == PW_ELSE || word == PW_ENDIF || word == PW_INCLUDE || word == PW_ARG || word == PW_LOCAL;
+};
+
 // The directive a token is, or PW_NONE.
 pub func:tok_word = int64(Session->:s, Tok:t) never fails {
     if (t.kind != TokKind.PpName) { pass PW_NONE; }

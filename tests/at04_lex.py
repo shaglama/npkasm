@@ -153,18 +153,18 @@ BAD = [
     (b"`unterminated", "NPKASM-LEX-002"),
     (b"'a", "NPKASM-LEX-002"),
     (b"`a\\", "NPKASM-LEX-002"),
-    # a NUL outside a string (LEX-004)
+    # a NUL ends its line, whatever it stands in (LEX-004)
     (b"a\x00b", "NPKASM-LEX-004"),
     (b"\x00", "NPKASM-LEX-004"),
     (b"mov rax, \x00", "NPKASM-LEX-004"),
     (b"a \x00 b", "NPKASM-LEX-004"),
+    (b"; a \x00 b", "NPKASM-LEX-004"),
     # characters that start no token (LEX-001)
     (b"a \\ b", "NPKASM-LEX-001"),
     (b"#", "NPKASM-LEX-001"),
     (b"a # b", "NPKASM-LEX-001"),
     (b"\x01", "NPKASM-LEX-001"),
     (b"\x02abc", "NPKASM-LEX-001"),
-    (b"\x0b", "NPKASM-LEX-001"),
     (b"\x1f", "NPKASM-LEX-001"),
     (b"%-", "NPKASM-LEX-001"),
     (b"%-x", "NPKASM-LEX-001"),
@@ -180,7 +180,7 @@ BAD = [
 ]
 
 
-WARNINGS = {"NPKASM-LEX-006", "NPKASM-MAC-027", "NPKASM-MAC-028", "NPKASM-MAC-029"}
+WARNINGS = {"NPKASM-LEX-004", "NPKASM-LEX-006", "NPKASM-MAC-027", "NPKASM-MAC-028", "NPKASM-MAC-029"}
 
 
 def main():

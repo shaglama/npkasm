@@ -1,0 +1,153 @@
+;lines bin,elf64 -t
+;; -t: the few things of TASM that NASM takes.
+nop
+;lines bin,elf64 -t
+;; Sizes in brackets, @@labels, and directives without a %
+bits 32|mov eax,[dword 5]
+bits 32|mov ax,[dword 5]
+bits 32|mov eax,[word 5]
+bits 32|mov [byte 5],1
+bits 32|mov [byte ebx+5],1
+bits 32|mov [ebx+5],byte 1
+bits 32|mov [dword ebx+5],1
+bits 32|mov [word ebx+5],1
+bits 32|mov byte [word ebx+5],1
+bits 32|mov [byte word ebx+5],1
+bits 32|mov al,[byte ebx]
+bits 32|mov al,[word ebx]
+bits 32|push [dword ebx]
+bits 32|inc [word ebx]
+bits 32|fld [qword ebx]
+bits 32|fld [tword ebx]
+bits 64|mov rax,[qword 5]
+bits 64|mov eax,[qword 5]
+bits 64|mov eax,[rel dword 5]
+bits 64|mov [rel dword 5],1
+bits 64|movaps xmm1,[oword rbx]
+bits 32|jmp [far 5]
+bits 32|jmp far [5]
+bits 32|jmp [far dword 5]
+bits 32|jmp [near ebx]
+bits 32|jmp [short ebx]
+bits 32|lea eax,[dword 5]
+bits 32|lea eax,[nosplit byte ebx*2]
+bits 32|mov eax,[a16 5]
+bits 32|mov eax,[strict dword 5]
+bits 32|mov eax,[ds:dword 5]
+bits 32|mov eax,[dword ds:5]
+bits 32|mov eax,dword ptr [ebx]
+bits 32|mov eax,[dword ptr ebx]
+bits 32|inc [dword ptr ebx]
+x: nop|@@a: nop|jmp @@a
+x: nop|@@a: nop|y: nop|@@a: nop|jmp @@a
+x: nop|@@a: nop|dd x.a
+x: nop|@@a: nop|jmp .a
+x: nop|@@a: nop|dd x@@a
+@@a: nop|jmp @@a
+@@: nop|jmp @@
+@: nop|jmp @
+@a: nop|x: nop|jmp @a
+x:|@@@a: nop|jmp @@@a
+x:|@@a equ 5|db @@a
+if 1|nop|endif
+if 0|nop|else|inc ax|endif
+IF 1|nop|ENDIF
+if 0|nop|elif 1|inc ax|endif
+ifdef foo|nop|endif
+%define foo|ifdef foo|nop|endif
+ifndef foo|nop|endif
+~ifdifi ifdifi <a>,<b>|nop|endif
+~ifdifi ifdifi a,b|nop|endif
+ifidn a,a|nop|endif
+include "t.inc"|;file t.inc: nop
+INCLUDE "t.inc"|;file t.inc: nop
+%include "t.inc"|;file t.inc: nop
+foo: if 1|nop|endif
+if: nop
+if equ 5|db if
+else|nop
+endif
+elif 1
+ifidn a,a
+macro foo 0|nop|endm|foo
+%if 1|nop|endif
+if 1|nop|%endif
+if 1|if 0|nop|endif|inc ax|endif
+if 0|if 0|nop|endif|inc ax|endif
+~arg-offset arg a:word|mov ax,[a]
+~arg-offset %arg a:word|mov ax,[a]
+%stacksize flat|arg a:dword|bits 32|mov eax,[a]
+~takes-more %stacksize flat|%push x|local b:dword|bits 32|mov eax,[b]|dd %$localsize
+%push x|%stacksize flat|%arg a:dword, b:word|bits 32|mov eax,[a]|mov ax,[b]
+define foo 5|db foo
+assign foo 5|db foo
+stacksize flat
+rep 2|nop|endrep
+error foo
+mov ax,if
+db else
+  if 1 |nop|  endif
+if 1;x|nop|endif;y
+if|nop
+x if 1|nop|endif
+bits 64|mov eax,[rel 5]
+bits 64|x:|mov eax,[rel x]
+bits 64|x:|mov eax,[dword rel x]
+bits 64|x:|mov eax,[abs x]
+bits 64|x:|mov eax,[dword abs x]
+bits 32|lea eax,[nosplit ebx*2]
+bits 32|lea eax,[dword nosplit ebx*2]
+bits 32|mov eax,dword [dword ebx]
+bits 32|mov eax,[byte dword ebx]
+bits 32|mov eax,[dword dword ebx]
+bits 32|mov eax,[a32 dword ebx]
+bits 32|mov eax,[dword ebx+5]
+bits 32|movzx eax,[byte ebx]
+bits 32|movzx eax,[word ebx]
+bits 64|vaddps zmm1,zmm2,[dword rbx]{1to16}
+~takes-more bits 64|vaddps zmm1,zmm2,[zword rbx]
+bits 32|mov eax,[ebx dword]
+bits 32|call [dword ebx]
+bits 32|jmp [word ebx]
+bits 32|mov eax,[dword es:ebx]
+bits 32|mov eax,[es:dword ebx]
+bits 32|mov eax,dword[es:5]
+bits 32|mov eax,&[ebx]
+bits 32|mov eax,[byte ebx]
+extern @@a|nop
+global @@a|x: nop|@@a: nop
+~takes-more x: @@a: nop|jmp @@a
+x: nop|.b: nop|jmp .b
+x: nop|@@a: nop|.a: nop|dw @@a,.a
+x: nop|$@@a: nop|dw @@a
+%macro m 0|if 1|nop|endif|%endmacro|m
+~takes-more %macro m 1|ifdef %1|nop|endif|%endmacro|%define q|m q
+%rep 2|if 1|nop|endif|%endrep
+%define if foo|if 1|nop|endif
+%define endif nop|endif
+%macro if 1|db %1|%endmacro|if 5
+%macro else 0|db 7|%endmacro|else
+%if 0|else|nop|%endif
+%if 0|if 1|else|%endif|nop
+$if equ 5|db $if
+if 1|nop|else ; foo|inc ax|endif
+if 1|nop|else foo|inc ax|endif
+if 1|nop|endif foo
+\|if 1|nop|endif
+ifdef foo bar|nop|endif
+elifdef foo|nop
+ifndef: nop
+include: nop
+local: nop
+local
+arg
+arg: nop
+if:
+endif:
+include
+;lines bin -t
+;; Sizes in brackets, @@labels, and directives without a %
+~takes-more %push x|%stacksize small|%arg a:word, b:word|mov ax,[a]|mov ax,[b]|%local c:word,d:dword|mov ax,[c]|mov ax,[d]|dw %$localsize|%pop
+;lines elf64 -t
+;; Sizes in brackets, @@labels, and directives without a %
+%push x|%stacksize small|%arg a:word, b:word|mov ax,[a]|mov ax,[b]|%local c:word,d:dword|mov ax,[c]|mov ax,[d]|dw %$localsize|%pop

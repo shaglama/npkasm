@@ -21,4 +21,21 @@
 
 ## 2. Status
 
-This is a plan. Nothing in it is built. Figures about encodings and NASM's behaviour were checked with NASM 2.16.01, GNU `as` 2.42 and GDB 15.1; everything the plan says that Nitpick, Z3 or NIKOS will do is a task with a gate, and not a result.
+The plan has been carried out: all its packages are built, and all its gates pass (`python3 tests/all.py`), but for rung 6 of the ladder, *noom*,
+which is still open. These documents are kept as they were written, because the source and the tests point into them, and because they say why
+things are as they are.
+
+Where they differ from the program, the program and [`docs/`](../../docs) are right. The rule changed on the way: the plan covers a part of NASM's
+language, and npkasm now does everything as NASM 3.01 does, unless [docs/NASM.md](../../docs/NASM.md) gives a reason. So these are out of date here:
+
+| The plan says | It is |
+| :--- | :--- |
+| ELF64 is the default format | A flat binary is, as with NASM |
+| A profile: some instructions, directives and warnings are left out | Every instruction up to APX and AMX, all of NASM's directives, preprocessor functions, packages and warning classes |
+| `66` in front of `67`, and other choices of doc 03 §2 | NASM's order and NASM's choice of forms |
+| After 64 passes the rest takes long forms | As many passes as it takes; `--relax-max-passes` sets a number |
+| Instruction rows written by hand, in `table_gpr.npk` and `table_simd_vex.npk` | `insn_table.npk`, made by `scripts/gen_table.py` |
+| `%include` looks next to the asking file first | In the current folder and those of `-I` first, as NASM does |
+| The options and limits of doc 00 | [docs/MANUAL.md](../../docs/MANUAL.md#limits) |
+| `flat_bin_list.npk` | `flat_bin.npk`, `listing.npk` and `map.npk` |
+| Comparison with NASM 2.16.01 | With 3.01 |

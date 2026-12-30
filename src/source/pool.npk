@@ -26,8 +26,10 @@ pub struct:Place = {
     int64:physical;     // the line's number in the file itself, %line aside
 };
 
-func:take_in = NIL(Session->:s, string:from) never fails {
+// What's returned is where the first NUL byte was, or -1.
+func:take_in = int64(Session->:s, string:from) never fails {
     int64:start = s.text.count;
+    int64:nul = 0i64 - 1i64;
     drop list_push(@s.lines, 0i64);
     int64:i = 0i64;
     while (i < from.len) decreases from.len - i {
@@ -35,16 +37,18 @@ func:take_in = NIL(Session->:s, string:from) never fails {
         if (c == 92u8) {
             int64:j = i + 1i64;
             if (j < from.len && from.ptr[j] == 13u8) { j += 1i64; }
-            if (j < from.len && from.ptr[j] == 10u8) {
+            if (j < from.len && from.ptr[j] == 10u8) { j += 1i64; }
+            if (j > i + 1i64) {
                 // Joined: the next physical line starts where this one left off.
                 drop list_push(@s.lines, s.text.count - start);
-                i = j + 1i64;
+                i = j;
                 continue;
             }
         }
-        if (c == 26u8 || (c == 13u8 && (i + 1i64 >= from.len || from.ptr[i + 1i64] != 10u8))) {
+        if (c == 0u8 && nul < 0i64) { nul = s.text.count - start; }
+        if (c == 0u8 || c == 26u8 || (c == 13u8 && (i + 1i64 >= from.len || from.ptr[i + 1i64] != 10u8))) {
             // A CR without its LF ends a line, and so does the ^Z that DOS
-            // editors put behind the last one.
+            // editors put behind the last one, and a NUL.
             drop list_push(@s.text, 10u8);
             i += 1i64;
             drop list_push(@s.lines, s.text.count - start);
@@ -55,7 +59,7 @@ func:take_in = NIL(Session->:s, string:from) never fails {
         if (c == 10u8) { drop list_push(@s.lines, s.text.count - start); }
     }
     if (s.text.count == start || s.text[s.text.count - 1i64] != 10u8) { drop list_push(@s.text, 10u8); }
-    pass NIL;
+    pass nul;
 };
 
 // What the lines of -D and its like are called in messages.
@@ -70,7 +74,7 @@ pub func:add_file = FileId(Session->:s, string:path, string:content, Loc:from) n
     }
     int64:at = s.text.count;
     int64:first_line = s.lines.count;
-    drop take_in(s, content);
+    int64:nul = raw take_in(s, content);
     int64:len = s.text.count - at;
     drop list_push(@s.text, 0u8);
     if (len > LOC_OFF_MAX || s.files.count > LOC_ID_MAX) {
@@ -85,6 +89,7 @@ pub func:add_file = FileId(Session->:s, string:path, string:content, Loc:from) n
     drop list_push(@s.files, SourceFile{
         path: path_id, folder: folder, at: at, len: len,
         first_line: first_line, line_count: s.lines.count - first_line, included_at: from });
+    if (nul >= 0i64) { drop err(s, raw loc_in_file(FileId{ i: id }, nul), LEX_NUL, ""); }
     pass FileId{ i: id };
 };
 
@@ -96,6 +101,30 @@ pub func:in_file = Loc(Session->:s, Loc:loc) never fails {
         l = s.exps[(raw loc_exp(l)).i].loc;
     }
     pass l;
+};
+
+func:line_map_of = int64(Session->:s, FileId:f, int64:line) never fails {
+    int64:n = s.line_maps.count;
+    int64:at = s.map_at;                // where the last search ended
+    // Go on from there while that's in the same file and above the line.
+    if (at >= n || s.line_maps[at].file.i != f.i || s.line_maps[at].from > line) { at = n; }
+    int64:found = 0i64 - 1i64;
+    if (at < n) {
+        found = at;
+        for (int64:k in at + 1i64...n) {
+            LineMap:said = s.line_maps[k];
+            if (said.file.i != f.i) { continue; }
+            if (said.from > line) { break; }
+            found = k;
+        }
+    } else {
+        while (at > 0i64 && found < 0i64) decreases at {
+            at -= 1i64;
+            if (s.line_maps[at].file.i == f.i && s.line_maps[at].from <= line) { found = at; }
+        }
+    }
+    if (found >= 0i64) { s.map_at = found; }
+    pass found;
 };
 
 pub func:place_of = Place(Session->:s, Loc:loc) never fails {
@@ -117,14 +146,11 @@ pub func:place_of = Place(Session->:s, Loc:loc) never fails {
     int64:line_start = s.lines[first + lo];
     Place:p = Place{ file: f, name: s.files[f.i].path, line: lo + 1i64,
                      column: off - line_start + 1i64, line_start: line_start, physical: lo + 1i64 };
-    int64:m = s.line_maps.count;
-    while (m > 0i64) decreases m {
-        m -= 1i64;
+    int64:m = raw line_map_of(s, f, p.physical);
+    if (m >= 0i64) {
         LineMap:said = s.line_maps[m];
-        if (said.file.i != f.i || said.from > p.physical) { continue; }
         p.name = said.name;
         p.line = said.line + (p.physical - said.from) * said.step;
-        break;
     }
     pass p;
 };

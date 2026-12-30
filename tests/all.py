@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """Runs every gate of every stage, many at once.
 
-    all.py [-j N] [-l] [NAME...]
+    all.py [-j N] [-l] [-x NAME]... [NAME...]
 
-Builds the programs the gates need first, one after another where they share
-a file, then runs the gates side by side; the speed gate runs last and alone,
-so nothing disturbs its clock. With names, only the gates whose name has one
-of them in it. Prints each gate's own last line, and all of its output when it
-fails. The stage scripts run the same gates in order, for when that matters.
+Builds the programs the gates need first, and build/venv with the two Python
+packages that tests/tools.toml pins, then runs the gates side by side.
+Those of ALONE run last, one by one: the speed gate so that nothing disturbs
+its clock, and NIKOS because it reads what at01_seed has built. With names,
+only the gates whose name has one of them in it. Prints each gate's own last
+line, and all of its output when it fails. The stage scripts run the same
+gates in order, for when that matters.
+
+-x leaves a gate out, by its whole name, for a machine that can't run it. The
+last line says so then: a gate that isn't run hasn't passed.
 """
-import argparse, concurrent.futures, os, pathlib, subprocess, sys, time
+import argparse, concurrent.futures, os, pathlib, subprocess, sys, time, tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 VENV = "build/venv/bin/python"
@@ -41,13 +46,17 @@ GATES = {
     "unit_encoder": ["python3", "tests/unit_encoder.py"],
     "proofs": [VENV, "tests/proofs.py"],
     "nasm": ["python3", "tests/nasm/compare.py"],
+    "diff_macros": ["python3", "tests/diff_macros.py", "--seed", "50", "--cases", "2400"],
+    "nasm_warnings": ["python3", "tests/nasm/compare.py", "-w"],
+    "command_line": ["python3", "tests/command_line.py"],
+    "diagnostics": ["python3", "scripts/gen_diagnostics.py", "--check"],
     "clock": ["python3", "tests/clock/run.py"],
     "llvm_decode": ["python3", "tests/llvm_decode.py"],
     "diff_nasm": ["python3", "tests/diff_nasm.py"],
     "malformed": ["python3", "tests/malformed.py"],
     "trophies": ["python3", "tests/trophies/run.py"],
 }
-ALONE = {"speed": ["python3", "tests/speed.py"]}
+ALONE = {"at02_nikos": ["tests/at02_nikos.sh"], "speed": ["python3", "tests/speed.py"]}
 
 
 def run(command):
@@ -65,13 +74,29 @@ def report(name, result):
     return code == 0
 
 
+def make_venv():
+    """build/venv, for the gates that need packages which Python hasn't got itself."""
+    pins = tomllib.loads((ROOT / "tests/tools.toml").read_text())
+    wanted = {"jsonschema": pins["jsonschema"]["version"], "z3-solver": pins["z3"]["version"] + ".0"}
+    has = "from importlib.metadata import version; import sys; sys.exit(any(version(p.split('==')[0]) != p.split('==')[1] for p in sys.argv[1:]))"
+    packages = [f"{name}=={version}" for name, version in wanted.items()]
+    if (ROOT / VENV).exists() and run([VENV, "-c", has, *packages])[0] == 0:
+        return 0, "", 0.0
+    made = run([sys.executable, "-m", "venv", "build/venv"])
+    return made if made[0] != 0 else run([VENV, "-m", "pip", "install", "-q", *packages])
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("-j", type=int, default=max(1, (os.cpu_count() or 2) * 3 // 4))
     a.add_argument("-l", action="store_true", help="list the gates")
+    a.add_argument("-x", action="append", default=[], metavar="NAME", help="leave this gate out")
     a.add_argument("names", nargs="*")
-    a = a.parse_args()
-    wanted = lambda name: not a.names or any(n in name for n in a.names)
+    args, a = a, a.parse_args()
+    unknown = [x for x in a.x if x not in {**GATES, **ALONE}]
+    if unknown:
+        args.error(f"no gate is called {unknown[0]}")
+    wanted = lambda name: name not in a.x and (not a.names or any(n in name for n in a.names))
     if a.l:
         print("\n".join([*GATES, *ALONE]))
         return 0
@@ -81,6 +106,11 @@ def main():
         if result[0] != 0:
             report(f"build {src}", result)
             return 1
+    if any(wanted(name) and command[0] == VENV for name, command in GATES.items()):
+        made = make_venv()
+        if made[0] != 0:
+            report("build/venv", made)
+            return 1
     good = True
     with concurrent.futures.ThreadPoolExecutor(a.j) as pool:
         jobs = {pool.submit(run, command): name for name, command in GATES.items() if wanted(name)}
@@ -89,7 +119,8 @@ def main():
     for name, command in ALONE.items():
         if wanted(name):
             good &= report(name, run(command))
-    print("every gate passes" if good else "some gates FAILED")
+    left = f", but not run: {', '.join(a.x)}" if a.x else ""
+    print(("some gates FAILED" if not good else "every gate asked for passes" if a.names else "every gate passes") + left)
     return 0 if good else 1
 
 

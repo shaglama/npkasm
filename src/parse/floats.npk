@@ -102,7 +102,7 @@ func:big_down = bool(Big->:a, int64:by) never fails {
 // --- spellings ---------------------------------------------------------------
 
 // value = mant * 5^five * 2^two, and a little more when `sticky`.
-struct:Parts = { Big:mant; int64:five; int64:two; bool:sticky; };
+struct:Parts = { Big:mant; int64:five; int64:two; bool:sticky; int64:digits; };     // `digits`: decimal ones, zeros in front aside
 
 func:digit_in = int64(uint8:b) pure never fails {
     if (b >= 48u8 && b <= 57u8) { pass (b - 48u8) => int64; }
@@ -139,6 +139,7 @@ func:read_parts = NIL(Session->:s, int64:off, int64:len, Parts->:p) never fails 
         if (c == 95u8) { i += 1i64; continue; }
         int64:d = raw digit_in(c);
         if (d >= (base =>! int64)) { break; }
+        if (bits == 0i64 && (d != 0i64 || p.digits > 0i64)) { p.digits += 1i64; }
         // Past 900 bits a digit can only tell a tie from more than one.
         if (p.mant.d[28i64] == 0u64) {
             drop big_scale(@p.mant, base, d =>! uint64);
@@ -258,7 +259,7 @@ pub func:float_bits = NIL(Session->:s, Tok:t, int64:special, bool:neg, int64:for
     int64:emax = raw top_exponent(format);
     int64:emin = 1i64 - emax;
     uint64:all_ones = (2i64 * emax + 1i64) =>! uint64;
-    Parts:p = Parts{ mant: raw big_zero(), five: 0i64, two: 0i64, sticky: false };
+    Parts:p = Parts{ mant: raw big_zero(), five: 0i64, two: 0i64, sticky: false, digits: 0i64 };
     if (special != 0i64) {
         p.mant.d[0i64] = is (special == 3i64) : 1u64 : 0u64;
         if (special == 2i64) { p.mant.d[0i64] = 1u64; drop big_up(@p.mant, prec - 2i64); }
@@ -267,6 +268,7 @@ pub func:float_bits = NIL(Session->:s, Tok:t, int64:special, bool:neg, int64:for
         pass NIL;
     }
     drop read_parts(s, t.text_off, t.text_len, @p);
+    if (p.digits > 52i64) { drop err(s, t.loc, EXP_FLOAT_LONG, ""); }
     drop take_out_fives(@p);
     int64:len = raw big_len(@p.mant);
     if (len == 0i64) { drop assemble_float(@p.mant, 0u64, neg, format, out); pass NIL; }

@@ -18,13 +18,18 @@ same command line, and the same file, byte for byte. This page lists where the t
 The rule is that npkasm does what NASM does. A difference stays only when NASM's way gives a program that doesn't do what
 its source says, when NASM crashes, or when npkasm can take more than NASM without changing what NASM takes.
 
-Three suites compare the two tools with each other, and all of them look at the whole output file and at the warnings:
+Four suites compare the two tools with each other, and look at the whole output and at the warnings:
 
 | Suite | What it compares |
 |---|---|
 | [tests/nasm](../tests/nasm) | Thousands of small programs, one behaviour each: the preprocessor, data, sections, symbols, addresses, layout |
 | [tests/diff_nasm.py](../tests/diff_nasm.py) | Random instructions in 16, 32 and 64-bit code, from every row of the instruction table, and random programs |
+| [tests/diff_macros.py](../tests/diff_macros.py) | Random programs for the preprocessor: joined words, macros in macros, contexts, strings |
 | [tests/at17_list.py](../tests/at17_list.py) | Listings, line by line, with each set of `-L` flags |
+
+One thing isn't settled: about one in a thousand of the random macro programs still comes out differently. In all of them macros with
+parameters call themselves and each other through calls that begin in one macro's text and end in another's. No program that somebody
+wrote has shown it yet; if yours does, please report it.
 
 In the tables below, the word in the first column marks the programs in `tests/nasm` that show the difference. To see them:
 
@@ -55,9 +60,12 @@ does what the source says.
 | `vrcpph` | `vrcpph xmm5, xmm6` | Encodes a third register, and the processor refuses the instruction | The encoding without it |
 | `vcvtusi2ss` | `vcvtusi2ss xmm27, xmm4, r8, {rd-sae}` | Writes `vcvtusi2sh` | `vcvtusi2ss` |
 | `sae-scalar` | `vgetexpsh xmm5, xmm7, {sae}` | Refuses it | Intel has it |
+| `register-minus` | `mov eax, ebx-1` | Drops the `-1` and says nothing, though `ebx+1` is an error | An error |
 | `short-vcmp` | `vcmpsh k4, xmm2, 293` | Takes the mask register's number for a source that was left out | An error |
 | `nf-mul` | `{nf} mul edi, r14d, edi` | Writes a `mulx`, which has another result | The `{nf}` form of `imul` with three operands |
-| `evex-vmovq` | `{evex} vmovq xmm1, [ebx]` | In 32-bit code, writes a form that needs 64-bit code | The form that 32-bit code has |
+| `ccmp-range` | `ccmpl -1, rdx, r30` | Takes -16 to -1 for the four flags, and the sign spills into the condition: another instruction | An error: the flags are 0 to 15 |
+| `dfv-comma` | `ccmpl {dfv=of,} rdx, r30` | Forgets the flags in front of the last comma, and takes a comma with nothing in front | An error |
+| `evex-vmovq` | `{evex} vmovq xmm1, [ebx]` | In 32-bit code, or there with `cpu novex`, writes a form that needs 64-bit code | The form that 32-bit code has |
 | `writes-nothing` | `enqcmd ebp, zword [ebx+32]` | In 16-bit code, writes no bytes at all, and says nothing | The instruction |
 | `enqcmd-size` | `enqcmd edx, [di-129]` | Has the address sizes of `enqcmd`, `enqcmds` and `movdir64b` wrong | The first operand is as wide as the address |
 | `amx-16` | `t2rpntlvwz1 tmm4, [127]` | Writes a 16-bit address with a SIB byte, which there isn't | An error |
@@ -75,7 +83,7 @@ does what the source says.
 | `branch-size` | `bits 16`, `o32 jmp $+70000` | Writes the prefix for the other size, but the distance of the mode's own size, so the next bytes run as code | The distance has the size that the prefix says |
 | `o16-branch` | `bits 64`, `ja word $` | Jumps around a 16-bit `jmp`, which 64-bit code doesn't have; Intel and AMD processors read it differently | An error |
 | `repne-jcc` | `repne jz $` | Turns the condition around and jumps around a `jmp`, with the prefix on the wrong one of the two | An error; write `bnd jz $` |
-| `reach` | `jz short l`, too far away | In a flat binary, cuts the distance to what fits, with a warning or without one | An error: the branch would go somewhere else |
+| `reach` | `jz short l`, `call l+0x100000000`, too far away | In a flat binary, cuts the distance to what fits, with a warning or without one | An error: the branch would go somewhere else |
 | `far-register` | `jmp far rax` | Writes the near `jmp rax`, with a warning | An error |
 
 ### Expressions and symbols
@@ -83,16 +91,17 @@ does what the source says.
 | Word | Source | NASM 3.01 | npkasm |
 |---|---|---|---|
 | `spaceship` | `dq -5 <=> 5` | 0; its manual says -1 | -1 |
+| `wide-scale` | `mov rax, [rbx*0x100000002]` | Looks at the lower 32 bits of the scale only, and writes `rbx*2` | An error |
 | `negated-label` | `mov eax, [rbx-x]`, `y equ -x` | Loses the label: writes the number alone | The right value in a flat binary, and a relocation or an error in an object |
 | `byte-disp` | `mov rax, [byte rbx+e]` (elf64) | Leaves the relocation out | Writes an `R_X86_64_8` |
 | `weak` | `dd $-w`, `w` a weak symbol | Uses this file's `w`, though the linker may choose another | An error where no relocation can say it |
-| `common-size` | `common a 5 + 3` | A size of 5: it stops reading at the space, and doesn't look at the rest | 8 |
+| `common-size` | `common a 5 + 3`, `common a eax` | A size of 5: it stops reading at the space, and doesn't look at the rest. A register is a size too: its number inside NASM | 8, and an error for the register |
+| `type-func` | `global f:func` | Leaves the symbol without a type, or gives an error, because only `function` is the word; the manual doesn't say | The same as `global f:function` |
 | `type-words` | `global a:foo 5` | Takes any word for a symbol's type, and ignores the rest | An error for a word that means nothing; spaces around the `:` are fine |
 | `tls-type` | `mov rax, [rel foo wrt ..gottpoff]` | Doesn't mark `foo` as thread-local, and `ld` refuses the object: "TLS definition mismatches non-TLS reference" | Marks it |
 | `wrt-number` | `call 0 wrt ..plt` | Writes no relocation | An error: `wrt` needs a symbol |
 | `wrt-narrow` | `dw foo wrt ..gotpc` | Writes a 32-bit relocation into two bytes or one | An error |
 | `two-sections` | `delta equ e-$`, used in another section | Writes the relocation as if `$` were in that other section | An error |
-| `local-first` | `global .b` before any label, then `a:` and `.b:` | Exports nothing and says nothing: the `.b` that comes later is `a.b` | Says so |
 | `nobits-code` | An instruction in `.bss` | Leaves out the bytes, but keeps their relocations, which a linker can't apply | Leaves out both |
 
 ### Preprocessor
@@ -101,9 +110,13 @@ does what the source says.
 |---|---|---|---|
 | `nasm-crashes` | `[pragma foo]`, `%exitrep` outside a `%rep`, `incbin "f",0,-1`, `mov word [rel here+2 wrt ..got], 3`, a parameter `=a/z` | Ends with a segmentation fault or a panic | An error, or what the manual says |
 | `nasm-hangs` | `%clear define`, `%aliases off` with an alias defined | Never ends | What the manual says |
+| `endless-macro` | `%define a x%+b (a)` | Joining makes it go over the line again, and there's another `a` each time: it stops after some thousands of them, now with an error and now without | An error |
+| `quoted-section` | `section '.text'` (elf64) | Makes a section with the quotes in its name, which is no code | The section `.text` |
 | `ifdifi` | `%ifdifi a,B`, `%isdifi(a,b)` | Never true, and `%ifndifi` neither | An error: there is no such directive; `%ifnidni` is the one |
-| `elif` | `%elifidn` with nothing behind it | Skips the rest of the `%if` without a word | An error |
-| `idn-spaces` | `%ifidn a , a` | False: a space before the comma counts | True: spaces around the parts don't count, as elsewhere |
+| `elif` | `%elif DEBGU`, a name nobody defined; `%elifidn` with nothing behind it | Skips the rest of the `%if`, its `%else` too, without a word | An error |
+| `require-missing` | `%require "nofile"` | Goes on without the file, and says nothing | An error, as for `%include` |
+| `said-once` | `x%isidn():`, `db x%strlen(` | Finds what's wrong with a function's call, and forgets it when it goes over the line again, as after a `%+` or a name with a function right behind it | An error |
+| `arg-offset` | `%arg a:word` without a `%stacksize` | Counts on from the pass before, so where an argument is depends on how many passes there were: here `[ebp+24]` | `[ebp+8]`, as with `%stacksize flat` |
 | `float-state` | `[float down]`, then `__?FLOAT?__` | Still says `near` | Says `down` |
 
 ## npkasm refuses, NASM doesn't
@@ -112,12 +125,16 @@ What NASM takes here means nothing, or something else than it looks like.
 
 | Word | Source | NASM 3.01 | npkasm |
 |---|---|---|---|
+| `vector-size` | `vpaddd ymm1, ymm0, qword ymm2`, `movaps xmm1, dword xmm2` | An error, or the form for storing, though both operands are registers | A warning: the size isn't the register's, and is ignored |
 | `half-line` | `[segment]`, `istruc:`, `db %$`, `mov eax, &2[rbx]`, `db 1 ) garbage` | Reads as much of the line as it understands | An error at the first thing that has no meaning |
-| `open-brace` | `db %{` | Ignores the line, with a warning | The same warning, and an error, because nothing is left after `db` |
+| `prefix-data` | `rep db 1`, `rep resb 1` | Drops the prefix without a word, or, in front of `resb`, writes it | An error |
+| `macro-count` | `%macro p 2.g` | Takes 2, and the rest for a default | An error: only `.nolist` can stand right behind the count |
+| `open-brace` | `db 5 %{ 3` | Forgets the brace, with a warning, and takes the rest for a remainder: 2 | The same warning, and an error |
 | `negative-count` | `resb -1` | Reserves nothing | An error |
 | `odd-place` | `section e align=0x8000000000000000` | Ignores the alignment | An error |
+| `global-equ` | `b equ x+5`, `global b`, with `x` another file's symbol | Makes `b` a symbol that yet another file must define, so linking fails | An error |
+| `forward-scale` | `mov eax, [ebx+ecx*(b-a)]`, with `a` and `b` below | Takes the scale from a later pass | An error: the value is needed here |
 | `forward-align` | `section .text align=a`, with `a` defined below | Takes some other alignment | An error: the value is needed here |
-| `struc-in-struc` | `struc` inside a `struc`, `%pop` inside one | Loses the outer one | An error at the inner one |
 | `dotdot-extern` | `extern ..foo` | Makes a symbol that no other tool can define | An error: names with `..` are the assembler's own |
 
 ## npkasm accepts, NASM doesn't
@@ -128,10 +145,14 @@ A source that uses one of these doesn't assemble with NASM.
 |---|---|---|---|
 | `first-pass` | `resb e-f` with `e` and `f` below, when their distance is settled | An error in its first pass | The number |
 | `clear` | `%clear`, then `struc`, `section .data` | The directives are macros, and are gone too | Directives aren't macros |
+| `struc-inside` | `%define %$strucname other` inside a `struc` | `%$strucname` is what `endstruc` goes by | It can be read, but `endstruc` knows the name by itself |
+| `rounding-place` | `vcvtsi2sd xmm6, xmm7, {rz-sae}, rax` | Refuses it, though it's the manual's own example: for each instruction `{rz-sae}` and `{sae}` have one place | Takes them anywhere among the operands |
+| `mib-sum` | `bndstx [rdi*8+cell+4], bnd2` | Refuses a sum with a label in it behind a scaled register that stands alone, though it takes the label and the number | Writes it |
 | `bfloat16` | `dw __bfloat16__(1.5)` | Only `__?bfloat16?__` works, though the manual gives both | Both |
 | `wrt-tpoff` | `mov rcx, [e wrt ..tpoff]` | Doesn't know `..tpoff` | An `R_X86_64_TPOFF32`, for thread-local variables of a program |
 | `wrt-here` | `mov eax, &foo wrt ..got`, with `foo` local to the file | An error or a panic | The relocation, to the local symbol |
-| `takes-more` | `a: b: nop`; a `notrack` among other prefixes; a prefix without an instruction; `dd x-y` where the distance is settled later | An error | What it says |
+| `weak-directive` | `weak foo`, `[weak foo]` | Has no such directive; it writes `global foo:weak` | The same as `global foo:weak`, or `extern foo:weak` for a symbol that's `extern` |
+| `takes-more` | `a: b: nop`; `%ifdef %1` with nothing for the `%1`; `[zword rbx]` with `-t`; a `notrack` among other prefixes; a prefix without an instruction; `dd __float32__(1)`, without a point; `db -"a"`; a list that ends with another list, `db 2 dup (0, 3 dup (1))`, which its manual allows; `%local` without a context, or without a `%$localsize` in it; `dd x-y` where the distance is settled later | An error | What it says |
 
 ## Command line and files
 
@@ -140,14 +161,26 @@ A source that uses one of these doesn't assemble with NASM.
 - **`.note.GNU-stack`.** npkasm adds this empty section to an ELF object. Without it a linker makes the program's stack
   executable, or warns. `--no-gnu-stack` leaves it out, and then the file is NASM's, byte for byte. An object that
   has the section already is left as it is.
-- **No output after errors.** NASM can leave a listing behind, or an old object. npkasm writes the files only when all went well.
+- **After errors** the output of an earlier run is deleted, as NASM does it, so that nothing goes on with it. npkasm deletes the
+  listing too, where NASM may write a part of one. `--keep-all` leaves everything there.
+- **The source** is never written over. NASM refuses only an `-o` or `-l` spelled as the source is: `-o ./a.asm a.asm` destroys it.
+- **`-E`** says which lines come from `--before`, `-D` and `-P`; NASM counts them to line 0 of the source.
 - **Include files** are looked for as NASM does it: from the current folder, then in each `-I` folder. If the file is in none of
   them, npkasm also looks next to the file that asks for it.
-- **Limits.** `--limit-*` has the same names. `--limit-include-depth` is 64 unless set, and `--limit-macro-levels` 256; NASM has no
-  limit on the first and 10000 for the second. A number that can't be read is an error, as in `--limit-rep=zz`.
+- **Limits.** `--limit-*` and `%pragma limit` have NASM's names, and `--limit-macro-levels` (10000), `--limit-mmacros` (100000) and
+  `--limit-rep` (1000000) its numbers. npkasm adds `--limit-include-depth` (64), `--limit-source-bytes` (1 GiB),
+  `--limit-output-bytes` (2 GiB) and `--limit-errors` (100). `--limit-macro-tokens` is 268435456 rather than 10000000.
+  `--limit-eval`, `--limit-lines` and `--limit-stalled-passes` do nothing, because npkasm has no such limits. A number that can't be
+  read is an error, as in `--limit-rep=zz`. `%rep`s inside each other may come to 16777216 turns together, or to `--limit-rep` if
+  that's more; macros of one line can stand 4000 deep in each other's arguments, and have 4 million tokens as arguments.
 - **Sizes.** A section or a file of 2 GiB or more is an error.
+- **`[map]`.** The report has NASM's words, columns and numbers. NASM writes without end when `[map symbols]` meets a section
+  name of more than 65 characters; npkasm writes the name and goes on.
+- **A disk that's full**, or a folder that can't be written to, is an error for every file npkasm writes: the output, the listing, the
+  map, and the dependencies. What was half written is removed.
 - **Reproducible files.** With `SOURCE_DATE_EPOCH` set, the date and time macros take their value from it.
-- **`-t`** (TASM compatibility) does what NASM's does for the size words in brackets and the directives; other TASM ideas are errors.
+- **`-t`** (TASM compatibility) does what NASM's manual says of it: `@@name` is a local label, a size in brackets is the operand's, and
+  `if`, `ifdef`, `ifndef`, `elif`, `else`, `endif`, `include`, `arg` and `local` need no `%`.
 
 ## Listings
 
@@ -162,12 +195,15 @@ A source that uses one of these doesn't assemble with NASM.
 
 - The text of the messages is npkasm's own. Each has a code such as `NPKASM-ENC-001`, and a column.
 - Warnings have NASM's class names, and `-w`, `-W` and `[warning]` work with them as in NASM. These are npkasm's own:
-  `size-guessed`, `hint-nop` and `incbin-range`.
+  `size-guessed`, `hint-nop` and `incbin-range`, the `abi-` classes for `%proc`, and four that are off until they're asked for:
+  `pp-context-open` and `struc-open` for a `%push`, `struc` or `istruc` that never ends, `orphan-local` for a `.local` label before
+  any other, and `relax-limit`. [DIAGNOSTICS.md](DIAGNOSTICS.md) lists every class and every message.
+- A `%{` without its `}` is of the class `pp-open-braces`, as NASM's manual says; NASM says `pp-open-brackets`, the class of `%[`.
 - npkasm warns where NASM is silent: when a 64-bit displacement is cut, when an address doesn't fit where a flat binary holds it,
   when a comparison of two numbers 2^63 or more apart gives the wrong sign, and when something at a line's end is ignored.
-- NASM's classes `forward`, `phase`, `unknown-warning`, `float-toolong`, `label-redef`, `label-redef-late`, `prefix-bnd`,
-  `prefix-badmode-o64`, `pragma-*`, `reloc-abs-*`, `reloc-rel-*`, `section-alignment-rounded` and `zext-reloc` can be named, but npkasm
-  gives no such warning.
+- NASM's classes `directive-garbage-eol`, `forward`, `label-redef-late`, `phase`, `pragma-empty`, `pragma-na`,
+  `prefix-badmode-o64`, `prefix-bnd`, `section-alignment-rounded` and `zext-reloc` can be named, but npkasm gives no such warning: what
+  they are about is an error, or can't happen.
 
 ## What only npkasm has
 

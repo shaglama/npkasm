@@ -33,6 +33,7 @@ pub struct:Options = {
     int64:optimize;             // -O: 0 long forms, 1 short immediates too, 2 everything
     bool:show_passes;           // -Ov
     bool:rel_default;           // --rel-default
+    bool:tasm;                  // -t
     bool:no_eh_frame;
     bool:no_gnu_stack;
     int64:debug_macros;         // 0 the call's line, 1 the body's line
@@ -69,6 +70,7 @@ pub struct:Options = {
     // The limits of doc 00 section 2; --limit-<name>=<N> changes one.
     int64:limit_include_depth;
     int64:limit_macro_depth;
+    int64:limit_macro_calls;
     int64:limit_tokens;
     int64:limit_rep;
     int64:limit_source_bytes;
@@ -93,6 +95,9 @@ pub struct:SourceFile = {
 
 // One %line: line `from + n` of `file` is called line `line + n * step` of
 // the file called `name`.
+#[derive(Copy)]
+pub struct:BinFile = { StrId:name; StrId:folder; int64:at; int64:len; };     // `folder` is that of the file that asks
+
 #[derive(Copy)]
 pub struct:LineMap = {
     FileId:file;
@@ -164,6 +169,7 @@ pub fixed uint8:SAID_REQUIRED = 8u8;
 pub fixed uint8:SAID_USED     = 16u8;   // an expression names it
 pub fixed uint8:SAID_MISSING  = 32u8;   // it has been reported as undefined
 pub fixed uint8:SAID_LISTED   = 64u8;   // it's in sym_order
+pub fixed uint8:SAID_TYPED    = 128u8;  // global a:function, where the format has no types
 
 pub fixed AsmSym:NEW_SYM = AsmSym{
     name: NO_STR, kind: SymKind.Undef, sec: NO_SEC, value: 0u64, equ: NO_EXPR,
@@ -174,11 +180,7 @@ pub fixed AsmSym:NEW_SYM = AsmSym{
 // same value, which only layout can tell: `equ` is that value ($ for a
 // label), and `stmt` marks the place it stands.
 #[derive(Copy)]
-pub struct:Again = { SymId:sym; StmtId:stmt; ExprId:equ; Loc:loc; };
-
-// One istruc that's open.
-#[derive(Copy)]
-pub struct:Instance = { SymId:name; StrId:size; SymId:start; Loc:loc; };
+pub struct:Again = { SymId:sym; StmtId:stmt; ExprId:equ; bool:label; Loc:loc; };
 
 // One expansion: a use of a single-line macro, or one line that came out of
 // a multi-line one. A token's expansion Loc refers to one of these. For a
@@ -234,6 +236,7 @@ pub struct:MacroDef = {
     bool:rec;           // %rmacro: it may call itself
     int64:open_calls;   // calls of it still being read
     bool:asks_name;     // the body says %? or %??
+    bool:maybe;         // the body has a %, in it
     bool:uses_label;    // the body says %00, so a call's label is left to it
     bool:nolist;        // .nolist: its lines stay out of the listing
     int64:builtin;      // BI_*: worked out on each use, or 0
@@ -264,16 +267,22 @@ pub fixed MacroDef:NO_MACRO_DEF = MacroDef{
     min_args: 0i64, max_args: 0i64, greedy: false, is_assign: false, assign_value: 0u64,
     params_first: 0i64 - 1i64, params_count: 0i64, active: false, loc: NO_LOC,
     next: NO_MACRO, parens: false, ci: false, rec: false, open_calls: 0i64,
-    asks_name: false, uses_label: false, nolist: false, builtin: 0i64, alias: NO_STR };
+    asks_name: false, maybe: false, uses_label: false, nolist: false, builtin: 0i64, alias: NO_STR };
 
-// One %push. Names made in it are ordinary interned names with the
-// context's mark in them; the stack itself is only here.
+// One %push, struc or istruc. Names made in it are ordinary interned names
+// with the context's mark in them; the stack itself is only here.
 #[derive(Copy)]
 pub struct:CtxFrame = {
     StrId:tag;
     int64:id;
     Loc:loc;
+    int64:opened;   // CTX_PUSH, CTX_STRUC or CTX_ISTRUC
+    SymId:name;     // the struc's name,
+    SymId:start;    // and where an istruc begins
 };
+pub fixed int64:CTX_PUSH = 0i64;
+pub fixed int64:CTX_STRUC = 1i64;
+pub fixed int64:CTX_ISTRUC = 2i64;
 
 // One %if that's still open.
 #[derive(Copy)]
@@ -435,6 +444,8 @@ pub struct:Session = {
     bool:last_reading;          // that has been done often enough
     bool:holding;               // messages wait in `held` till that's known
     List<uint8>:held;
+    int64:let_out;              // how many went out without waiting,
+    int64:heard;                // and how many of this reading's an earlier one has let out
     List<uint8>:message_bytes;  // what -Z's file gets
     List<StrId>:deps;           // each file read, for -M
     List<uint8>:expanded;       // what -E prints
@@ -458,12 +469,16 @@ pub struct:Session = {
     bool:ci_multis;             // some %imacro has been seen
     List<LexNote>:lex_notes;    // what the lexer saw in the line it read last
     bool:reg_macros;            // some %define's name spells a register
+    bool:space_after;           // what was expanded last ended in a space
+    bool:seams;                 // the line being made may have words side by side that are one
     int64:single_depth;         // single-line macros open inside one another
     bool:pp_expr;               // the expression being parsed is the preprocessor's
     int64:sect_at;              // __SECT__: what stood after the last `section`,
     int64:sect_len;             // in the pool
     int64:packages;             // the %use packages read, a bit each
     List<LineMap>:line_maps;    // every %line, in order
+    int64:map_at;               // the one that was last looked up
+    List<BinFile>:bin_files;    // what incbin has read
     int64:stack_slot;           // %stacksize: how wide a push is,
     int64:stack_args;           // where the next %arg is from the frame register,
     int64:stack_locals;         // and how much the %locals take
@@ -474,15 +489,14 @@ pub struct:Session = {
     List<int64>:scope_marks;   // where each open %scope's shadows begin
     List<StrId>:scope_names;   // the names %let has bound, stacked
     List<MacroId>:scope_saved; // what each was bound to before
-    SymId:struc_name;           // the struc being defined, or NO_SYM
-    Loc:struc_loc;
-    List<Instance>:instances;   // the istrucs open, the innermost last
     int64:order_counter;
     ProcId:in_proc;
     List<int64>:align_marks;   // stmt index, alignment: pairs for %callalign
     List<int64>:jump_marks;    // stmt index, first name, count: %jumps_to
     List<StrId>:jump_names;
     int64:macro_depth;
+    int64:calls_made;           // of multi-line macros, since the source's own line
+    bool:sane_empty;            // an empty argument after a call's last comma is one, by %pragma preproc sane_empty_expansion
     int64:include_depth;
     int64:tokens_made;
     int64:source_bytes;
@@ -490,7 +504,7 @@ pub struct:Session = {
 
     // what the parser makes
     List<Section>:sections;
-    int64:cpu;                  // the `cpu` level, as ROW_CPU counts them
+    int64:cpu;                  // the `cpu` level, as ROW_CPU counts them, and the flags
     List<Deco>:decos;           // the {decorations} instructions carry; 0 is none
     bool:eval_moves;            // the last expression worked out read a label or $
     bool:gave_up;               // the quick way through an expression led nowhere
@@ -510,6 +524,9 @@ pub struct:Session = {
     List<Proc>:procs;
     SecId:cur_sec;
     SymId:cur_global;           // the label .locals belong to
+    SymId:above;                // the one for those before any label: the source's last
+    bool:labelled;              // a label that .locals can belong to has come
+    bool:orphans;               // a .local was named before that
     int64:bits;                 // 64, 32 or 16
     SecId:sect_sec;             // what the last `section` or `absolute` said,
     ExprId:sect_base;           // which endstruc goes back to
@@ -549,6 +566,9 @@ pub struct:Session = {
     List<ListLine>:list_lines;
     List<ListChunk>:list_chunks;
     List<uint8>:list_bytes;
+    int64:map_kinds;            // what [map] asked for: the MAP_ bits
+    StrId:map_to;               // where to: a file, stdout or stderr, or NO_STR
+    List<uint8>:map_text;
 };
 
 // A fresh session: every table gets its dummy at slot 0, so a handle of
@@ -565,7 +585,7 @@ pub func:new_session = Session(move Options:opt) never fails {
         early_sizes: raw list_init::<uint64>(8i64), early_next: 1i64,
         told: false, olds: raw list_init::<OldPlace>(1i64), places: raw list_init::<OldPlace>(1i64),
         counts_below: false, placing: false, equ_now: raw list_init::<Value>(1i64), as_is: false, reshaped: 0i64,
-        unsettled: false, last_reading: false, holding: false, held: raw list_init::<uint8>(64i64),
+        unsettled: false, last_reading: false, holding: false, held: raw list_init::<uint8>(64i64), let_out: 0i64, heard: 0i64,
         message_bytes: raw list_init::<uint8>(1i64), deps: raw list_init::<StrId>(4i64), expanded: raw list_init::<uint8>(64i64),
         printed_name: NO_STR, printed_line: 0i64,
         text: raw list_init::<uint8>(8192i64),
@@ -577,7 +597,7 @@ pub func:new_session = Session(move Options:opt) never fails {
         macros: raw list_init::<MacroDef>(64i64),
         macro_params: raw list_init::<MacroParam>(64i64),
         macro_tokens: raw list_init::<Tok>(1024i64),
-        ci_singles: false, ci_multis: false, lex_notes: raw list_init::<LexNote>(1i64), reg_macros: false, single_depth: 0i64,
+        ci_singles: false, ci_multis: false, lex_notes: raw list_init::<LexNote>(1i64), reg_macros: false, space_after: false, seams: false, single_depth: 0i64,
         pp_expr: false, sect_at: 0i64, sect_len: 0i64, packages: 0i64,
         line_maps: raw list_init::<LineMap>(4i64),
         stack_slot: 4i64, stack_args: 8i64, stack_locals: 0i64,
@@ -588,16 +608,15 @@ pub func:new_session = Session(move Options:opt) never fails {
         scope_marks: raw list_init::<int64>(4i64),
         scope_names: raw list_init::<StrId>(8i64),
         scope_saved: raw list_init::<MacroId>(8i64),
-        struc_name: NO_SYM, struc_loc: NO_LOC, instances: raw list_init::<Instance>(4i64),
         order_counter: 0i64,
         in_proc: NO_PROC,
         align_marks: raw list_init::<int64>(4i64),
         jump_marks: raw list_init::<int64>(4i64),
         jump_names: raw list_init::<StrId>(4i64),
-        macro_depth: 0i64, include_depth: 0i64, tokens_made: 0i64,
+        macro_depth: 0i64, calls_made: 0i64, sane_empty: false, map_at: 0i64, bin_files: raw list_init::<BinFile>(1i64), include_depth: 0i64, tokens_made: 0i64,
         source_bytes: 0i64, macro_serial: 0i64,
         sections: raw list_init::<Section>(8i64),
-        cpu: CPU_ANY, decos: raw list_init::<Deco>(8i64), eval_moves: false, gave_up: false,
+        cpu: CPU_ANY + CPU_FLAGS, decos: raw list_init::<Deco>(8i64), eval_moves: false, gave_up: false,
         reg_terms: raw list_init::<RegTerm>(8i64), hint: HINT_NONE, hint_reg: NO_REG, nesting: 0i64,
         agains: raw list_init::<Again>(4i64),
         stmts: raw list_init::<Stmt>(1024i64),
@@ -609,7 +628,7 @@ pub func:new_session = Session(move Options:opt) never fails {
         latches: raw list_init::<Latch>(64i64),
         repeated: raw list_init::<RepeatedInsn>(4i64),
         procs: raw list_init::<Proc>(8i64),
-        cur_sec: NO_SEC, cur_global: NO_SYM, bits: 64i64,
+        cur_sec: NO_SEC, cur_global: NO_SYM, above: NO_SYM, labelled: false, orphans: false, bits: 64i64,
         sect_sec: NO_SEC, sect_base: NO_EXPR, default_rel: false, default_rel_fs: false,
         default_rel_gs: false, default_bnd: false, default_told: false, no_sectalign: false,
         align_mode: PAD_NOPS, align_jump: 0i64, rounding: 0i64, daz: false, osabi: 0i64,
@@ -626,7 +645,8 @@ pub func:new_session = Session(move Options:opt) never fails {
         listing_on: false, list_here: false, list_stmt: 0i64,
         list_lines: raw list_init::<ListLine>(256i64),
         list_chunks: raw list_init::<ListChunk>(512i64),
-        list_bytes: raw list_init::<uint8>(4096i64) };
+        list_bytes: raw list_init::<uint8>(4096i64),
+        map_kinds: 0i64, map_to: NO_STR, map_text: raw list_init::<uint8>(1i64) };
     for (int64:i in 0i64...1024i64) { drop list_push(@s.name_slots, 0i32); }
     drop list_push(@s.files, SourceFile{
         path: NO_STR, folder: NO_STR, at: 0i64, len: 0i64,
@@ -648,7 +668,7 @@ pub func:new_session = Session(move Options:opt) never fails {
         data_first: 0i64, data_count: 0i64, times: NO_EXPR, elem_size: 0i64,
         loc: NO_LOC, bits: 64i64, offset: 0u64, latch: 0i64 - 1i64 });
     drop list_push(@s.insns, StoredInsn{
-        mnem: NO_MNEM, op_first: 0i32, deco: 0i32, prefixes: 0i32, op_count: 0i8, cpu: 0i8, loc: NO_LOC });
+        mnem: NO_MNEM, op_first: 0i32, deco: 0i32, prefixes: 0i32, op_count: 0i8, cpu: 0u16, loc: NO_LOC });
     drop list_push(@s.decos, NO_DECO);
     drop list_push(@s.exprs, ExprNode{
         op: ExprOp.Const, lhs: NO_EXPR, rhs: NO_EXPR, third: NO_EXPR,
@@ -677,13 +697,13 @@ pub func:push_insn = InsnId(Session->:s, Insn:insn) never fails {
     int64:id = s.insns.count;
     int32:deco = 0i32;
     Deco:d = insn.deco;
-    if (d.mask != 0i8 || d.zero || d.bcst != 0i8 || d.round != 0i8 || d.enc != 0i8 || d.nf) {
+    if (d.mask != 0i8 || d.zero || d.bcst != 0i8 || d.round != 0i8 || d.enc != 0i8 || d.nf || d.zu) {
         deco = s.decos.count =>! int32;
         drop list_push(@s.decos, d);
     }
     drop list_push(@s.insns, StoredInsn{
         mnem: insn.mnem, op_first: first, deco: deco, prefixes: insn.prefixes,
-        op_count: insn.op_count =>! int8, cpu: s.cpu =>! int8, loc: insn.loc });
+        op_count: insn.op_count =>! int8, cpu: s.cpu =>! uint16, loc: insn.loc });
     pass InsnId{ i: id };
 };
 

@@ -1,0 +1,934 @@
+# One program for every message npkasm has: what it means, what to do about
+# it, and a source that brings it out. docs/DIAGNOSTICS.md is made from this
+# file by scripts/gen_diagnostics.py, and tests/diagnostics.py checks that
+# each program still gives its message and that the document is up to date.
+#
+#   === CODE        then what to say about it
+#   --- [options]   then the source, assembled as t.asm
+#
+# A line `;file NAME: text` makes a file beside it (\n in it is a newline).
+# `--- !` stands for a message that no program can bring out.
+
+=== GEN-001
+npkasm found that something it worked out twice came out differently. The output is not written, and the exit code is 3. Please report it, with the source.
+--- !
+
+=== CLI-001
+Two input files, two output names, an option without its value, or no input at all.
+--- -o a.o -o b.o
+nop
+
+=== CLI-002
+See `npkasm -h` for the options there are.
+--- --no-such-option
+nop
+
+=== CLI-003
+`-f elf64` writes an object file for a Linux linker, and `-f bin` a flat binary.
+--- -f elf32
+nop
+
+=== CLI-004
+The option is ignored. `npkasm -h` lists the limits.
+--- --limit-line=100
+nop
+
+=== CLI-005
+Without `-o`, the output is named after the source without its ending. A source without one would be overwritten, so the output is `npkasm.out`.
+--- -f bin
+;input plain
+nop
+
+=== CLI-006
+The name behind `-w` or in `[warning ...]` isn't one of the warning classes. Nothing changes.
+--- -f bin -w+all
+[warning -no-such-class]
+nop
+
+=== LIM-001
+A place in the source is kept as 31 bits for the file or macro call, and 32 bits for the place in it. A source of 4 GiB, or two thousand million macro calls, is more than that.
+--- !
+
+=== LIM-002
+Most often a file that includes itself. `%pragma once` or an `%ifndef` guard keeps a file from being read twice; `--limit-include-depth` sets the limit (64).
+--- -f bin
+%include "t.asm"
+
+=== LIM-003
+Most often an `%rmacro` that never stops calling itself. `--limit-macro-levels` sets the limit (10000).
+--- -f bin
+%rmacro again 0
+  again
+%endmacro
+again
+
+=== LIM-004
+`--limit-macro-tokens` sets how many tokens macros may make in one run.
+--- -f bin --limit-macro-tokens=20
+%rep 100
+  nop
+  ret
+%endrep
+
+=== LIM-005
+`--limit-rep` sets how many turns one `%rep` may take (1000000).
+--- -f bin
+%rep 2000000
+%endrep
+
+=== LIM-006
+`--limit-source-bytes` sets how much may be read, include files counted each time.
+--- -f bin --limit-source-bytes=8
+nop
+nop
+nop
+
+=== LIM-007
+`--limit-output-bytes` sets how long a section may be, for a tool that assembles what others write.
+--- -f bin --limit-output-bytes=1000
+times 2000 nop
+
+=== LIM-008
+`--limit-errors` sets how many are shown.
+--- -f bin --limit-errors=1
+mov
+push
+
+=== LIM-009
+One line of the source has called a macro that called others, and so on, too many times. `--limit-mmacros` sets the limit (100000).
+--- -f bin --limit-mmacros=10
+%rmacro both 1
+  %if %1
+    both %1-1
+    both %1-1
+  %endif
+%endmacro
+both 5
+
+=== SRC-001
+The source file isn't there, or you may not read it.
+--- -f bin
+;input nowhere.asm
+
+=== SRC-002
+An `%include`, `incbin` or `%depend` names a file that's neither beside the file that asks for it, nor in the current folder, nor in a folder given with `-I`.
+--- -f bin
+%include "nowhere.inc"
+
+=== SRC-004
+The place to start from, or the length, goes past the end of the file.
+--- -f bin
+;file two.dat: ab
+incbin "two.dat", 1, 5
+
+=== LEX-001
+A character that's no part of any name, number, string or operator.
+--- -f bin
+mov ax, #5
+
+=== LEX-002
+A string ends on the line it starts on. Write a newline into one as `\n` between backquotes.
+--- -f bin
+db "one, 2
+
+=== LEX-003
+A number starts with a digit, and has only the digits of its base: `0x1F`, `1Fh`, `0b101`, `101b`, `0o17`, `17q`, `15d`, `1.5e3`. One that ends in `h` needs a 0 in front if it would start with a letter: `0FFh`.
+--- -f bin
+dw 12z4
+
+=== LEX-004
+npkasm reads text. A NUL byte is taken for the end of its line, as NASM does.
+--- -f bin
+nop \0 ret
+
+=== LEX-005
+A string in an expression is a number, whose lowest byte is the string's first. More than 8 bytes don't fit. `db` with only the string takes all of it.
+--- -f bin
+dq "123456789"+0
+
+=== LEX-006
+Write a longer number with `do`, `dy` or `dz` as a float, or in pieces.
+--- -f bin
+dq 0x1_0000_0000_0000_0001
+
+=== LEX-007
+`$1F` looks like the name `1F` with a `$` in front. `0x1F` can't be misread.
+--- -f bin -w+all
+dw $1F
+
+=== MAC-001
+The macro is defined, but not for this many arguments. `%macro name 1-3` takes one to three, `1-*` one or more, and a `+` gives the last one all that's left.
+--- -f bin
+%macro pair 2
+  db %1, %2
+%endmacro
+x: pair 1, 2, 3
+
+=== MAC-002
+An `%if`, `%rep`, `%macro` or `%comment` without its end.
+--- -f bin
+%if 1
+nop
+
+=== MAC-003
+The word behind the `%` isn't one the preprocessor knows.
+--- -f bin
+%defin five 5
+
+=== MAC-004
+An `%endif`, `%else`, `%endrep`, `%endmacro` or the like without its beginning, or `at` or `iend` without `istruc`.
+--- -f bin
+%endif
+
+=== MAC-005
+The source itself says so.
+--- -f bin
+%error this needs a bigger buffer
+
+=== MAC-006
+The lines between are left out.
+--- -f bin
+%rep 2-5
+nop
+%endrep
+
+=== MAC-007
+`%+1` and `%-1` stand for a condition code given as an argument, and for its opposite: `e`, `nz`, `ae` and so on.
+--- -f bin
+%macro unless 2
+  j%-1 %2
+%endmacro
+unless big, $
+
+=== MAC-009
+`%$name` belongs to the context that `%push` opened last, `%$$name` to the one around that.
+--- -f bin
+%define %$size 4
+
+=== MAC-010
+The directive wants something else behind it: a name, a number, a string, a comma.
+--- -f bin
+%define 5 five
+
+=== MAC-011
+`%define f 1` and `%define f(x) x` can't both be. Take the first away with `%undef`, or give them different names.
+--- -f bin
+%define half(x) x/2
+%define half 5
+
+=== MAC-012
+The first argument of `%sel` says which of the others to take, from 1 up, or from -1 down.
+--- -f bin
+dw 5 %sel(4, +1, +2, +3)
+
+=== MAC-013
+The rest of the line is no part of the directive.
+--- -f bin
+%if 1
+%else otherwise
+%endif
+
+=== MAC-015
+Only one of an `%if`'s parts is assembled, and `%else` comes last.
+--- -f bin
+%if 0
+%else
+  nop
+%elif 1
+  ret
+%endif
+
+=== MAC-016
+The macro is defined, but not for this many arguments, so the word is taken for what it would be without the macro.
+--- -f bin
+%macro ret 1
+  nop
+%endmacro
+ret
+
+=== MAC-017
+`m 1,` gives the macro one argument, as it did in old versions of NASM. With `%pragma preproc sane_empty_expansion` it's two, and `m 1, {}` is always two.
+--- -f bin
+%macro one 1
+  db %1
+%endmacro
+one 5,
+
+=== MAC-018
+The later definition counts. `%unmacro` takes away the earlier one.
+--- -f bin -w+all
+%macro one 0
+  db 1
+%endmacro
+%macro one 0
+  db 2
+%endmacro
+
+=== MAC-019
+`%macro name 1-2 a, b` has one optional parameter and two defaults.
+--- -f bin
+%macro store 1-2 0, 1
+  db %1, %2
+%endmacro
+
+=== MAC-020
+The packages are `altreg`, `smartalign`, `fp`, `ifunc`, `masm` and `vtern`.
+--- -f bin
+%use smartalgin
+
+=== MAC-021
+A typed macro says what each argument has to be: `Reg64`, `Imm`, `Mem`, `Str`, `Label` and so on; see docs/MACROS.md.
+--- -f bin
+%macro load 2 (dst: Reg64, val: Imm)
+  mov %1, %2
+%endmacro
+bits 64
+load eax, 5
+
+=== MAC-022
+The source itself says so.
+--- -f bin
+%warning this path is slow
+
+=== MAC-023
+The source itself says so, and that there's no use in going on.
+--- -f bin
+%fatal no such machine
+
+=== MAC-024
+The source itself says so.
+--- -f bin
+%note built for testing
+
+=== MAC-025
+`%!NAME` stands for what the environment has under that name.
+--- -f bin
+db 'x', %!NO_SUCH_NAME
+
+=== MAC-026
+The string ends with the line. It's an error where the string is used, and a warning in the text of a message or a line that's ignored.
+--- -f bin
+%null it's nothing
+
+=== MAC-027
+A brace opens a parameter's name, as in `%{1}` or `%{1:3}`.
+--- -f bin
+%macro one 1
+  db %{1
+%endmacro
+one 5
+
+=== MAC-028
+What stands between `%[` and `]` is expanded at once.
+--- -f bin
+%define n 4
+%assign half %[n
+dw half
+
+=== MAC-029
+Something between the braces is probably missing.
+--- -f bin
+dw 7 %{} 4
+
+=== MAC-030
+A `%pop` is missing.
+--- -f bin -w+all
+%push block
+nop
+
+=== MAC-031
+`%idefine` makes a macro whose name can be written in any case, so it stands in front of the older one of that name.
+--- -f bin -w+all
+%define size 1
+%idefine Size 2
+
+=== MAC-032
+The earlier macro ends its parameters with a `+`.
+--- -f bin -w+all
+%define show(first, rest+) first
+%define show(one, two, three) two
+
+=== MAC-033
+An `%if` has one `%else`.
+--- -f bin
+%if 1
+  nop
+%else
+%else
+%endif
+
+=== MAC-034
+`%1`, `%0`, `%%name` and `%00` stand for something only between `%macro` and `%endmacro`.
+--- -f bin
+dw %1
+
+=== MAC-035
+A `struc` or `istruc` without its end; it's ended here.
+--- -f bin -w+all
+struc point
+  .x resd 1
+  .y resd 1
+
+=== MAC-036
+A single-line macro with parameters, or a function such as `%strlen()`, is called with a number of arguments it doesn't take. The name stays as text, as in NASM, and most often another error follows.
+--- -f bin
+%define sum(a, b) ((a) + (b))
+%defstr said sum(1, 2, 3)
+  db said
+
+=== MAC-037
+Nothing is left of what stands behind the macro's name, though something stood there. The macro is called with no arguments: `%0` is 0 and each parameter is empty.
+--- -f bin
+%define nothing
+%macro bytes 1-*
+  db %0
+%endmacro
+  bytes nothing
+
+=== SYN-001
+Something else was expected where the arrow points, or nothing more.
+--- -f bin
+mov ax, ]
+
+=== SYN-002
+What stands here is no part of the line before it. A comma or an operator may be missing.
+--- -f bin
+dw 5 6
+
+=== SYN-003
+A slip in the name, or a macro that isn't defined.
+--- -f bin
+mvo ax, 5
+
+=== SYN-004
+A label stands for one place, and an `equ` for one value. In macros, `%%name` makes a new label for each call; `.name` belongs to the ordinary label above it.
+--- -f bin
+again: nop
+again: ret
+
+=== SYN-005
+Nothing defines the name, and there's no `extern` for it. Upper and lower case differ in names.
+--- -f bin
+jmp Start
+start:
+
+=== SYN-006
+`cpu 386` and the like leave out what that processor hasn't got, its modes included.
+--- -f bin
+cpu 286
+bits 32
+
+=== SYN-007
+`resb` in a section that has its bytes in the file.
+--- -f bin
+db 1
+resb 4
+
+=== SYN-008
+A misspelt instruction without operands looks just like a label.
+--- -f bin
+bits 64
+sycall
+
+=== SYN-009
+Behind `absolute`, and between `struc` and `endstruc`, there is no place for bytes.
+--- -f bin
+struc point
+  .x dd 0
+endstruc
+
+=== SYN-010
+npkasm knows the word, and it has no use here.
+--- -f elf64
+section .text align=16 nonsense
+
+=== SYN-011
+Nothing is written.
+--- -f bin
+db
+
+=== SYN-012
+The label gets the plain name `.loop`, and belongs to nothing.
+--- -f bin -w+all
+.loop: nop
+
+=== SYN-013
+The program loader fills such a section with zeros, and the file has only its length. Use `resb`, or another section.
+--- -f elf64
+section .bss
+db 5
+
+=== SYN-014
+MASM's `dword ptr [x]` is written `dword [x]` here.
+--- -f bin
+ptr: dw 0
+
+=== SYN-015
+`global f:weak` makes a symbol weak. One that only this file sees can't be.
+--- -f elf64
+static f:weak
+f: ret
+
+=== SYN-016
+The second one changes nothing.
+--- -f bin -w+all
+start:
+start:
+
+=== SYN-017
+It's ignored, as pragmas for other tools have to be.
+--- -f bin -w+all
+%pragma asm nonsense
+
+=== SYN-018
+Each `[warning pop]` goes with a `[warning push]` above it.
+--- -f bin
+[warning pop]
+
+=== SYN-019
+`%pragma limit rep 5000`, for instance.
+--- -f bin -w+all
+%pragma limit rep many
+
+=== EXP-001
+The divisor of `/`, `//`, `%` or `%%` is zero.
+--- -f bin
+dw 100 / (5 - 5)
+
+=== EXP-002
+The processor does the same with a 64-bit shift. The result is probably not what was meant.
+--- -f bin
+dq 1 << 64
+
+=== EXP-003
+The low bytes are kept. Values from the lowest signed to the highest unsigned one fit: -128 to 255 for a byte.
+--- -f bin
+db 300
+
+=== EXP-004
+-2^63 divided by -1 is 2^63, which has no place in 64 bits.
+--- -f bin
+dq (-1 << 63) // -1
+
+=== EXP-005
+A `dw` holds floats up to 65504, `dd` up to 3.4e38, `dq` up to 1.8e308.
+--- -f bin
+dd 1e39
+
+=== EXP-006
+A bigger size may hold it.
+--- -f bin -w+all
+dd 1e-60
+
+=== EXP-007
+Below 1.2e-38 a `dd` has fewer and fewer digits, below 2.2e-308 a `dq`.
+--- -f bin -w+all
+dd 1e-40
+
+=== EXP-008
+`<`, `>`, `<=`, `>=` and `<=>` go by the sign of the difference, as NASM's do.
+--- -f bin -w+all
+dq (1 << 63) < 1
+
+=== EXP-009
+Two addresses can't be added, and one can't be multiplied: the linker has no way to say that. The distance between two labels of one section is a number, and takes part in anything.
+--- -f elf64
+a: dq a + a
+
+=== EXP-010
+The digits beyond make no difference to any float.
+--- -f bin -w+all
+dq 0.12345678901234567890123456789012345678901234567890123456789
+
+=== EXP-011
+The count of a `times` or `resb`, or the condition of an `%if`, settles where everything below it stands.
+--- -f bin
+times count nop
+count equ 5
+
+=== EXP-012
+With `-E` nothing is assembled, so no label has a place.
+--- -E
+start: nop
+%if $ - start > 5
+%endif
+
+=== EXP-013
+`%assign` and `%if` are worked out while the source is read, so what they name must stand above them.
+--- -f bin
+%assign n later + 1
+later equ 5
+
+=== EXP-014
+`ilog2e` insists on it. `ilog2f` rounds down, and `ilog2c` up.
+--- -f bin
+%use ifunc
+dw ilog2e(100)
+
+=== EXP-015
+`ilog2f` rounds down without a warning, and `ilog2c` rounds up.
+--- -f bin
+%use ifunc
+dw ilog2w(100)
+
+=== EA-002
+An address has at most a base, an index times 1, 2, 4 or 8, and a value; `esp` and `rsp` are never an index. 16-bit ones have `bx` or `bp`, and `si` or `di`.
+--- -f elf64
+mov eax, [rax + rbx*3]
+
+=== EA-003
+There's no such address. Extend the smaller register first, with `movsxd` or `mov`.
+--- -f elf64
+mov eax, [rax + ebx]
+
+=== EA-004
+`rip` isn't a register to calculate with: the distance is worked out for you.
+--- -f elf64
+default rel
+mov eax, [rip + value]
+value: dd 5
+
+=== EA-005
+An address has at most 32 bits for it, or 16 with 16-bit registers. Values there have a sign.
+--- -f elf64
+mov eax, [rbx + 0x123456789]
+
+=== EA-006
+Only what moves together with the code can be reached by a distance from it.
+--- -f elf64
+mov eax, [rel 0x1000]
+
+=== EA-007
+`byte` and `dword` say how long the value beside a register is.
+--- -f elf64 -w+all
+mov eax, [abs byte 5]
+
+=== EA-008
+64-bit code can reach a symbol by its distance from `rip`, which is shorter and can be loaded anywhere, or by its address. `default rel` at the top of the file is what most programs want.
+--- -f elf64
+mov eax, [value]
+value: dd 5
+
+=== EA-009
+`rel` is ignored. Take the address into a register first: `lea rcx, [rel table]`.
+--- -f elf64
+mov eax, [rel rbx + 5]
+
+=== STR-004
+The `at` lines of an `istruc` come in the order of the `struc`, and each has as much room as there.
+--- -f bin
+struc pair
+  .a resb 1
+  .b resb 1
+endstruc
+istruc pair
+  at .a, db 1, 2, 3
+  at .b, db 4
+iend
+
+=== ABI-001
+The System V ABI wants rsp to be a multiple of 16 at every call; a callee that keeps SSE registers on the stack crashes otherwise. At entry the frame is 8 bytes deep, so an odd number of pushes, or `sub rsp, 8`, makes it right.
+--- -f elf64
+%proc f
+  call g
+  ret
+%endproc
+extern g
+
+=== ABI-002
+rbx, rbp and r12 to r15 belong to the caller. Push them at the beginning and pop them at the end. Also given when `rsp` isn't back where it was.
+--- -f elf64
+%proc f
+  push rbx
+  mov ebx, edi
+  pop rax
+  ret
+%endproc
+
+=== ABI-003
+Something was added to rsp that isn't a plain number, so nothing can be said about its value here.
+--- -f elf64
+%proc f
+  push rbp
+  mov rbp, rsp
+  sub rsp, rax
+  call g
+  leave
+  ret
+%endproc
+extern g
+
+=== ABI-004
+An exception or a debugger couldn't find the way back from here. Set up `rbp` as a frame pointer before you change rsp by something that isn't a plain number.
+--- -f elf64
+%proc f
+  sub rsp, rax
+.on: jmp .on
+%endproc
+
+=== ABI-005
+The last instruction isn't a `ret`, a `jmp`, or anything else that never goes on. Put a `ud2` behind a call that doesn't come back.
+--- -f elf64
+%proc f
+  xor eax, eax
+%endproc
+
+=== ABI-006
+The state of the stack at the targets is taken from the jump, so they have to be known: `%jumps_to a, b` in front of it.
+--- -f elf64
+%proc f
+  jmp rax
+%endproc
+
+=== ABI-007
+`%proc name saves rbx, r12` says which registers the procedure keeps, and it keeps others.
+--- -f elf64
+%proc f saves rbx
+  push r12
+  mov r12, rdi
+  pop r12
+  ret
+%endproc
+
+=== ENC-001
+The instruction exists, but not with this number of operands, or with operands of these kinds. Memory to memory is the usual case.
+--- -f elf64
+mov [rax], [rbx]
+
+=== ENC-002
+`rep`, `lock`, `bnd`, `a32` and the like each go with some instructions only.
+--- -f elf64
+bnd mov eax, 5
+
+=== ENC-004
+`ah`, `bh`, `ch` and `dh` have the numbers that `spl`, `bpl`, `sil` and `dil` have as soon as an instruction needs a REX prefix, as r8 to r15 and 64-bit operands do.
+--- -f elf64
+mov ah, r8b
+
+=== ENC-005
+A size word in front of the address says how much memory is meant: `movzx eax, byte [rax]`.
+--- -f elf64
+movzx eax, [rax]
+
+=== ENC-006
+Some instructions are gone from 64-bit code, and 64-bit registers are only there. `bits 64` is the default for elf64, `bits 16` for bin.
+--- -f bin
+mov rax, 5
+
+=== ENC-007
+`cpu 286` and the like leave out what came later. `cpu default` takes everything again.
+--- -f bin
+cpu 8086
+shl ax, 4
+
+=== ENC-008
+Masks (`{k1}`, `{z}`), rounding (`{rn-sae}`), broadcast (`{1to16}`) and registers 16 to 31 each go only with instructions that have a bit for them.
+--- -f elf64
+vpxor ymm0{k1}, ymm1, ymm2
+
+=== ENC-009
+`dword [x]` and its like say how much memory is meant.
+--- -f bin -w+all
+nop [5]
+
+=== ENC-010
+Only an instruction that reads memory and writes it again can be locked.
+--- -f elf64
+lock mov [rax], ebx
+
+=== ENC-011
+A size in front of a register does nothing, and this is another one than its own.
+--- -f elf64
+mov word eax, 5
+
+=== ENC-012
+`o16`, `o32` and `o64` go in front of an instruction that has no operand to tell its size.
+--- -f elf64
+o16 movsd
+
+=== ENC-013
+The first operand of `nop ax, di` and its like is an opcode.
+--- -f elf64
+nop 5, ax, di
+
+=== ENC-014
+Only `fs` and `gs` do something in 64-bit code.
+--- -f elf64 -w+all
+mov eax, [es:rbx]
+
+=== ENC-015
+It can be left out.
+--- -f elf64 -w+all
+lock xchg [rbx], eax
+
+=== ENC-016
+They go in front of a locked instruction that writes to memory.
+--- -f elf64
+xacquire mov eax, 5
+
+=== ENC-017
+`bnd` and the branch hints `{pt}` and `{pn}` go with some jumps only.
+--- -f elf64
+{pt} jmp $+100
+
+=== ENC-018
+0xF2, 0xF3 and 0x66 are a part of many newer opcodes.
+--- -f elf64
+rep sfence
+
+=== ENC-019
+Once is enough.
+--- -f bin
+cs cs mov ax, [bx]
+
+=== ENC-020
+It can be assembled, and does something else today or nothing at all.
+--- -f bin
+bits 32
+mov tr3, eax
+
+=== ENC-021
+The `cpu` line names an old processor, and the instruction is one it had.
+--- -f bin -w+all
+cpu 8086
+pop cs
+
+=== ENC-022
+It does no harm, and nothing else.
+--- -f elf64
+pcommit
+
+=== LAY-001
+A jump or call reaches 2^31 bytes at most, and 32767 in 16-bit code. Go through a register, or closer.
+--- -f bin
+bits 64
+jmp near $ + 0x90000000
+
+=== LAY-002
+An address that goes by its distance from `rip` reaches 2^31 bytes at most.
+--- -f bin
+bits 64
+mov eax, [rel $ + 0x90000000]
+
+=== LAY-003
+Distances are kept in 32 bits everywhere.
+--- -f elf64
+section .bss
+resb 1 << 31
+
+=== LAY-004
+`loop`, `jcxz` and `jmp short` reach from 128 bytes back to 127 ahead of the next instruction.
+--- -f bin
+jmp short out
+times 200 nop
+out:
+
+=== LAY-005
+The code works and may be longer than it has to be. `--relax-max-passes` sets the limit; without it there is none.
+--- -f bin -w+all --relax-max-passes=1
+jmp one
+times 61 nop
+jmp two
+times 61 nop
+one: jmp three
+times 61 nop
+two: nop
+times 70 nop
+three:
+
+=== LAY-006
+Here `later` is one byte further than itself.
+--- -f bin
+resb later - $
+nop
+later:
+
+=== REL-001
+elf64 has relocations for a symbol's address in 8 to 64 bits, and for its distance from here. It has none for half an address, a multiple of one, or a segment.
+--- -f elf64
+mov ax, seg start
+start:
+
+=== REL-002
+The address isn't known before linking, and will hardly fit.
+--- -f elf64 -w+all
+start: db start
+
+=== REL-003
+The address isn't known before linking, and has to be below 65536.
+--- -f elf64 -w+all
+start: dw start
+
+=== REL-004
+The address isn't known before linking, and has to be below 4 GiB, which it isn't in a position-independent program.
+--- -f elf64 -w+all
+start: dd start
+
+=== REL-005
+A position-independent program has to be patched for this when it's loaded.
+--- -f elf64 -w+all
+start: dq start
+
+=== REL-006
+The other end isn't in this file, and has to be within 127 bytes.
+--- -f elf64 -w+all
+extern other
+jmp short other
+
+=== REL-007
+The other end isn't in this file, and has to be within 32767 bytes.
+--- -f elf64 -w+all
+extern other
+dw other - $
+
+=== REL-008
+This is how calls and `[rel ...]` get to other files, so it's nothing to worry about.
+--- -f elf64 -w+all
+extern other
+call other
+
+=== REL-009
+The other end isn't in this file.
+--- -f elf64 -w+all
+extern other
+dq other - $
+
+=== OUT-001
+The folder isn't there, the disk is full, or you may not write there.
+--- -f bin -o nowhere/t.bin
+nop
+
+=== OUT-002
+A flat binary has no symbols and no relocations: every address has to be known.
+--- -f bin
+extern other
+jmp other
+
+=== OUT-003
+In a flat binary, an address is `org` plus the distance from the beginning.
+--- -f bin
+org 0xfff0
+times 32 nop
+here: dw here
+
+=== OUT-004
+An ELF file has room for 65279, relocations and tables included.
+--- -f elf64
+%assign i 0
+%rep 65300
+  section part%[i]
+  %assign i i+1
+%endrep
+
+=== OUT-005
+Sections of a flat binary are placed with `start=`, `vstart=`, `follows=`, `vfollows=` and `align=`. Two can't have the same bytes, or each follow the other.
+--- -f bin
+section one follows=two
+nop
+section two follows=one
+nop
+
+=== OUT-006
+The output, the listing, the map or the dependencies would have the same name as the source.
+--- -f bin -o t.asm
+nop

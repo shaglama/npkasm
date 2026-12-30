@@ -666,7 +666,6 @@ m ,
 m 1+1
 m $a
 === e
-;differs: idn-spaces
 %macro m 2
 %ifidn %1,%2
  db 1

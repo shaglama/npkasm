@@ -383,7 +383,7 @@ def check_refusals(tmp):
         ("org 0x100\norg 0x200\nnop\n", ("-f", "bin"), "SYN-001"),
         ("times 2 org 0x100\nnop\n", ("-f", "bin"), "SYN-001"),
         ("org later\nlater: nop\n", ("-f", "bin"), "EXP-011"),
-        ("org 0x7c00\nnop\n", ("-f", "elf64"), "SYN-001"),
+        ("org 0x7c00\nnop\n", ("-f", "elf64"), "SYN-003"),
         # What 16- and 32-bit code can't have
         ("bits 16\nmov rax, rbx\n", ("-f", "bin"), "ENC-006"),
         ("bits 16\nmov al, spl\n", ("-f", "bin"), "ENC-006"),

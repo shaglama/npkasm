@@ -31,3 +31,107 @@
 ~byte-disp bits 32|vstmxcsr dword [byte edx+$]
 ;lines bin -O0
 ~o16-rdpid bits 64|o16 rdpid rax
+;lines bin -w+all
+;; prefixes in braces, twice or against each other; the sizes of the short mov
+bits 64|{zu} {zu} imul eax, ebx, 5
+bits 64|{nf} {nf} add eax, ebx
+bits 64|{evex} {evex} vaddps xmm0, xmm1, xmm2
+bits 64|{vex} {vex} vaddps xmm0, xmm1, xmm2
+bits 64|{vex} {vex3} vaddps xmm0, xmm1, xmm2
+bits 64|{vex3} {vex} vaddps xmm0, xmm1, xmm2
+bits 64|{vex2} {vex} vaddps xmm0, xmm1, xmm2
+bits 64|{vex} {vex2} vaddps xmm0, xmm1, xmm2
+bits 64|{vex2} {vex3} vaddps xmm0, xmm1, xmm2
+bits 64|{evex} {vex} vaddps xmm0, xmm1, xmm2
+bits 64|{vex} {evex} vaddps xmm0, xmm1, xmm2
+bits 64|{rex} {rex} add eax, ebx
+bits 64|{rex} {rex2} add rax, rbx
+bits 64|{rex2} {rex} add rax, rbx
+bits 64|{rex2} {rex2} add rax, rbx
+bits 64|{rex} {evex} add rax, rbx
+bits 64|{rex} {nf} add rax, rbx
+bits 64|{evex} {nf} add rax, rbx
+bits 64|{evex} {nf} {evex} add rax, rbx
+bits 64|{pt} {pt} jz $
+bits 64|{pn} {pn} jz $
+bits 64|{pt} {pn} jz $
+bits 64|{pn} {pt} jz $
+bits 64|add {nf} {nf} eax, ebx
+bits 64|{nf} add {nf} eax, ebx
+bits 64|{evex} vaddps {evex} xmm0, xmm1, xmm2
+bits 64|{evex} vaddps {vex} xmm0, xmm1, xmm2
+bits 64|imul {zu} {zu} eax, ebx, 5
+bits 64|{zu} imul {zu} eax, ebx, 5
+bits 64|vaddps zmm0{k1}{k1}, zmm1, zmm2
+bits 64|vaddps zmm0{k1}{k2}, zmm1, zmm2
+bits 64|vaddps zmm0{z}{z}{k1}, zmm1, zmm2
+bits 64|vaddps zmm0{k1}{z}{z}, zmm1, zmm2
+bits 64|vaddps zmm0{z}{k1}, zmm1, zmm2
+bits 64|vaddps zmm0{k1}{z}{k1}, zmm1, zmm2
+bits 64|vaddps zmm0, zmm1, [rax]{1to16}{1to16}
+bits 64|vaddps zmm0, zmm1, [rax]{1to16}{1to8}
+bits 64|vaddps zmm0, zmm1, zmm2, {rn-sae}, {rn-sae}
+bits 64|vaddps zmm0, zmm1, zmm2, {rn-sae}, {rz-sae}
+bits 64|vaddps zmm0, zmm1, zmm2, {rn-sae}{rn-sae}
+bits 64|{dfv=} ccmpl rax, rbx
+bits 64|ccmpl {dfv=of} {dfv=of} rax, rbx
+bits 64|ccmpl {dfv=of}, {dfv=of} rax, rbx
+bits 64|{zu}{zu} mul r8d, r24d, -114
+bits 64|{zu} mul r8d, r24d, -114
+bits 64|{zu} mul r8d, r24d
+bits 64|{zu} setz r8b
+bits 64|{zu} {nf} {zu} imul eax, ebx, 5
+bits 64|{nf} {zu} {zu} imul eax, ebx, 5
+bits 64|lock {evex} lock add [rax], ebx
+bits 64|{rex} o64 {rex} add eax, ebx
+bits 64|{vex} {vex} add eax,ebx
+bits 64|{zu} {zu} db 1
+bits 64|mov eax, word [129]
+bits 64|mov word [129], eax
+bits 64|mov al, dword [129]
+bits 64|mov eax, word [qword 129]
+bits 64|mov eax, dword [129]
+bits 64|mov eax, dword [qword 129]
+bits 64|mov rax, qword [qword 129]
+bits 64|mov dword [qword 129], eax
+bits 64|mov ax, word [qword 129]
+bits 64|mov al, byte [qword 129]
+bits 64|mov rax, tword [129]
+;lines bin
+;; the place of {rz-sae}; distances behind a scaled register
+~rounding-place bits 64|vcvtsi2sd xmm6, xmm7, {rz-sae}, rax
+bits 64|vcvtsi2sd xmm6, xmm7, rax, {rz-sae}
+bits 64|vcvtsi2ss xmm6, xmm7, rax, {rz-sae}
+~rounding-place bits 64|vcvtsi2ss xmm6, xmm7, {rz-sae}, rax
+~rounding-place bits 64|vcvtsi2ss xmm6, xmm7, {rz-sae}, eax
+bits 64|vcvtusi2sd xmm6, xmm7, {rz-sae}, rax
+~rounding-place bits 64|vaddps zmm0, zmm1, {rz-sae}, zmm2
+~rounding-place bits 64|vaddps zmm0, {rz-sae}, zmm1, zmm2
+bits 64|vaddps zmm0, zmm1, zmm2, {rz-sae}
+bits 64|vcmpps k1, zmm1, zmm2, {sae}, 5
+~rounding-place bits 64|vcmpps k1, zmm1, zmm2, 5, {sae}
+bits 64|vrndscaleps zmm1, zmm2, {sae}, 5
+~rounding-place bits 64|vrndscaleps zmm1, zmm2, 5, {sae}
+~mib-sum bits 64|bndstx [dword rdi*8+end-start], bnd2|start: nop|end:
+bits 64|bndstx [dword rdi*8+4], bnd2
+bits 64|bndstx [rdi*8+4], bnd2
+bits 64|bndstx [dword rdi*8+4], rax, bnd2
+bits 64|bndstx [dword rdi+end-start], bnd2|start: nop|end:
+bits 64|bndstx [dword rdi*1+end-start], bnd2|start: nop|end:
+bits 64|bndstx [dword rdi*2+end-start], bnd2|start: nop|end:
+bits 64|bndstx [dword rdi*2+4], bnd2
+bits 64|bndstx [rdi*2+end-start], bnd2|start: nop|end:
+~mib-sum bits 64|bndldx bnd2, [dword rdi*8+end-start]|start: nop|end:
+bits 64|bndldx bnd2, [dword rdi*8+4]
+~mib-sum bits 64|bndmk bnd2, [dword rdi*8+end-start]|start: nop|end:
+bits 64|lea rax, [dword rdi*8+end-start]|start: nop|end:
+~mib-sum bits 64|start: nop|end: bndstx [dword rdi*8+end-start], bnd2
+~mib-sum bits 64|start: nop|end: bndstx [rdi*8+end-start], bnd2
+~mib-sum bits 64|bndstx [rdi*8+end-start], bnd2|start: nop|end:
+bits 64|bndstx [rdi*8+end], bnd2|start: nop|end:
+bits 64|bndstx [rdi*8+foo], bnd2|foo equ 5
+;lines bin
+;; more of them
+~mib-sum bits 64|bndldx bnd2, [rcx*4+cell+4]|cell:
+~mib-sum bits 32|bndmk bnd2, [edx*4+cell-1]|cell:
+bits 64|bndldx bnd2, [rcx*4+cell]|cell:

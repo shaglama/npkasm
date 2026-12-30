@@ -19,7 +19,7 @@ use "../source/intern.npk".*;
 use "../source/diag.npk".*;
 use "./reg_keywords.npk".*;
 
-func:is_space = bool(uint8:b) pure never fails { pass b == 32u8 || b == 9u8 || b == 13u8; };
+func:is_space = bool(uint8:b) pure never fails { pass b == 32u8 || (b >= 9u8 && b <= 13u8 && b != 10u8); };
 
 func:is_ident_start = bool(uint8:b) pure never fails {
     pass (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) ||
@@ -106,7 +106,6 @@ pub fixed int64:BAD_CTX = 1i64;
 pub fixed int64:BAD_BRACE = 2i64;
 pub fixed int64:BAD_CC = 3i64;
 pub fixed int64:BAD_STRING = 4i64;
-pub fixed int64:BAD_NUL = 5i64;
 
 pub func:report_bad = NIL(Session->:s, Tok:t) never fails {
     if (t.kind == TokKind.BadNum) {
@@ -120,8 +119,7 @@ pub func:report_bad = NIL(Session->:s, Tok:t) never fails {
         (1i64) { drop err(s, t.loc, LEX_CHARACTER, "%$ wants a name after it"); },
         (2i64) { drop err(s, t.loc, LEX_CHARACTER, "%{ wants a parameter's number or a name, and its }"); },
         (3i64) { drop err(s, t.loc, LEX_CHARACTER, "%- wants an argument number after it"); },
-        (4i64) { drop err(s, t.loc, LEX_STRING, ""); },
-        (*) { drop err(s, t.loc, LEX_NUL, ""); }
+        (*) { drop err(s, t.loc, LEX_STRING, ""); }
     }
     pass NIL;
 };
@@ -201,6 +199,14 @@ func:scan_name = int64(Session->:s, int64:base_at, int64:pos, int64:stop) never 
     pass i;
 };
 
+// The same for what stands behind %% or %$, which can begin with a digit:
+// %%1 is a macro's own label.
+func:scan_local = int64(Session->:s, int64:base_at, int64:pos, int64:stop) never fails {
+    int64:i = pos;
+    while (i < stop && raw is_ident_char(s.text[base_at + i])) decreases stop - i { i += 1i64; }
+    pass is (i > pos) : i : 0i64 - 1i64;
+};
+
 func:is_number_char = bool(uint8:b) pure never fails {
     pass (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) ||
          b == 95u8 || b == 46u8;
@@ -274,7 +280,7 @@ func:lex_percent = int64(Session->:s, int64:base_at, int64:pos, int64:stop, Tok-
                 if (s.text[base_at + pos + 2i64] == 43u8 || s.text[base_at + pos + 2i64] == 45u8) {
                     t.kind = is (a < 0i64) : TokKind.CondNeg : TokKind.CondPos;
                     t.num = (is (a < 0i64) : 0i64 - a : a) =>! uint64;
-                } else { t.kind = TokKind.Param; t.num = a =>! uint64; }
+                } else { drop plain_param(s, t, base_at + pos + 2i64, i - pos - 2i64, a); }
                 t.text_len = after - pos;
                 pass after;
             }
@@ -299,14 +305,14 @@ func:lex_percent = int64(Session->:s, int64:base_at, int64:pos, int64:stop, Tok-
                 if (below == 1i64) { kind = TokKind.CtxRef; }
                 if (below > 1i64) { kind = TokKind.CtxParentRef; t.num = (below - 1i64) =>! uint64; }
             }
-            if ((raw scan_name(s, base_at, k, close)) == close) {
+            if ((is (kind == TokKind.PpName) : raw scan_name(s, base_at, k, close) : raw scan_local(s, base_at, k, close)) == close) {
                 t.kind = kind;
                 t.text_off = base_at + k;
                 t.text_len = close - k;
                 int64:tail = after;
-                while (kind != TokKind.PpName && tail < stop && raw is_ident_char(s.text[base_at + tail])) decreases stop - tail { tail += 1i64; }
+                while (kind == TokKind.MacroLocal && tail < stop && raw is_ident_char(s.text[base_at + tail])) decreases stop - tail { tail += 1i64; }
                 if (tail > after) {
-                    // %{$a}b is the context's name ab.
+                    // %{%a}b is the macro's own name ab.
                     int64:joined = s.text.count;
                     for (int64:j in k...close) { drop list_push(@s.text, s.text[base_at + j]); }
                     for (int64:j in after...tail) { drop list_push(@s.text, s.text[base_at + j]); }
@@ -316,12 +322,16 @@ func:lex_percent = int64(Session->:s, int64:base_at, int64:pos, int64:stop, Tok-
                 pass tail;
             }
         }
+        if (after == pos + 4i64 && c2 == 44u8) {                                                // %{,}
+            t.kind = TokKind.MaybeComma;
+            pass after;
+        }
         t.kind = TokKind.Bad;
         t.num = BAD_BRACE =>! uint64;
         pass after;
     }
     if (c1 == 37u8) {                                                                           // %%
-        int64:last = raw scan_name(s, base_at, pos + 2i64, stop);
+        int64:last = raw scan_local(s, base_at, pos + 2i64, stop);
         if (last > 0i64) {
             t.kind = TokKind.MacroLocal;
             t.text_off = base_at + pos + 2i64;
@@ -336,11 +346,11 @@ func:lex_percent = int64(Session->:s, int64:base_at, int64:pos, int64:stop, Tok-
         int64:at = pos + 1i64;
         while (at < stop && s.text[base_at + at] == 36u8) decreases stop - at { at += 1i64; }
         int64:below = at - pos - 2i64;
-        int64:last = raw scan_name(s, base_at, at, stop);
+        int64:last = raw scan_local(s, base_at, at, stop);
         t.kind = is (below > 0i64) : TokKind.CtxParentRef : TokKind.CtxRef;
         t.num = below =>! uint64;
         t.text_off = base_at + at;
-        t.text_len = is (last > 0i64) : last - at : 0i64;     // %$%1 gets its name later
+        t.text_len = is (last > 0i64) : last - at : 0i64;     // an error, when it's looked at
         pass is (last > 0i64) : last : at;
     }
     if (raw is_digit(c1)) {                                                                     // %1
@@ -348,8 +358,7 @@ func:lex_percent = int64(Session->:s, int64:base_at, int64:pos, int64:stop, Tok-
         int64:n = 0i64;
         discard(raw read_param(s, base_at, @i, stop, @n));
         t.text_len = i - pos;
-        if (i - pos == 3i64 && n == 0i64) { t.kind = TokKind.ParamLabel; }    // %00
-        else { t.kind = TokKind.Param; t.num = n =>! uint64; }
+        drop plain_param(s, t, base_at + pos + 1i64, i - pos - 1i64, n);
         pass i;
     }
     if (c1 == 43u8 || c1 == 45u8) {                                                             // %+1 %-1 %+
@@ -373,6 +382,11 @@ func:lex_percent = int64(Session->:s, int64:base_at, int64:pos, int64:stop, Tok-
         t.text_off = base_at + pos + 1i64;
         t.text_len = len;
         pass pos + 1i64 + len;
+    }
+    if (c1 == 44u8) {                                                                           // %,
+        t.kind = TokKind.MaybeComma;
+        t.text_len = 2i64;
+        pass pos + 2i64;
     }
     if (c1 == 33u8 && raw is_ident_start(c2)) {                                                 // %!NAME
         t.kind = TokKind.PpName;
@@ -427,6 +441,15 @@ func:read_param = bool(Session->:s, int64:base_at, int64->:at, int64:stop, int64
     <-at = i;
     <-value = is (neg) : 0i64 - n : n;
     pass true;
+};
+
+// %n or %{n}, its digits at pool[off .. +len): an argument, or the label in
+// front of the call when it's %00. Nothing else has a 0 in front.
+func:plain_param = NIL(Session->:s, Tok->:t, int64:off, int64:len, int64:n) never fails {
+    bool:label = len == 2i64 && n == 0i64;
+    t.kind = is (label) : TokKind.ParamLabel : TokKind.Param;
+    t.num = (is (len > 1i64 && s.text[off] == 48u8 && !label) : PARAM_NONE : n) =>! uint64;
+    pass NIL;
 };
 
 // A range's two ends in one token number, and back again.
@@ -532,15 +555,6 @@ pub func:lex_span = NIL(Session->:s, FileId:f, int64:base_at, int64:start, int64
         t.space_before = space;
         t.text_off = base_at + pos;
         if (c == 59u8) {   // a comment takes the rest of the joined line
-            for (int64:ci in pos...stop) {
-                if (s.text[base_at + ci] == 0u8) {
-                    t.kind = TokKind.Bad;
-                    t.num = BAD_NUL =>! uint64;
-                    if (f.i != 0i64) { t.loc = raw loc_in_file(f, ci); }
-                    drop list_push(out, t);
-                    break;
-                }
-            }
             break;
         }
         int64:next = pos + 1i64;
@@ -562,7 +576,7 @@ pub func:lex_span = NIL(Session->:s, FileId:f, int64:base_at, int64:start, int64
             int64:past = pos + 1i64;
             while (past < stop && s.text[base_at + past] == 36u8) decreases stop - past { past += 1i64; }
             uint8:head = is (past < stop) : s.text[base_at + past] : 0u8;
-            if (c1 == 36u8 && !(raw is_ident_start(head)) && !(raw is_digit(head))) {
+            if (past - pos == 2i64 && !(raw is_ident_char(head))) {
                 t.kind = TokKind.DblDollar;
                 t.text_len = 2i64;
                 next = pos + 2i64;
@@ -572,7 +586,7 @@ pub func:lex_span = NIL(Session->:s, FileId:f, int64:base_at, int64:start, int64
                 next = raw scan_number(s, base_at, pos + 1i64, stop, true, @floats);
                 t.text_len = next - pos;
                 drop as_number(s, @t, floats);
-            } else if (raw is_ident_start(c1) || raw is_digit(c1) || c1 == 36u8) {
+            } else if (raw is_ident_char(c1)) {
                 // $eax: a name that would otherwise be a reserved word. The
                 // name in $$eax starts with a $.
                 next = pos + 1i64;
@@ -581,7 +595,7 @@ pub func:lex_span = NIL(Session->:s, FileId:f, int64:base_at, int64:start, int64
                 t.escaped = true;
                 t.text_off = base_at + pos + 1i64;
                 t.text_len = next - pos - 1i64;
-                t.num = (raw intern_at(s, t.text_off, t.text_len)).i =>! uint64;
+                t.num = (raw intern_at(s, base_at + pos, next - pos)).i =>! uint64;
             } else {
                 t.kind = TokKind.Dollar;
                 t.text_len = 1i64;
@@ -592,7 +606,7 @@ pub func:lex_span = NIL(Session->:s, FileId:f, int64:base_at, int64:start, int64
             t.text_len = raw lex_punct(c, c1, c2, @t.kind);
             if (t.text_len == 0i64) {
                 t.kind = TokKind.Bad;
-                t.num = (is (c == 0u8) : BAD_NUL : BAD_CHAR) =>! uint64;
+                t.num = BAD_CHAR =>! uint64;
                 t.text_len = 1i64;
             }
             next = pos + t.text_len;

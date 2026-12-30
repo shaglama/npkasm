@@ -32,66 +32,19 @@ pub func:is_reg_of = bool(Tok:t, int64:class) never fails {
 
 // --- {decorations} -----------------------------------------------------------
 
-fixed int64:DECO_NONE = 0i64;
-fixed int64:DECO_LINE = 1i64;       // about the whole instruction
+pub fixed int64:DECO_NONE = 0i64;
+pub fixed int64:DECO_LINE = 1i64;       // about the whole instruction
 fixed int64:DECO_REG  = 2i64;       // {k1} or {z}: behind the destination
 fixed int64:DECO_MEM  = 3i64;       // {1to8}: behind an address
 fixed int64:DECO_OP   = 4i64;       // {sae}, {rn-sae}: an operand of its own
 fixed int64:DECO_DFV  = 5i64;       // {dfv=...}: likewise
-
-// The text between { and }, letters lowered and spaces gone.
-func:braced_text = string(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop) never fails {
-    Tok:open = raw peek(toks, <-pos, stop);
-    string:text = "";
-    <-pos += 1i64;
-    while ((<-pos) < stop) unbounded {      // each turn takes a token
-        Tok:t = raw peek(toks, <-pos, stop);
-        <-pos += 1i64;
-        if (t.kind == TokKind.RBrace) { pass text; }
-        text = text + raw tok_text(s, t);
-    }
-    drop err(s, open.loc, SYN_TOKEN, "{ wants its }");
-    pass text;
-};
-
-func:same_ci = bool(string:a, string:b) never fails {
-    if (a.len != b.len) { pass false; }
-    for (int64:i in 0i64...a.len) {
-        uint8:c = a.ptr[i];
-        if (c >= 65u8 && c <= 90u8) { c = c + 32u8; }
-        if (c != b.ptr[i]) { pass false; }
-    }
-    pass true;
-};
-
-// {dfv=of,sf,zf,cf}: which flags the instruction sets when its condition
-// doesn't hold.
-func:read_flags = int64(Session->:s, string:text, Loc:loc) never fails {
-    int64:flags = 0i64;
-    int64:i = 4i64;
-    while (i < text.len) decreases text.len - i {
-        if (i + 1i64 >= text.len || (text.ptr[i + 1i64] | 32u8) != 102u8) {
-            drop err(s, loc, SYN_TOKEN, "dfv= takes of, sf, zf and cf");
-            break;
-        }
-        pick (text.ptr[i] | 32u8) {
-            (111u8) { flags = flags | 8i64; },
-            (115u8) { flags = flags | 4i64; },
-            (122u8) { flags = flags | 2i64; },
-            (99u8) { flags = flags | 1i64; },
-            (*) { drop err(s, loc, SYN_TOKEN, "dfv= takes of, sf, zf and cf"); }
-        }
-        i += 2i64;
-        if (i < text.len && text.ptr[i] == 44u8) { i += 1i64; }
-    }
-    pass flags;
-};
 
 // Reads one {...} into the instruction's decorations.
 pub func:parse_decoration = int64(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, Insn->:insn) never fails {
     Loc:loc = (raw peek(toks, <-pos, stop)).loc;
     string:text = raw braced_text(s, toks, pos, stop);
     if (text.len == 2i64 && (text.ptr[0i64] | 32u8) == 107u8 && text.ptr[1i64] >= 49u8 && text.ptr[1i64] <= 55u8) {
+        if (insn.deco.mask != 0i8) { drop err(s, loc, ENC_DECORATION, "there is a mask already"); }
         insn.deco.mask = (text.ptr[1i64] - 48u8) =>! int8;
         pass DECO_REG;
     }
@@ -100,7 +53,7 @@ pub func:parse_decoration = int64(Session->:s, List<Tok>->:toks, int64->:pos, in
         int64:n = 0i64;
         for (int64:i in 3i64...text.len) { n = is (n > 99i64) : n : n * 10i64 + ((text.ptr[i] -% 48u8) => int64); }
         if (n == 2i64 || n == 4i64 || n == 8i64 || n == 16i64 || n == 32i64) {
-            insn.deco.bcst = n =>! int8;
+            if (insn.deco.bcst == 0i8) { insn.deco.bcst = n =>! int8; }     // as in NASM, the first one counts
             pass DECO_MEM;
         }
     }
@@ -110,11 +63,25 @@ pub func:parse_decoration = int64(Session->:s, List<Tok>->:toks, int64->:pos, in
     }
     string[6]:encs = ["vex", "vex2", "vex3", "evex", "rex", "rex2"];
     for (int64:i in 0i64...6i64) {
-        if (raw same_ci(text, encs[i])) { insn.deco.enc = (i + 1i64) =>! int8; pass DECO_LINE; }
+        if (raw same_ci(text, encs[i])) {
+            int64:before = insn.deco.enc => int64;
+            if (before == i + 1i64) { drop err(s, loc, ENC_REPEATED, ""); }
+            else if (before != 0i64) { drop err(s, loc, ENC_PREFIX, "it can't stand with the one before"); }
+            insn.deco.enc = (i + 1i64) =>! int8;
+            pass DECO_LINE;
+        }
     }
-    if (raw same_ci(text, "nf")) { insn.deco.nf = true; pass DECO_LINE; }
-    if (raw same_ci(text, "pt")) { insn.prefixes = insn.prefixes | PFX_TAKEN; pass DECO_LINE; }
-    if (raw same_ci(text, "pn")) { insn.prefixes = insn.prefixes | PFX_NOTTAKEN; pass DECO_LINE; }
+    string[4]:marks = ["nf", "zu", "pt", "pn"];
+    for (int64:i in 0i64...4i64) {
+        if (!(raw same_ci(text, marks[i]))) { continue; }
+        int32:hint = is (i == 2i64) : PFX_TAKEN : (is (i == 3i64) : PFX_NOTTAKEN : 0i32);
+        bool:again = is (i == 0i64) : insn.deco.nf : (is (i == 1i64) : insn.deco.zu : (insn.prefixes & hint) != 0i32);
+        if (again) { drop err(s, loc, ENC_REPEATED, ""); }
+        if (i == 0i64) { insn.deco.nf = true; }
+        if (i == 1i64) { insn.deco.zu = true; }
+        insn.prefixes = insn.prefixes | hint;
+        pass DECO_LINE;
+    }
     if (text.len >= 4i64 && raw same_ci(string_slice(text, 0i64, 4i64) ?| "", "dfv=")) {
         if (insn.op_count < 5i64) {
             Operand:op = NO_OPERAND;
@@ -137,6 +104,7 @@ func:trailing_decorations = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int6
         Loc:loc = (raw peek(toks, <-pos, stop)).loc;
         int64:kind = raw parse_decoration(s, toks, pos, stop, insn);
         if (kind == DECO_OP || kind == DECO_DFV) { drop err(s, loc, ENC_DECORATION, "this is an operand, and wants a comma in front"); }
+        if (kind == DECO_LINE) { drop err(s, loc, ENC_DECORATION, "this stands in front of the instruction, or right behind its name"); }
         if (kind == DECO_MEM && !memory) { drop err(s, loc, ENC_DECORATION, "only memory is repeated"); }
         if (kind == DECO_REG && which != 0i64) { drop err(s, loc, ENC_DECORATION, "only the first operand is masked"); }
     }
@@ -262,7 +230,7 @@ func:apply_width = NIL(Session->:s, int64:word, Loc:loc, EffAddr->:ea) never fai
     if (word == KW_NONE) { pass NIL; }
     int64:width = raw width_of(word);
     if (ea.base.v == NO_REG.v && ea.index.v == NO_REG.v) {
-        if (word == KW_BYTE) { drop err(s, loc, EA_DISPSIZE, ""); ea.width = DispWidth.Byte; }
+        if (word == KW_BYTE) { ea.width = DispWidth.Byte; }
         if (s.bits == 64i64) {
             if (word == KW_QWORD) { ea.width = DispWidth.Qword; }
             if (word == KW_WORD) { drop err(s, loc, EA_MIXED, "16-bit addressing isn't allowed in 64-bit mode"); }
@@ -295,6 +263,7 @@ func:parse_address = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop,
     if (closed) { <-pos += 1i64; }
     int64:say = SAY_NOTHING;
     int64:word = KW_NONE;
+    int64:last = KW_NONE;
     int64:asked = 0i64;             // the address size that a16, a32 or a64 names, in bytes
     bool:nosplit = false;
     // The words that can stand in front, a segment among them.
@@ -308,10 +277,25 @@ func:parse_address = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop,
             continue;
         }
         int64:kw = raw keyword(s, t);
+        if (s.opt.tasm) {
+            // -t: a size here is the operand's, and nothing can be said of the address.
+            if ((kw < KW_REL || kw > KW_NOSPLIT) && (kw < KW_A16 || kw > KW_A64) && raw width_of(kw) == 0i64) { break; }
+            int64:size = is (kw >= KW_BYTE && kw <= KW_ZWORD) : raw width_of(kw) : 0i64;
+            if (size == 0i64 || (op.size != 0i64 && op.size != size)) { drop err(s, t.loc, EA_SHAPE, "with -t only the operand's size can be said here, and once"); }
+            op.size = size;
+            <-pos += 1i64;
+            continue;
+        }
         if (kw == KW_REL) { say = SAY_REL; }
         else if (kw == KW_ABS) { say = SAY_ABS; }
         else if (kw == KW_NOSPLIT) { nosplit = true; }
-        else if (kw >= KW_BYTE && kw <= KW_QWORD) { word = kw; }
+        else if (kw >= KW_BYTE && kw <= KW_QWORD) {
+            // The last counts; but with registers, byte doesn't take
+            // another one's place.
+            last = kw;
+            if (kw == KW_BYTE) { op.ea.idle_size = true; }
+            if (kw != KW_BYTE || word == KW_NONE) { word = kw; }
+        }
         else if (kw >= KW_A16 && kw <= KW_A64) { asked = is (kw == KW_A16) : 2i64 : (is (kw == KW_A32) : 4i64 : 8i64); }
         else { break; }
         <-pos += 1i64;
@@ -357,12 +341,12 @@ func:parse_address = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop,
         if (op.ea.addr_size != asked || !(raw addr_size_ok(s.bits, asked))) { drop err(s, open, EA_MIXED, ""); }
         op.ea.said_size = asked;
     }
-    drop apply_width(s, word, open, @op.ea);
+    drop apply_width(s, (is (bare) : last : word), open, @op.ea);
     // RIP-relative: said, or by default, which leaves fs: and gs: alone.
     if (bare && s.bits == 64i64) {
         bool:usual = is (op.ea.seg == 4i64) : s.default_rel_fs : (is (op.ea.seg == 5i64) : s.default_rel_gs : s.default_rel);
         op.ea.rel = say == SAY_REL || (say == SAY_NOTHING && usual && op.ea.wrt != WrtKind.TpOff);
-        if (op.ea.rel && op.ea.width == DispWidth.Qword) { drop err(s, open, EA_DISPSIZE, ""); op.ea.width = DispWidth.Free; }
+        if (op.ea.rel && op.ea.width == DispWidth.Qword) { op.ea.idle_size = true; op.ea.width = DispWidth.Free; }
     }
     if (bare && s.bits == 64i64 && say == SAY_NOTHING && !s.default_rel && !s.default_told && op.ea.seg < 4i64) {
         drop err(s, open, EA_IMPLICIT_ABS, "");
@@ -390,12 +374,13 @@ func:put_operand = NIL(Session->:s, Operand:op, Insn->:insn) never fails {
     pass NIL;
 };
 
-// push rax:rbx is push2 rax, rbx, and so on.
+// push rax:rbx is push2 rax, rbx, and so on. The higher half comes first,
+// also in pop rax:rbx, which is pop2 rbx, rax.
 func:paired = MnemId(MnemId:m) never fails {
-    if (m.i == MNEM_PUSH.i) { pass MNEM_PUSH2; }
-    if (m.i == MNEM_PUSHP.i) { pass MNEM_PUSH2P; }
-    if (m.i == MNEM_POP.i) { pass MNEM_POP2; }
-    if (m.i == MNEM_POPP.i) { pass MNEM_POP2P; }
+    if (m.i == MNEM_PUSH.i || m.i == MNEM_PUSH2.i) { pass MNEM_PUSH2; }
+    if (m.i == MNEM_PUSHP.i || m.i == MNEM_PUSH2P.i) { pass MNEM_PUSH2P; }
+    if (m.i == MNEM_POP.i || m.i == MNEM_POP2.i) { pass MNEM_POP2; }
+    if (m.i == MNEM_POPP.i || m.i == MNEM_POP2P.i) { pass MNEM_POP2P; }
     pass NO_MNEM;
 };
 
@@ -411,7 +396,8 @@ pub func:parse_operand = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:s
         }
         pass NIL;
     }
-    // Size words and hints, in any order.
+    // Size words and hints, in any order. The first size counts, and `near`
+    // and `short` more than `far`.
     bool:said_abs = false;
     while ((<-pos) < stop) unbounded {
         Tok:t = raw peek(toks, <-pos, stop);
@@ -429,11 +415,11 @@ pub func:parse_operand = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:s
             pass NIL;
         }
         int64:kw = raw keyword(s, t);
-        if (kw >= KW_BYTE && kw <= KW_ZWORD) { op.size = raw width_of(kw); }
+        if (kw >= KW_BYTE && kw <= KW_ZWORD) { if (op.size == 0i64) { op.size = raw width_of(kw); } }
         else if (kw == KW_STRICT) { op.strict = true; }
         else if (kw == KW_SHORT) { op.hint = Hint.Short; }
         else if (kw == KW_NEAR) { op.hint = Hint.Near; }
-        else if (kw == KW_FAR) { op.hint = Hint.Far; }
+        else if (kw == KW_FAR) { if (op.hint != Hint.Near && op.hint != Hint.Short) { op.hint = Hint.Far; } }
         else if (kw == KW_TO) { op.hint = Hint.To; }
         else if (kw == KW_ABS) { said_abs = true; }     // it changes something only inside the brackets
         else if (kw != KW_PTR) { break; }
@@ -479,6 +465,14 @@ pub func:parse_operand = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:s
             <-pos += 1i64;
             drop put_operand(s, op, insn);
             drop parse_operand(s, toks, pos, stop, insn);
+            if (which != 0i64 || insn.op_count != 2i64 || insn.ops[1i64].kind != OperandKind.RegOp) {
+                drop err(s, op.loc, ENC_NO_FORM, "a pair is two registers, and all there is");
+            } else if (insn.mnem.i == MNEM_POP2.i || insn.mnem.i == MNEM_POP2P.i) {
+                Operand:high = insn.ops[0i64];
+                Operand:low = insn.ops[1i64];
+                insn.ops[0i64] = low;
+                insn.ops[1i64] = high;
+            }
             pass NIL;
         }
         drop trailing_decorations(s, toks, pos, stop, which, false, insn);

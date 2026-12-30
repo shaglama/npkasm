@@ -7,6 +7,10 @@
 // distance from one to the other. An istruc fills up to each field with
 // zeros and leaves the values to the statement behind the comma; layout
 // says when an `at` goes backwards.
+//
+// Both open a %push context of their own, without a name, as NASM's macros
+// do: a %$name inside is that one's, and one from outside is %$$name there.
+// %$strucname, and %$member once there was an `at`, are macros in it.
 
 mod:struc_dsl;
 
@@ -17,7 +21,9 @@ use "../contracts/tokens.npk".*;
 use "../contracts/ast.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../source/intern.npk".*;
+use "../lex/keywords.npk".*;
 use "../source/diag.npk".*;
+use "../pp/expand.npk".*;
 use "./expr.npk".*;
 use "./stmt.npk".*;
 
@@ -25,14 +31,56 @@ func:size_name = StrId(Session->:s, SymId:struc_sym) never fails {
     pass raw intern(s, raw name_of(s, s.syms[struc_sym.i].name) + "_size");
 };
 
+// %define %$what, in the context that's open: toks[from .. from + count).
+func:define_here = NIL(Session->:s, string:what, List<Tok>->:toks, int64:from, int64:count, Loc:loc) never fails {
+    MacroDef:d = NO_MACRO_DEF;
+    int64:at = raw add_text(s, what);
+    d.loc = loc;
+    d.name = raw serial_name(s, s.ctx_stack[s.ctx_stack.count - 1i64].id, at, s.text.count - at);
+    List<Tok>:body = raw list_init::<Tok>(count + 1i64);
+    for (int64:i in 0i64...count) { drop list_push(@body, (<-toks)[from + i]); }
+    bool:listed = s.listing_on;
+    s.listing_on = false;
+    drop enter_single(s, d, @body);
+    s.listing_on = listed;
+    pass NIL;
+};
+
+// Opens the context of a struc or an istruc. The macro's call takes a number
+// too, before the context does.
+func:open_block = NIL(Session->:s, int64:what, SymId:name, SymId:start, Loc:loc) never fails {
+    s.macro_serial += 1i64;
+    drop list_push(@s.ctx_stack, CtxFrame{ tag: NO_STR, id: s.macro_serial, loc: loc, opened: what, name: name, start: start });
+    s.macro_serial += 1i64;
+    pass NIL;
+};
+
+// Where the block of this kind is on the context stack: on its top, or
+// nowhere (-1).
+func:open_at = int64(Session->:s, int64:what, Loc:loc, string:wrong) never fails {
+    int64:top = s.ctx_stack.count - 1i64;
+    if (top >= 0i64 && s.ctx_stack[top].opened == what) { pass top; }
+    drop err(s, loc, MAC_BALANCE, wrong);
+    pass 0i64 - 1i64;
+};
+
 // struc Name[, offset]
 pub func:do_struc = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:loc) never fails {
     Tok:name = raw peek(toks, pos, stop);
     if (name.kind != TokKind.Ident) {
         drop err(s, name.loc, SYN_TOKEN, "struc wants a name");
+        drop open_block(s, CTX_STRUC, NO_SYM, NO_SYM, loc);
         pass NIL;
     }
-    if (s.struc_name.i != 0i64) { drop err(s, loc, MAC_BALANCE, "one struc can't be inside another"); }
+    // The words of directives are macros in NASM, and would be called here.
+    int64:kw = raw keyword(s, name);
+    if (raw is_taken(s, name) || kw == KW_INCBIN || (kw >= KW_STRUC && kw <= KW_OSABI && kw != KW_ENDSTRUC && kw != KW_IEND &&
+                                 kw != KW_WEAK && !(kw >= KW_USE16 && kw <= KW_USE64))) {
+        drop err(s, name.loc, SYN_TOKEN, `struc wants a name, and &{raw tok_text(s, name)} is no name`);
+        drop open_block(s, CTX_STRUC, NO_SYM, NO_SYM, loc);
+        pass NIL;
+    }
+    int64:name_at = pos;
     pos += 1i64;
     uint64:from = 0u64;
     if (pos < stop) {
@@ -46,19 +94,21 @@ pub func:do_struc = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Lo
     drop go_to_absolute(s, raw const_node(s, from, loc));
     SymId:sym = raw define_label(s, name);
     drop place_label(s, sym, name.loc);
-    s.struc_name = raw symbol_for(s, name);
-    s.struc_loc = loc;
-    s.macro_serial += 2i64;
+    drop open_block(s, CTX_STRUC, raw symbol_for(s, name), NO_SYM, loc);
+    drop define_here(s, "strucname", toks, name_at, 1i64, loc);
     drop pass_over_rest(s, toks, pos, stop);
     pass NIL;
 };
 
 pub func:do_endstruc = NIL(Session->:s, Loc:loc) never fails {
-    if (s.struc_name.i == 0i64) { drop err(s, loc, MAC_BALANCE, "endstruc with no struc open"); pass NIL; }
-    ExprId:size = raw op_node(s, ExprOp.Sub, raw here_node(s, loc), raw sym_node(s, s.struc_name, loc), loc);
-    drop define_equ(s, raw symbol_of(s, raw size_name(s, s.struc_name)), size, loc);
-    s.struc_name = NO_SYM;
+    int64:top = raw open_at(s, CTX_STRUC, loc, "endstruc with no struc open");
+    if (top < 0i64) { pass NIL; }
+    SymId:name = s.ctx_stack[top].name;
+    discard(raw list_pop(@s.ctx_stack));
     s.macro_serial += 1i64;
+    if (name.i == 0i64) { pass NIL; }
+    ExprId:size = raw op_node(s, ExprOp.Sub, raw here_node(s, loc), raw sym_node(s, name, loc), loc);
+    drop define_equ(s, raw symbol_of(s, raw size_name(s, name)), size, loc);
     drop go_back(s);
     pass NIL;
 };
@@ -69,21 +119,19 @@ pub func:do_istruc = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, L
     Tok:name = raw peek(toks, pos, stop);
     if (name.kind != TokKind.Ident) {
         drop err(s, name.loc, SYN_TOKEN, "istruc wants a struc's name");
+        drop open_block(s, CTX_ISTRUC, NO_SYM, NO_SYM, loc);
         pass NIL;
     }
-    s.macro_serial += 1i64;
-    SymId:start = raw define_made(s, `..@&{s.macro_serial}.strucstart`, loc);
-    s.macro_serial += 1i64;
-    SymId:sym = raw symbol_for(s, name);
-    drop list_push(@s.instances, Instance{ name: sym, size: raw size_name(s, sym), start: start, loc: loc });
+    SymId:start = raw define_made(s, `..@&{s.macro_serial + 1i64}.strucstart`, loc);
+    drop open_block(s, CTX_ISTRUC, raw symbol_for(s, name), start, loc);
+    drop define_here(s, "strucname", toks, pos, 1i64, loc);
     drop expect_end(s, toks, pos + 1i64, stop);
     pass NIL;
 };
 
-// Zeros up to `want` bytes from the start of the innermost istruc.
-func:fill_to = NIL(Session->:s, ExprId:want, Loc:loc) never fails {
-    Instance:open = s.instances[s.instances.count - 1i64];
-    ExprId:done = raw op_node(s, ExprOp.Sub, raw here_node(s, loc), raw sym_node(s, open.start, loc), loc);
+// Zeros up to `want` bytes from `start`, which is where the istruc begins.
+func:fill_to = NIL(Session->:s, ExprId:want, SymId:start, Loc:loc) never fails {
+    ExprId:done = raw op_node(s, ExprOp.Sub, raw here_node(s, loc), raw sym_node(s, start, loc), loc);
     ExprId:left = raw op_node(s, ExprOp.Sub, want, done, loc);
     StmtId:st = raw new_stmt(s, StmtKind.FillStmt, NO_SYM, loc);
     s.stmts[st.i].times = left;
@@ -93,26 +141,35 @@ func:fill_to = NIL(Session->:s, ExprId:want, Loc:loc) never fails {
 
 // at field, statement. What's returned is where the statement begins.
 pub func:do_at = int64(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:loc) never fails {
-    if (s.instances.count == 0i64) { drop err(s, loc, MAC_BALANCE, "at with no istruc open"); pass stop; }
+    int64:top = raw open_at(s, CTX_ISTRUC, loc, "at with no istruc open");
+    if (top < 0i64) { pass stop; }
+    CtxFrame:open = s.ctx_stack[top];
+    if (open.name.i == 0i64) { pass stop; }
     s.macro_serial += 1i64;
+    int64:field_at = pos;
     Loc:field_loc = (raw peek(toks, pos, stop)).loc;
     // A .field here is one of the struc's.
-    SymId:owner = s.instances[s.instances.count - 1i64].name;
     SymId:outer = s.cur_global;
-    s.cur_global = owner;
+    s.cur_global = open.name;
     ExprId:field = raw parse_expr(s, toks, @pos, stop, 0i64);
     s.cur_global = outer;
-    drop fill_to(s, raw op_node(s, ExprOp.Sub, field, raw sym_node(s, owner, field_loc), field_loc), field_loc);
+    // %$member is what it's called, as a string.
+    List<Tok>:called = raw list_init::<Tok>(1i64);
+    int64:text = raw push_text_of(s, toks, field_at, pos - field_at);
+    drop list_push(@called, raw made_string(text, s.text.count - text, field_loc));
+    drop define_here(s, "member", @called, 0i64, 1i64, field_loc);
+    drop fill_to(s, raw op_node(s, ExprOp.Sub, field, raw sym_node(s, open.name, field_loc), field_loc), open.start, field_loc);
     if ((raw peek(toks, pos, stop)).kind == TokKind.Comma) { pass pos + 1i64; }
     drop expect_end(s, toks, pos, stop);
     pass stop;
 };
 
 pub func:do_iend = NIL(Session->:s, Loc:loc) never fails {
-    if (s.instances.count == 0i64) { drop err(s, loc, MAC_BALANCE, "iend with no istruc open"); pass NIL; }
+    int64:top = raw open_at(s, CTX_ISTRUC, loc, "iend with no istruc open");
+    if (top < 0i64) { pass NIL; }
+    CtxFrame:open = raw list_pop(@s.ctx_stack);
     s.macro_serial += 1i64;
-    SymId:size = raw symbol_of(s, s.instances[s.instances.count - 1i64].size);
-    drop fill_to(s, raw sym_node(s, size, loc), loc);
-    discard(raw list_pop(@s.instances));
+    if (open.name.i == 0i64) { pass NIL; }
+    drop fill_to(s, raw sym_node(s, raw symbol_of(s, raw size_name(s, open.name)), loc), open.start, loc);
     pass NIL;
 };

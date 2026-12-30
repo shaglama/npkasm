@@ -179,6 +179,8 @@ func:quick = Value(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage, int
         if (n.op == ExprOp.Neg) { pass raw abs_of(0u64 -% a.bits); }
         if (n.op == ExprOp.LogNot) { pass raw abs_of(is (a.bits == 0u64) : 1u64 : 0u64); }
         if (n.op == ExprOp.BitNot) { pass raw abs_of(~a.bits); }
+        // The one that isn't chosen has to make sense too.
+        discard(raw quick(s, is (a.bits != 0u64) : n.third : n.rhs, sec, at, stage, depth + 1i64));
         pass raw quick(s, is (a.bits != 0u64) : n.rhs : n.third, sec, at, stage, depth + 1i64);
     }
     Value:b = raw quick(s, n.rhs, sec, at, stage, depth + 1i64);
@@ -308,6 +310,7 @@ func:sum_of = Sum(Session->:s, ExprId:e, SecId:sec, uint64:at, int64:stage, int6
         if (a.n != 0i64) { drop err(s, n.loc, EXP_CLASSES, ""); pass raw number_sum(0u64); }
         if (n.op == ExprOp.LogNot) { pass raw number_sum(is (a.bits == 0u64) : 1u64 : 0u64); }
         if (n.op == ExprOp.BitNot) { pass raw number_sum(~a.bits); }
+        discard(raw sum_of(s, is (a.bits != 0u64) : n.third : n.rhs, sec, at, stage, depth + 1i64));
         pass raw sum_of(s, is (a.bits != 0u64) : n.rhs : n.third, sec, at, stage, depth + 1i64);
     }
     Sum:b = raw sum_of(s, n.rhs, sec, at, stage, depth + 1i64);

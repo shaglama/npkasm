@@ -204,10 +204,13 @@ def encode(form, modes, row, shift, bare):
         | row.get("np", False) << 6
     flags_b = ("NF" in form.flags) | ("JCC_HINT" in form.flags) << 1 | ("NOREX" in form.flags) << 2 | ("APX" in form.flags) << 3 \
         | (form.name in ("movsx", "movzx")) << 4 | ("SIB" in form.flags) << 5 | ("FL" in form.flags) << 6
+    # Which forms take {zu}: those that clear the rest of the register by themselves, and APX's that have a bit for it.
+    clears = "ZU" in form.flags or form.ops[:1] and form.ops[0].endswith("?") or \
+        "APX" in form.flags and row["enc"] == "evex" and (form.name.startswith("set") or form.name in ("imul", "mul") and len(form.ops) == 3)
     values = [modes, row["cpu"], len(form.ops), *ops, *routes,
               {"legacy": 0, "vex": 1, "evex": 2, "xop": 3, "rex2": 4}[row["enc"]], row["pp"] | bool(row.get("wait")) << 2,
               row["map"], row["opcode"] >> 4, row["opcode"] & 15, modrm, spare >> 4, spare & 15, (row["tail"] is not None) | row.get("obsolete", 0) << 1 | row.get("own", 0) << 3,
-              *kinds, row["opsize"], row["asize"] | row.get("np64", False) << 2 | ("OPT" in form.flags) << 3 | row.get("sized", False) << 4, row["w"] | row["l"] << 1, shift, stars[0] + 1 if stars else 0,
+              *kinds, row["opsize"], row["asize"] | row.get("np64", False) << 2 | ("OPT" in form.flags) << 3 | row.get("sized", False) << 4, row["w"] | row["l"] << 1 | bool(clears) << 3, shift, stars[0] + 1 if stars else 0,
               ("mask" in marks) | ("z" in marks) << 1 | ("er" in marks) << 2 | ("sae" in marks) << 3 | ("rs4" in marks) << 4
               | ("rs2" in marks) << 5 | row.get("norep", False) << 6,
               next((k for m, k in (("b16", 1), ("b32", 2), ("b64", 3)) if m in marks), 0), flags_a, row["last"], flags_b]
