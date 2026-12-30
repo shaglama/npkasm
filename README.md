@@ -1,5 +1,7 @@
 # npkasm
 
+[![CI](https://github.com/shaglama/npkasm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shaglama/npkasm/actions/workflows/ci.yml)
+
 An x86 assembler that reads NASM's language, takes NASM's command line, and writes the same files as NASM 3.01, byte for byte. It's written
 from scratch in [Nitpick](https://github.com/alternative-intelligence-cp/nitpick), without a look at NASM's source.
 
@@ -64,6 +66,9 @@ python3 tests/all.py at16 layout        # only the gates with one of these in th
 python3 tests/all.py -x at02_nikos      # everything but that one
 ```
 
+GitHub runs everything but `at02_nikos` for each pull request and each push to `main`: hosted runners don't have NIKOS. The
+[workflow](.github/workflows/ci.yml) takes its tools from the pins in [.github/ci](.github/ci) and `tests/tools.toml`. Run the rest by hand before a release.
+
 The tests compare npkasm with other tools rather than with files that somebody once looked at, so they need the versions in
 [tests/tools.toml](tests/tools.toml): NASM 3.01, GNU binutils 2.46, GDB 17.1, LLVM's tools, QEMU, Z3 and NIKOS. The main ones:
 
@@ -77,7 +82,7 @@ The tests compare npkasm with other tools rather than with files that somebody o
 | `tests/proofs.py` | Z3 proves the functions that pack instruction bytes, for every input |
 | `tests/debug_cfi.py` | GDB, `llvm-dwarfdump` and a C++ exception against the debug and unwind information |
 | `tests/trophies/run.py` | Programs that run: a boot sector, SHA-256, ChaCha20, and the Nitpick runtime's assembly |
-| `tests/speed.py` | 200,000 lines within time and memory limits |
+| `tests/speed.py` | How long 200,000 lines take, and that 128 MiB are enough for them |
 
 ## The source
 
