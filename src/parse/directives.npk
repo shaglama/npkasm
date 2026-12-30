@@ -474,6 +474,13 @@ func:do_section = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:
         string:why = raw macho_name_trouble(raw name_of(s, name));
         if (why.len > 0i64) { drop wrong(s, (<-toks)[from], why); pass NIL; }
     }
+    if (raw is_old_unix(s.opt.format)) {
+        if (!(raw name_reads(s, name, ".text") || raw name_reads(s, name, ".data") || raw name_reads(s, name, ".bss"))) {
+            drop wrong(s, (<-toks)[from], "this format has the sections .text, .data and .bss, and no others");
+            pass NIL;
+        }
+        drop expect_end(s, toks, pos, stop);
+    }
     int64:chosen = 0i64;
     SymId:pick_name = NO_SYM;
     if (raw is_coff(s.opt.format)) { drop comdat_of(s, toks, pos, stop, @chosen, @pick_name); }
@@ -500,6 +507,7 @@ func:do_section = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, Loc:
     if (flat) { drop bin_attrs(s, toks, pos, stop, sec); }
     else if (raw is_macho(s.opt.format)) { drop macho_attrs(s, toks, pos, stop, sec); }
     else if (raw is_coff(s.opt.format)) { drop coff_attrs(s, toks, pos, stop, sec, loc); }
+    else if (raw is_old_unix(s.opt.format)) { }             // these have no attributes
     else { drop elf_attrs(s, toks, pos, stop, sec, loc); }
     s.sections[sec.i].has_attrs = true;
     if (!bracketed) {
@@ -545,12 +553,22 @@ func:do_absolute = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, boo
 
 fixed int64:VIS_NONE = 4i64;
 
+// In a.out a symbol is a function or an object, or nothing is said of it.
+// Behind `extern` anything can stand, as long as nobody uses the symbol.
+func:unknown_type = NIL(Session->:s, Tok:t, SymId:sym, bool:now) never fails {
+    if (now) { drop wrong(s, t, "a symbol is a function or an object in this format"); }
+    else { s.syms[sym.i].vis = VIS_WRONG; }
+    pass NIL;
+};
+
 // The words behind `global name:` and `extern name:`, a size among them.
 func:symbol_attrs = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, SymId:sym, bool:sized) never fails {
+    int64:first = <-pos;
     while ((<-pos) < stop) unbounded {          // each turn takes a word
         Tok:t = raw peek(toks, <-pos, stop);
         int64:w = raw word_in(s, t, "notype object function data func proc default internal hidden protected strong weak");
         if (w < 0i64) { break; }
+        if (raw is_aout(s.opt.format) && (w == 0i64 || w > 4i64)) { drop unknown_type(s, t, sym, sized); pass NIL; }
         <-pos += 1i64;
         if (w <= 5i64) {
             uint8:typ = is (w == 0i64 || w == 5i64) : 0u8 : (is (w == 1i64 || w == 3i64) : 1u8 : 2u8);
@@ -560,6 +578,7 @@ func:symbol_attrs = NIL(Session->:s, List<Tok>->:toks, int64->:pos, int64:stop, 
         else { s.syms[sym.i].bind = is (w == 11i64) : 2u8 : 1u8; }
     }
     Tok:t = raw peek(toks, <-pos, stop);
+    if (raw is_aout(s.opt.format) && (<-pos) < stop && t.kind != TokKind.Comma && (<-pos) == first) { drop unknown_type(s, t, sym, sized); pass NIL; }
     if (sized && (<-pos) < stop && t.kind != TokKind.Comma) {
         ExprId:e = raw parse_expr(s, toks, pos, stop, 0i64);
         s.syms[sym.i].size_expr = e;
@@ -588,12 +607,12 @@ func:name_here = Tok(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never
 func:do_names = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, int64:kw) never fails {
     if (pos >= stop) { drop wrong(s, raw peek(toks, pos, stop), "a name was wanted here"); pass NIL; }
     bool:typed = false;
-    bool:typeless = !(raw is_elf(s.opt.format));
+    bool:typeless = !(raw is_elf(s.opt.format)) && !(raw is_aout(s.opt.format) && (kw == KW_GLOBAL || kw == KW_EXTERN));
     while (pos < stop) unbounded {              // each turn takes a name
         Tok:t = raw name_here(s, toks, pos, stop);
         if (t.kind != TokKind.Ident) { drop wrong(s, t, "a name was wanted here"); pass NIL; }
         pos += 1i64;
-        if (!typeless && (raw wrt_word(s, t)) >= 0i64) { drop refuse_special(s, t); }
+        if ((raw is_elf(s.opt.format) || s.opt.format == OutFormat.Aoutb) && (raw wrt_word(s, t)) >= 0i64) { drop refuse_special(s, t); }
         SymId:sym = raw symbol_for(s, t);
         uint8:said = s.syms[sym.i].said;
         if (kw == KW_GLOBAL || kw == KW_WEAK) {
@@ -632,7 +651,7 @@ func:do_names = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, int64:
             pos += 1i64;
         }
         if (typed && !empty && typeless && kw == KW_REQUIRED) { drop err(s, t.loc, OUT_NOT_IN_BIN, "a symbol's type"); pass NIL; }
-        if (typed && !empty && typeless) { s.syms[sym.i].said = s.syms[sym.i].said | SAID_TYPED; }
+        if (typed && !empty && (typeless || (raw is_aout(s.opt.format) && kw == KW_EXTERN))) { s.syms[sym.i].said = s.syms[sym.i].said | SAID_TYPED; }
         if (typed && !typeless) { drop symbol_attrs(s, toks, @pos, stop, sym, kw != KW_EXTERN); }
         if (typed && (typeless || kw == KW_EXTERN)) {
             // What else is said of a symbol of another file is for that file to say.

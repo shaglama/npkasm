@@ -287,7 +287,7 @@ bits 64|org 0x100|nop|x: |mov rax,[5-x]
 bits 64|org 0x100|nop|x: |mov eax,5-x|mov rax,5-x|mov ax,5-x|push 5-x|imul eax,eax,5-x
 absolute 5|x: resb 1|section .text|dd -x
 bits 16|o32 loope word $, ecx
-~branch-number[elf64,elfx32] ~coff-distance[coff,win32,win64] bits 16|o32 loope word 5, ecx
+~branch-number[elf64,elfx32] ~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] bits 16|o32 loope word 5, ecx
 bits 16|o32 loop word $, ecx
 bits 16|o32 loop word $, cx
 bits 16|o32 loop word $
@@ -372,7 +372,7 @@ bits 32|jmp 0x12345678:l|l:
 bits 16|l:|db a-l|times 300 db 1|a:
 bits 16|section .text|l:|section .data|db a-l|a:
 bits 16|section .text|l:|section .data|times 300 db 0|a:|db a-l
-^~coff-distance[coff,win32,win64] bits 16|section .text|l:|section .data|times 300 db 0|a:|db l-$
+^~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] bits 16|section .text|l:|section .data|times 300 db 0|a:|db l-$
 bits 16|section .text|l:|section .data|times 300 db 0|a:|dw l-$
 ~reach bits 16|section .text|l:|section .data|times 300 db 0|jz short l
 bits 16|section .text|l:|section .data|times 300 db 0|jmp l
@@ -380,9 +380,9 @@ bits 16|section .text|l:|section .data|times 300 db 0|jmp l
 ~reach bits 64|section .text|l:|section .data align=16 vstart=0x123456789|mov eax,[rel l]
 ~reach bits 64|section .text|l:|section .data align=16 vstart=0x123456789|loop l
 ^bits 64|section .text|l:|section .data align=16 vstart=0x123456789|dd l-$
-^~branch-number[elf64,elfx32] bits 16|jmp 0x12345
+^~branch-number[elf64,elfx32] ~aout-distance[as86] bits 16|jmp 0x12345
 bits 16|org 0|jmp 0x9000
-~branch-number[elf64,elfx32] bits 16|times 40000 db 0|jmp 0
+~branch-number[elf64,elfx32] ~aout-distance[as86] bits 16|times 40000 db 0|jmp 0
 bits 32|section .text|l:|section .data align=16 vstart=0x12345678|jmp l
 ~branch-size bits 32|section .text|l:|section .data align=16 vstart=0x12345678|o16 jmp l
 nop|section .data|db 1|section .text|nop|section .x|db 1
@@ -540,7 +540,7 @@ bits 64|e equ g|g equ h|h equ i|i equ l-$$|mov [rbx+e],al|times 3 nop|l:
 bits 64|jmp e|e equ g|g equ h|h equ i|i equ l|times 3 nop|l:
 bits 64|mov [rbx+e],al|e equ 5
 bits 64|add rbx,e|e equ 500
-~branch-number[elf64,elfx32] bits 64|jmp e|e equ 5
+~branch-number[elf64,elfx32] ~aout-distance[as86] bits 64|jmp e|e equ 5
 bits 64|push e|e equ 0x12345
 resb e+5|e equ 2
 times e+5 nop|e equ 2
@@ -580,8 +580,8 @@ bits 16|l:|times 40000 db 0|jmp l
 bits 16|l:|times 40000 db 0|jz near l
 bits 16|l:|times 40000 db 0|call l
 bits 16|call l|times 40000 db 0|l:
-bits 16|call l|times 70000 db 0|l:
-bits 16|jmp l|times 70000 db 0|l:
+~as86-size[as86] bits 16|call l|times 70000 db 0|l:
+~as86-size[as86] bits 16|jmp l|times 70000 db 0|l:
 bits 32|jmp near $+0x90000000
 bits 32|jmp near $+0x190000000
 bits 32|jmp near $-0x90000000
@@ -595,7 +595,7 @@ bits 16|loop $+200
 ~branch-size bits 32|o16 jmp $+70000
 ~branch-size bits 32|o16 jmp $+40000
 bits 16|xbegin l|times 40000 db 0|l:
-bits 16|xbegin l|times 70000 db 0|l:
+~as86-size[as86] bits 16|xbegin l|times 70000 db 0|l:
 mov rax, mid
 mov eax, mid
 push mid
@@ -668,12 +668,12 @@ a: mov rax, a-b|b:
 a: imul eax, [rbx+b-a], b-a|times 120 db 0|b:
 b:|mov eax,[rbx+c-b]|times 122 db 0|c:|mov ecx,[rbx+c-b]
 common x a|a equ 4
-~coff-distance[coff,win32,win64] bits 16|extern e|o32 loope word e, ecx
-~coff-distance[coff,win32,win64] bits 16|extern e|o32 loope e, ecx
-~coff-distance[coff,win32,win64] bits 16|extern e|o32 loope word e, cx
-~coff-distance[coff,win32,win64] bits 16|extern e|o32 loope word e
-~coff-distance[coff,win32,win64] bits 16|extern e|o16 loope word e, ecx
-~coff-distance[coff,win32,win64] bits 16|extern e|o32 loope dword e, ecx
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] bits 16|extern e|o32 loope word e, ecx
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] bits 16|extern e|o32 loope e, ecx
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] bits 16|extern e|o32 loope word e, cx
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] bits 16|extern e|o32 loope word e
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] bits 16|extern e|o16 loope word e, ecx
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] bits 16|extern e|o32 loope dword e, ecx
 global l|l:|section .data|db 1
 add word [r12+f-g], 5|f: nop|g:
 add word [r12+f-g], 500|f: nop|g:

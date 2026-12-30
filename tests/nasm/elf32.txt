@@ -14,10 +14,10 @@ extern e|dq e wrt ..got
 extern e|dq e wrt ..plt
 extern e|dq e wrt ..gotpc
 x: dq x wrt ..gotoff
-x: dw x wrt ..gotoff
+~aout-got[aoutb] x: dw x wrt ..gotoff
 ~tls-type[elf32] extern e|dq e wrt ..tlsie
 extern e|dw e wrt ..sym
-extern e|dw e wrt ..got
+~aout-got[aoutb] extern e|dw e wrt ..got
 extern e|db e wrt ..plt
 extern e|call e wrt ..tlsie
 extern e|call e wrt ..got
@@ -30,7 +30,7 @@ extern e|dd e-$ wrt ..gotpc
 extern e|dd e-$ wrt ..sym
 ~tls-type[elf64,elfx32] extern e|dd e-$ wrt ..gottpoff
 extern e|dd e-$ wrt ..gotoff
-extern e|dw e-$ wrt ..plt
+~aout-got[aoutb] extern e|dw e-$ wrt ..plt
 extern e|dd e+1-$ wrt ..plt
 extern e|call e+4 wrt ..plt
 extern e|call e wrt ..sym
@@ -45,7 +45,7 @@ bits 64|extern e|mov eax,[abs e]
 ~tls-type[elf64,elfx32] bits 64|extern e|mov rax,[rel e wrt ..gottpoff]
 bits 64|extern e|mov rax,[rel e wrt ..got]
 extern e|dd e wrt ..gottpoff
-~coff-distance[coff,win32,win64] extern e|jmp short e
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] extern e|jmp short e
 extern e|bits 16|jmp e|mov ax,e
 ~sym-addend[elf32] extern a|dd a+2 wrt ..sym
 ~sym-addend[elf32] extern a|mov eax,a+2 wrt ..sym

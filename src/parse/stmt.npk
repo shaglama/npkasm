@@ -253,6 +253,7 @@ func:starts_dotdot = bool(Session->:s, Tok:t) never fails {
 // ..name is for names the assembler gives a meaning, like ..got; what a
 // program makes up is ..@name.
 pub func:refuse_special = NIL(Session->:s, Tok:t) never fails {
+    if (s.opt.format == OutFormat.As86 && raw tok_is(s, t, "..start")) { pass NIL; }      // where the program begins
     if ((raw starts_dotdot(s, t)) && (t.text_len < 3i64 || s.text[t.text_off + 2i64] != 64u8)) {
         drop err(s, t.loc, SYN_TOKEN, "names that start with .. are the assembler's own, all but ..@name");
     }

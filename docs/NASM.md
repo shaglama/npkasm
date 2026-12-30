@@ -1,6 +1,6 @@
 # npkasm next to NASM
 
-npkasm aims to be a drop-in replacement for NASM 3.01 for x86 code in ELF, COFF and Mach-O objects and flat binaries: the same source, the
+npkasm aims to be a drop-in replacement for NASM 3.01 for x86 code in flat binaries and in the objects of Linux, Windows, macOS and older Unix systems: the same source, the
 same command line, and the same file, byte for byte. This page lists where the two part, and why.
 
 - [How close it is](#how-close-it-is)
@@ -42,7 +42,7 @@ program that is marked as a difference. So these tables can't go stale.
 
 ## What NASM has and npkasm hasn't
 
-- **Some output formats:** `obj`, `obj2`, `aout`, `aoutb`, `as86`, `ieee` and `dbg`.
+- **Some output formats:** `obj`, `obj2`, `ieee` and `dbg`.
 
 `-F stabs` and, for Windows, `-F cv8` write what NASM writes, but for the assembler's name. `-F dwarf`, which `-g` stands for, doesn't try to: it's DWARF 5 with a line table that knows of macros, and
 NASM's is of an older version.
@@ -132,6 +132,16 @@ These are in `macho64` and `macho32`.
 | `macho-pieces` | `subsections_via_symbols`, with code in front of the first global symbol, or a `section` line for the section it's already in | Takes what's behind the last global symbol of a section for what's in front of the first, so nothing tells the linker of a call from one to the other; and puts the symbols behind such a `section` line at the wrong place | A relocation, and the right place |
 | `macho-keep` | `no_dead_strip foo` | An error, however it's written | What the manual says: the section with `foo` in it stays |
 | `macho-call` | `db 0x0f`, then `call foo` (macho64) | Goes by the bytes in front to tell what's a call, and writes the relocation for data | The one for a call |
+
+### a.out and as86 objects
+
+These are in `aout`, `aoutb` and `as86`, unless a format is named.
+
+| Word | Source | NASM 3.01 | npkasm |
+|---|---|---|---|
+| `aout-distance` | `db foo-$`, `jmp short foo`, with `foo` elsewhere; in `as86` also `jmp 5` and `dw 5-$` | Writes no bytes for it, and says nothing | An error |
+| `aout-got` | `dd foo wrt ..got`, with `foo` this file's own; `dw foo wrt ..got`, `..gotoff` or `..plt` (aoutb) | Asks for the place of some other symbol, or cuts it to 16 bits | An error |
+| `as86-size` | More than 64 KiB in `.text`, or in `.data` and `.bss` | Writes the lower 16 bits of the size | An error |
 
 ### Preprocessor
 

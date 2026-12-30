@@ -56,9 +56,9 @@ extern e|section .text|dw e-$
 ~coff-distance[win64] extern e|section .text|dq e-$
 ~coff-distance extern e|section .text|jmp short e
 extern e|section .text|dt e
-~branch-number[elf64,elfx32] section .text|jmp 0x100
+~branch-number[elf64,elfx32] ~aout-distance[as86] section .text|jmp 0x100
 section .pdata|a: dd a|section .xdata|b: dd b, a|dd b-$|section .text|dd a
-~wrt-here[elf32,elf64,elfx32] section .text|a: dd a wrt ..got
+~wrt-here[elf32,elf64,elfx32] ~aout-got[aoutb] section .text|a: dd a wrt ..got
 ~coff-seg[win64] section .text|a: mov ax, seg a
 ;; symbols
 section .text|extern unused|extern used|common c 8|dd c|dd used|dd c+2|loc: nop|k equ 5|..@z: nop|.loc: nop

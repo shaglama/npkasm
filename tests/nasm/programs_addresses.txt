@@ -686,9 +686,11 @@ extern foo
 extern foo
  dd foo wrt ..got
 === dw foo wrt ..got
+;differs[aoutb]: aout-got
 extern foo
  dw foo wrt ..got
 === db foo wrt ..got
+;differs[aoutb]: aout-got
 extern foo
  db foo wrt ..got
 === mov rax,[rel foo+4 wrt ..got]

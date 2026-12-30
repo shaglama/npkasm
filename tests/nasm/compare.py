@@ -51,7 +51,7 @@ INCLUDED = []               # whether --included was said
 HANGS = "nasm-hangs"        # NASM isn't run for these: npkasm just has to end properly
 WARNING = re.compile(r"^([^:\n]+:\d+):(?:\d+:)? warning: .*-w\+([a-z0-9-]+)\]", re.M)
 Case = collections.namedtuple("Case", "label source fmt options code warnings")
-FORMATS = {"bin", "elf32", "elf64", "elfx32", "coff", "win32", "win64", "macho32", "macho64"}
+FORMATS = {"bin", "elf32", "elf64", "elfx32", "coff", "win32", "win64", "macho32", "macho64", "aout", "aoutb", "as86"}
 COFF = {"coff", "win32", "win64"}
 MACHO = {"macho32", "macho64"}
 
@@ -157,9 +157,28 @@ def read_macho(data):
     return sections, relocs, symbols, commands
 
 
+def read_aout(data):
+    """An a.out object as its header, its bytes, its relocations and its symbols."""
+    head = struct.unpack_from("<8I", data)
+    at, parts = 32, []
+    for size in (head[1], head[2]):
+        parts.append(data[at:at + size].hex(" "))
+        at += size
+    relocs = [struct.unpack_from("<II", data, at + 8 * i) for i in range((head[6] + head[7]) // 8)]
+    at += head[6] + head[7]
+    strings, symbols = data[at + head[4]:], []
+    for i in range(head[4] // 12):
+        name, *rest = struct.unpack_from("<IBBHI", data, at + 12 * i)
+        symbols.append((strings[name:strings.index(b"\0", name)].decode("latin1"), *rest))
+    return [hex(x) for x in head], parts, [(hex(a), hex(b)) for a, b in relocs], symbols, strings
+
+
 def what_differs(a, b, fmt):
     if a == b:
         return ""
+    if fmt in ("aout", "aoutb") and a and b:
+        parts = list(zip(("header", "sections", "relocations", "symbols", "strings"), read_aout(a), read_aout(b)))
+        return "".join(f"{what}\n   nasm:   {str(x)[:700]}\n   npkasm: {str(y)[:700]}\n" for what, x, y in parts if x != y)
     if fmt in MACHO and a and b:
         parts = list(zip(("sections", "relocations", "symbols", "commands"), read_macho(a), read_macho(b)))
         found = "".join(f"{what}\n   nasm:   {str(x)[:900]}\n   npkasm: {str(y)[:900]}\n" for what, x, y in parts if x != y)
@@ -240,7 +259,7 @@ def difference(source, fmt, options=(), nasm_too=True):
     if theirs.code != 0:
         return "" if theirs.code == 1 else f"nasm ended with {theirs.code}", ""
     n, k = sorted(WARNING.findall(theirs.messages)), sorted(WARNING.findall(ours.messages))
-    if fmt in MACHO:                # NASM says of each item, and twice, that .bss can't hold it
+    if fmt in MACHO | {"aout", "aoutb", "as86"}:         # NASM says of each item, and for Mach-O twice, that .bss can't hold it
         n, k = [w for i, w in enumerate(n) if w not in n[:i]], [w for i, w in enumerate(k) if w not in k[:i]]
     if EVERY:
         n, k = [w for w in n if not noise(source, *w)], [w for w in k if w[1] not in OWN and not noise(source, *w)]

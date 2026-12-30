@@ -1,0 +1,159 @@
+// The writer of as86 objects, for the linker of the 16-bit C compilers of
+// Minix and early Linux. Behind a header with the symbols stands a program of
+// one-byte orders: so many bytes as they are, an address to be relocated,
+// room for so many bytes. .bss is the end of .data here, and a section can't
+// have more than 64 KiB.
+
+mod:as86;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../contracts/formats.npk".*;
+use "../source/intern.npk".*;
+use "../source/diag.npk".*;
+use "../pp/expr_eval.npk".*;
+use "./bytes.npk".*;
+use "./objects.npk".*;
+
+fixed uint64:SYM_NUMBER  = 010hexu64;
+fixed uint64:SYM_OUTSIDE = 04Fhexu64;
+fixed uint64:SYM_COMMON  = 043hexu64;
+fixed uint64:SYM_GLOBAL  = 080hexu64;
+fixed uint64:SYM_START   = 0100hexu64;
+fixed uint64:IN_DATA     = 3u64;        // the segment's number; .text is 0
+
+fixed uint8:TO_TEXT = 020hexu8;
+fixed uint8:TO_DATA = 023hexu8;
+fixed uint8:ROOM    = 010hexu8;         // and in how many bytes the number behind it is: 1, 2 or, for 4 of them, 3
+fixed uint8:RAW     = 040hexu8;         // and how many bytes, with 0 for 64
+fixed uint8:ADDRESS = 080hexu8;         // of a segment
+fixed uint8:SYMBOL  = 0C0hexu8;
+fixed uint8:FROM_HERE = 020hexu8;       // a distance
+
+// 0, 1, 2 or 3: a number that takes no bytes, 1, 2 or 4.
+func:size_code = uint64(uint64:v) never fails { pass is (v == 0u64) : 0u64 : (is (v <= 255u64) : 1u64 : (is (v <= 65535u64) : 2u64 : 3u64)); };
+func:bytes_of = int64(uint64:code) never fails { pass is (code == 3u64) : 4i64 : code =>! int64; };
+
+func:app_raw = NIL(List<uint8>->:out, List<uint8>->:bytes, int64:from, int64:to) never fails {
+    int64:at = from;
+    while (at < to) unbounded {
+        int64:n = is (to - at < 64i64) : to - at : 64i64;
+        drop app_u8(out, RAW | ((n % 64i64) =>! uint8));
+        for (int64:i in at...at + n) { drop app_u8(out, (<-bytes)[i]); }
+        at += n;
+    }
+    pass NIL;
+};
+
+pub func:emit_as86 = NIL(Session->:s, string:source) never fails {
+    // .text, .data and .bss, or 0.
+    int64[3]:section = [s.names[(raw intern(s, ".text")).i].sec.i, s.names[(raw intern(s, ".data")).i].sec.i, s.names[(raw intern(s, ".bss")).i].sec.i];
+    uint64[3]:size = [0u64, 0u64, 0u64];
+    for (int64:k in 0i64...3i64) { if (section[k] != 0i64) { size[k] = s.sections[section[k]].size; } }
+    uint64:data = size[1i64] + size[2i64];
+    if (size[0i64] > 65535u64 || data > 65535u64) { drop err(s, NO_LOC, LAY_TOO_BIG, "as86 has 64 KiB for .text, and as much for .data and .bss"); pass NIL; }
+
+    // The names: the source's, without what's behind the last dot, and the symbols'.
+    List<uint8>:strings = raw list_init::<uint8>(256i64);
+    int64:cut = source.len;
+    for (int64:i in 0i64...source.len) {
+        if (source.ptr[i] == 46u8) { cut = i; }
+        if (source.ptr[i] == 47u8) { cut = source.len; }
+    }
+    drop app_text(@strings, string_slice(source, 0i64, cut) ?| "");
+    drop app_u8(@strings, 0u8);
+    List<uint8>:table = raw list_init::<uint8>(1024i64);
+    List<int64>:index = raw list_init::<int64>(s.syms.count);
+    for (int64:i in 0i64...s.syms.count) { drop list_push(@index, 0i64 - 1i64); discard(i); }
+    int64:symbols = 0i64;
+    for (int64:i in 0i64...s.sym_order.count) {
+        SymId:id = s.sym_order[i];
+        SymPlace:p = raw symbol_place(s, id);
+        if (p.at == Whereabouts.Nowhere) { continue; }
+        AsmSym:sym = s.syms[id.i];
+        uint64:flags = 0u64;
+        uint64:value = p.value;
+        if (p.at == Whereabouts.Outside) {
+            flags = SYM_OUTSIDE;
+            if (sym.kind == SymKind.EquSym) { value = (raw eval_expr(s, sym.equ, sym.sec, sym.value)).bits; }
+        }
+        value = value & 0FFFFFFFFhexu64;
+        if (p.at == Whereabouts.Common) { flags = SYM_COMMON; value = sym.value; }
+        if (p.at == Whereabouts.Number) { flags = SYM_NUMBER; }
+        if (p.at == Whereabouts.InSection && p.sec.i != section[0i64]) {
+            flags = IN_DATA;
+            if (p.sec.i == section[2i64]) { value = value + size[1i64]; }
+        }
+        if (sym.bind != 0u8 && (p.at == Whereabouts.InSection || p.at == Whereabouts.Number)) { flags = flags | SYM_GLOBAL; }
+        if (raw name_reads(s, sym.name, "..start")) { flags = flags | SYM_START; }
+        uint64:code = raw size_code(value);
+        drop app_u16(@table, strings.count =>! uint64);
+        drop app_u16(@table, flags | code << 14u64);
+        drop app(@table, value, raw bytes_of(code));
+        drop app_text(@strings, raw full_name(s, sym));
+        drop app_u8(@strings, 0u8);
+        index[id.i] = symbols;
+        symbols += 1i64;
+    }
+    if (s.errors != 0i64) { pass NIL; }
+    if (symbols > 65535i64) { drop err(s, NO_LOC, LAY_TOO_BIG, "as86 has 65535 symbols at most"); pass NIL; }
+
+    drop list_clear(@s.out_bytes);
+    drop app_u32(@s.out_bytes, 0186A3hexu64);
+    drop app_u8(@s.out_bytes, 02Ahexu8);
+    drop app_u32(@s.out_bytes, (31i64 + table.count + strings.count) =>! uint64);
+    drop app_u32(@s.out_bytes, size[0i64] + data);
+    drop app_u32(@s.out_bytes, strings.count =>! uint64);
+    drop app_u32(@s.out_bytes, 055555555hexu64);        // what the linker is to align segments by
+    drop app_u32(@s.out_bytes, 082000000hexu64);        // the sizes of .text and .data have 2 bytes each
+    drop app_u16(@s.out_bytes, size[0i64]);
+    drop app_u16(@s.out_bytes, data);
+    drop app_u16(@s.out_bytes, symbols =>! uint64);
+    drop app_all(@s.out_bytes, @table);
+    drop app_all(@s.out_bytes, @strings);
+
+    FixupOrder:order = raw fixup_order(s);
+    uint8:width = 0u8;                                  // of the last relocation: 1, 2 or, for 4 bytes, 3
+    for (int64:k in 0i64...2i64) {
+        drop app_u8(@s.out_bytes, is (k == 0i64) : TO_TEXT : TO_DATA);
+        if (section[k] == 0i64) { continue; }
+        int64:at = 0i64;
+        for (int64:i in order.from[section[k]]...order.to[section[k]]) {
+            Fixup:f = s.fixups[order.sorted[i]];
+            drop app_raw(@s.out_bytes, @s.sections[section[k]].bytes, at, f.off =>! int64);
+            int64:bytes = raw reloc_width(f.kind);
+            at = (f.off =>! int64) + bytes;
+            uint8:now = is (bytes == 4i64) : 3u8 : bytes =>! uint8;
+            if (now != width) { drop app_u8(@s.out_bytes, now); width = now; }
+            uint64:value = f.addend =>! uint64;
+            bool:pc = f.kind == AsmRelocKind.Pc16 || f.kind == AsmRelocKind.Pc32;
+            if (pc) { value = value +% (bytes =>! uint64); }
+            uint8:here = is (pc) : FROM_HERE : 0u8;
+            if (f.sym.i != 0i64) {
+                value = value & 0FFFFFFFFhexu64;
+                uint64:code = raw size_code(value);
+                int64:n = index[f.sym.i];
+                drop app_u8(@s.out_bytes, SYMBOL | here | (is (n > 255i64) : 4u8 : 0u8) | (code =>! uint8));
+                drop app(@s.out_bytes, n =>! uint64, is (n > 255i64) : 2i64 : 1i64);
+                drop app(@s.out_bytes, value, raw bytes_of(code));
+                continue;
+            }
+            bool:text = f.sym_sec.i == section[0i64];
+            if (f.sym_sec.i == section[2i64]) { value = value +% size[1i64]; }
+            drop app_u8(@s.out_bytes, ADDRESS | here | (is (text) : 0u8 : IN_DATA =>! uint8));
+            drop app(@s.out_bytes, value, is (bytes == 2i64) : 2i64 : 4i64);
+        }
+        drop app_raw(@s.out_bytes, @s.sections[section[k]].bytes, at, s.sections[section[k]].bytes.count);
+    }
+    if (size[2i64] > 0u64) {
+        uint64:code = raw size_code(size[2i64]);
+        drop app_u8(@s.out_bytes, ROOM | (code =>! uint8));
+        drop app(@s.out_bytes, size[2i64], raw bytes_of(code));
+    }
+    drop app_u8(@s.out_bytes, 0u8);
+    pass NIL;
+};

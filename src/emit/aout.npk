@@ -1,0 +1,152 @@
+// The writer of a.out objects: aout as Linux had it before ELF, and aoutb of
+// the BSDs, which also has position-independent code. The file is NASM's: the
+// header, the bytes of .text and .data, the relocations of each, the symbols
+// and their names.
+//
+// An address counts through the three sections, one behind the other. A
+// relocation says which section its target is in, and only another file's
+// symbol by its number.
+
+mod:aout;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../contracts/diag_catalog.npk".*;
+use "../contracts/formats.npk".*;
+use "../source/intern.npk".*;
+use "../source/diag.npk".*;
+use "./bytes.npk".*;
+use "./objects.npk".*;
+
+fixed uint64:N_UNDEFINED = 0u64;        // what a symbol is; one more when other files see it
+fixed uint64:N_ABSOLUTE  = 2u64;
+fixed uint64:N_TEXT      = 4u64;        // .data is two more, and .bss four
+fixed uint64:N_SIZE      = 0Dhexu64;    // the size of the symbol in front
+
+fixed uint64:R_DISTANCE = 01000000hexu64;       // of a relocation, above the 24 bits of what it's about
+fixed uint64:R_EXTERN   = 08000000hexu64;
+fixed uint64:R_TABLE    = 10000000hexu64;       // by way of the global offset table
+fixed uint64:R_JUMPS    = 20000000hexu64;       // or of the one for calls
+
+fixed uint8:NOP = 090hexu8;             // what fills up .text and .data
+
+// Which of the three sections this is, or -1.
+func:which_of = int64(Session->:s, SecId:sec) never fails {
+    StrId:name = s.sections[sec.i].name;
+    pass is (raw name_reads(s, name, ".text")) : 0i64 : (is (raw name_reads(s, name, ".data")) : 1i64 : (is (raw name_reads(s, name, ".bss")) : 2i64 : 0i64 - 1i64));
+};
+
+func:fours = uint64(uint64:n) never fails { pass (n + 3u64) / 4u64 * 4u64; };
+
+pub func:emit_aout = NIL(Session->:s) never fails {
+    uint64[3]:size = [0u64, 0u64, 0u64];
+    int64[3]:section = [0i64, 0i64, 0i64];
+    for (int64:i in 1i64...s.sections.count) {
+        int64:k = raw which_of(s, SecId{ i: i });
+        if (k < 0i64 || s.sections[i].base.i != 0i64) { continue; }
+        section[k] = i;
+        size[k] = raw fours(s.sections[i].size);
+    }
+    uint64[3]:address = [0u64, size[0i64], size[0i64] + size[1i64]];
+    if (address[2i64] + size[2i64] > 2147483647u64) { drop fatal(s, NO_LOC, LAY_TOO_BIG, ""); pass NIL; }
+
+    // The symbols, in the source's order, with their names in the same.
+    List<uint8>:strings = raw list_init::<uint8>(256i64);
+    List<uint8>:table = raw list_init::<uint8>(1024i64);
+    List<int64>:index = raw list_init::<int64>(s.syms.count);
+    int64[3]:first = [0i64 - 1i64, 0i64 - 1i64, 0i64 - 1i64];       // the first label of each section that's only this file's,
+    uint64[3]:first_at = [0u64, 0u64, 0u64];                        // and where
+    for (int64:i in 0i64...s.syms.count) { drop list_push(@index, 0i64 - 1i64); discard(i); }
+    for (int64:i in 0i64...s.sym_order.count) {
+        SymId:id = s.sym_order[i];
+        SymPlace:p = raw symbol_place(s, id);
+        if (p.at == Whereabouts.Nowhere) { continue; }
+        AsmSym:sym = s.syms[id.i];
+        uint64:typ = N_UNDEFINED;
+        uint64:value = p.value;
+        index[id.i] = table.count / 12i64;
+        if (p.at == Whereabouts.Number) { typ = N_ABSOLUTE; }
+        if (p.at == Whereabouts.InSection) {
+            int64:k = raw which_of(s, p.sec);
+            typ = N_TEXT + 2u64 * (k =>! uint64);
+            value = value + address[k];
+            if (first[k] < 0i64 && sym.bind == 0u8) { first[k] = index[id.i]; first_at[k] = p.value; }
+        }
+        if (p.at == Whereabouts.Common) { value = sym.value; }
+        uint64:name = (strings.count + 4i64) =>! uint64;
+        drop app_text(@strings, raw full_name(s, sym));
+        drop app_u8(@strings, 0u8);
+        bool:outer = sym.bind != 0u8 || p.at == Whereabouts.Outside || p.at == Whereabouts.Common;
+        drop app_u32(@table, name);
+        drop app_u8(@table, (typ | (is (outer) : 1u64 : 0u64)) =>! uint8);
+        drop app_u8(@table, sym.typ);
+        drop app_u16(@table, 0u64);
+        drop app_u32(@table, value);
+        if (sym.size_expr.i == 0i64) { continue; }
+        drop app_u32(@table, name);
+        drop app_u32(@table, N_SIZE);
+        drop app_u32(@table, sym.size);
+    }
+    if (s.errors != 0i64) { pass NIL; }
+
+    // The relocations, and what stands in their fields.
+    FixupOrder:order = raw fixup_order(s);
+    List<uint8>:relocs = raw list_init::<uint8>(s.fixups.count * 8i64);
+    uint64[2]:length = [0u64, 0u64];
+    bool:movable = false;
+    for (int64:k in 0i64...2i64) {
+        for (int64:i in order.from[section[k]]...order.to[section[k]]) {
+            if (section[k] == 0i64) { break; }
+            Fixup:f = s.fixups[order.sorted[i]];
+            int64:width = raw reloc_width(f.kind);
+            uint64:value = f.addend =>! uint64;
+            uint64:about = N_ABSOLUTE;
+            int64:to = 0i64 - 1i64;
+            if (f.sym.i != 0i64) {
+                SymPlace:p = raw symbol_place(s, f.sym);
+                if (p.at == Whereabouts.InSection && (s.syms[f.sym.i].bind == 0u8 || f.kind == AsmRelocKind.Plt32)) { to = raw which_of(s, p.sec); value = value +% p.value; }
+                else { about = ((index[f.sym.i] =>! uint64) | R_EXTERN); }
+            } else if (f.sym_sec.i != 0i64) { to = raw which_of(s, f.sym_sec); }
+            if (f.kind == AsmRelocKind.GotOff32) {
+                // How far something is from the global offset table goes by the first label of its section.
+                if (to < 0i64 || first[to] < 0i64) { drop err(s, NO_LOC, REL_REFUSED, "wrt ..gotoff, when the section that it's about has no label of this file's own"); break; }
+                about = first[to] =>! uint64;
+                value = value -% first_at[to];
+            } else if (to >= 0i64 && f.kind == AsmRelocKind.Got32) {
+                drop err(s, NO_LOC, REL_REFUSED, "wrt ..got of a symbol that no other file sees");
+                break;
+            } else if (to >= 0i64) {
+                about = N_TEXT + 2u64 * (to =>! uint64);
+                value = value +% address[to];
+            }
+            bool:pc = f.kind == AsmRelocKind.Pc16 || f.kind == AsmRelocKind.Pc32 || f.kind == AsmRelocKind.Plt32 || f.kind == AsmRelocKind.GotPc32;
+            if (pc) { value = value -% f.off; about = about | R_DISTANCE; }
+            if (f.kind == AsmRelocKind.Got32 || f.kind == AsmRelocKind.GotOff32) { about = about | R_TABLE; }
+            if (f.kind == AsmRelocKind.Plt32) { about = about | R_JUMPS; }
+            movable = movable || (about & (R_TABLE | R_JUMPS)) != 0u64 || f.kind == AsmRelocKind.GotPc32;
+            drop set_bytes(@s.sections[section[k]].bytes, f.off =>! int64, value, width);
+            drop app_u32(@relocs, f.off);
+            drop app_u32(@relocs, about | ((width / 2i64) =>! uint64) << 25u64);
+            length[k] = length[k] + 8u64;
+        }
+    }
+    if (s.errors != 0i64) { pass NIL; }
+
+    drop list_clear(@s.out_bytes);
+    uint64:magic = is (s.opt.format == OutFormat.Aout) : 0640107hexu64 : (is (movable) : 07018640hexu64 : 07018600hexu64);
+    uint64[8]:head = [magic, size[0i64], size[1i64], size[2i64], table.count =>! uint64, 0u64, length[0i64], length[1i64]];
+    for (int64:i in 0i64...8i64) { drop app_u32(@s.out_bytes, head[i]); }
+    for (int64:k in 0i64...2i64) {
+        if (section[k] == 0i64) { continue; }
+        drop app_all(@s.out_bytes, @s.sections[section[k]].bytes);
+        for (uint64:i in s.sections[section[k]].size...size[k]) { drop app_u8(@s.out_bytes, NOP); discard(i); }
+    }
+    drop app_all(@s.out_bytes, @relocs);
+    drop app_all(@s.out_bytes, @table);
+    drop app_u32(@s.out_bytes, (strings.count + 4i64) =>! uint64);
+    drop app_all(@s.out_bytes, @strings);
+    pass NIL;
+};

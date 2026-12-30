@@ -50,14 +50,16 @@ func:wrt_kind = AsmRelocKind(OutFormat:format, WrtKind:wrt, int64:width, bool:pc
         if (wrt == WrtKind.Tlvp && pc) { pass AsmRelocKind.Tlv32; }
         pass is (wrt == WrtKind.GotPcRel && pc) : AsmRelocKind.GotPcRel : AsmRelocKind.RelNone;
     }
+    if (format == OutFormat.Aout || format == OutFormat.As86) { pass AsmRelocKind.RelNone; }
     if (wrt == WrtKind.ImageBase || wrt == WrtKind.SymTab || wrt == WrtKind.GotPcRel || wrt == WrtKind.Tlvp) { pass AsmRelocKind.RelNone; }
-    if (format == OutFormat.Elf32) {
+    if (format == OutFormat.Elf32 || format == OutFormat.Aoutb) {
         if (wrt == WrtKind.Sym && !pc) { pass raw plain_kind(width, false, is_signed); }
         if (width != 4i64) { pass AsmRelocKind.RelNone; }
         if (pc) { pass is (wrt == WrtKind.Plt) : AsmRelocKind.Plt32 : AsmRelocKind.RelNone; }
         if (wrt == WrtKind.Got) { pass AsmRelocKind.Got32; }
         if (wrt == WrtKind.GotPc) { pass AsmRelocKind.GotPc32; }
         if (wrt == WrtKind.GotOff) { pass AsmRelocKind.GotOff32; }
+        if (format == OutFormat.Aoutb) { pass AsmRelocKind.RelNone; }
         if (wrt == WrtKind.TlsIe) { pass AsmRelocKind.TlsIe; }
         pass is (wrt == WrtKind.TpOff) : AsmRelocKind.TpOff32 : AsmRelocKind.RelNone;
     }
@@ -160,7 +162,7 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
         drop list_push(@s.index_fields, IndexField{ sec: sec, off: off, sym: v.sym });
         pass NIL;
     }
-    if ((s.opt.format == OutFormat.Win32 || s.opt.format == OutFormat.MachO64) && (pc_rel || diff) && v.sec.i == 0i64 && v.sym.i == 0i64) {
+    if ((s.opt.format == OutFormat.Win32 || s.opt.format == OutFormat.MachO64 || s.opt.format == OutFormat.As86) && (pc_rel || diff) && v.sec.i == 0i64 && v.sym.i == 0i64) {
         SymId:near = is (s.opt.format == OutFormat.MachO64 && width == 4i64) : raw nearest_number(s, v.bits) : NO_SYM;
         if (near.i == 0i64) { drop err(s, loc, REL_REFUSED, "the distance to a plain address"); pass NIL; }
         drop tell_reloc(s, width, true, loc);
@@ -172,6 +174,7 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
     drop tell_reloc(s, width, pc_rel || diff, loc);
     // A file for 32-bit addresses relocates 32 bits of a wider field, and the
     // rest of it stays zero.
+    if (raw is_old_unix(s.opt.format) && width == 1i64 && (pc_rel || diff)) { drop err(s, loc, REL_REFUSED, "a distance in less than 16 bits"); pass NIL; }
     if (raw is_coff(s.opt.format) && width < 4i64) { drop err(s, loc, REL_REFUSED, "an address or a distance in less than 32 bits"); pass NIL; }
     if (s.opt.format == OutFormat.MachO64 && width < 8i64 && (width < 4i64 || !(pc_rel || diff || wrt != WrtKind.None))) {
         drop err(s, loc, REL_REFUSED, "an address in less than 64 bits, or a distance in less than 32");
@@ -199,7 +202,7 @@ func:make_fixup = NIL(Session->:s, SecId:sec, uint64:off, int64:width, Value:v, 
     // What's asked for must be the symbol's own slot and no place next to it. How
     // far that is can count from the field or, as in NASM, from the section's start.
     uint64:own = is (v.sym.i != 0i64 && s.syms[v.sym.i].kind == SymKind.LabelSym) : s.syms[v.sym.i].value : 0u64;
-    bool:plain_plt = kind == AsmRelocKind.Plt32 && s.opt.format == OutFormat.Elf32;     // the i386's takes a number too
+    bool:plain_plt = kind == AsmRelocKind.Plt32 && (s.opt.format == OutFormat.Elf32 || s.opt.format == OutFormat.Aoutb);     // the i386's takes a number too
     bool:slot = kind == AsmRelocKind.Got32 || kind == AsmRelocKind.Got64 || kind == AsmRelocKind.GotPcRel ||
                 kind == AsmRelocKind.GotPcRel64 || kind == AsmRelocKind.GotTpOff || kind == AsmRelocKind.TlsIe ||
                 (kind == AsmRelocKind.Plt32 && !plain_plt) || kind == AsmRelocKind.Tlv32;

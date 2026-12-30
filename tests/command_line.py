@@ -128,6 +128,11 @@ d.asm -@ r.txt
 -fmacho64 -M a.asm
 -fmacho32 -F stabs a.asm
 -fmacho64 -F cv8 a.asm
+-faout a.asm
+-fas86 d.asm
+-faoutb -M a.asm
+-faout -F stabs a.asm
+-faoutb -g d.asm
 -fbin d.asm
 d.asm
 -fbin -o out d.asm

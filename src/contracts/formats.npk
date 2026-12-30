@@ -6,28 +6,28 @@
 mod:formats;
 
 #[derive(Copy)]
-pub enum:OutFormat = { Bin; Ith; Srec; Elf64; Elf32; ElfX32; Coff; Win32; Win64; MachO32; MachO64; };
+pub enum:OutFormat = { Bin; Ith; Srec; Elf64; Elf32; ElfX32; Coff; Win32; Win64; MachO32; MachO64; Aout; Aoutb; As86; };
 
 #[derive(Copy)]
-pub enum:Family = { Flat; Elf; Coff; MachO; };
+pub enum:Family = { Flat; Elf; Coff; MachO; OldUnix; };
 
 #[derive(Copy)]
 pub enum:DebugFormat = { NoDebug; Dwarf; Stabs; CodeView; };
 
-pub fixed int64:FORMATS = 14i64;
+pub fixed int64:FORMATS = 17i64;
 
 // Every name that -f takes. __?OUTPUT_FORMAT?__ says the name as it was given.
-pub func:format_names = string[14]() pure never fails {
+pub func:format_names = string[17]() pure never fails {
     pass ["bin", "ith", "srec", "elf32", "elf64", "elfx32", "elf",
-          "coff", "win32", "win64", "win", "macho32", "macho64", "macho"];
+          "coff", "win32", "win64", "win", "macho32", "macho64", "macho", "aout", "aoutb", "as86"];
 };
 
 // Finds the format of a name. False: there's none.
 pub func:find_format = bool(string:name, OutFormat->:format) never fails {
-    string[14]:names = raw format_names();
-    OutFormat[14]:formats = [OutFormat.Bin, OutFormat.Ith, OutFormat.Srec, OutFormat.Elf32, OutFormat.Elf64, OutFormat.ElfX32, OutFormat.Elf32,
+    string[17]:names = raw format_names();
+    OutFormat[17]:formats = [OutFormat.Bin, OutFormat.Ith, OutFormat.Srec, OutFormat.Elf32, OutFormat.Elf64, OutFormat.ElfX32, OutFormat.Elf32,
                              OutFormat.Coff, OutFormat.Win32, OutFormat.Win64, OutFormat.Win32,
-                             OutFormat.MachO32, OutFormat.MachO64, OutFormat.MachO32];
+                             OutFormat.MachO32, OutFormat.MachO64, OutFormat.MachO32, OutFormat.Aout, OutFormat.Aoutb, OutFormat.As86];
     for (int64:i in 0i64...FORMATS) {
         if (raw name.eq(names[i])) { <-format = formats[i]; pass true; }
     }
@@ -38,12 +38,15 @@ pub func:family_of = Family(OutFormat:f) pure never fails {
     if (f == OutFormat.Bin || f == OutFormat.Ith || f == OutFormat.Srec) { pass Family.Flat; }
     if (f == OutFormat.Coff || f == OutFormat.Win32 || f == OutFormat.Win64) { pass Family.Coff; }
     if (f == OutFormat.MachO32 || f == OutFormat.MachO64) { pass Family.MachO; }
+    if (f == OutFormat.Aout || f == OutFormat.Aoutb || f == OutFormat.As86) { pass Family.OldUnix; }
     pass Family.Elf;
 };
 
 pub func:is_elf = bool(OutFormat:f) pure never fails { pass (raw family_of(f)) == Family.Elf; };
 pub func:is_coff = bool(OutFormat:f) pure never fails { pass (raw family_of(f)) == Family.Coff; };
 pub func:is_macho = bool(OutFormat:f) pure never fails { pass (raw family_of(f)) == Family.MachO; };
+pub func:is_old_unix = bool(OutFormat:f) pure never fails { pass (raw family_of(f)) == Family.OldUnix; };
+pub func:is_aout = bool(OutFormat:f) pure never fails { pass f == OutFormat.Aout || f == OutFormat.Aoutb; };
 pub func:is_windows = bool(OutFormat:f) pure never fails { pass f == OutFormat.Win32 || f == OutFormat.Win64; };
 
 // Whether the file is a picture of memory, with nothing left for a linker.
@@ -51,8 +54,8 @@ pub func:is_flat = bool(OutFormat:f) pure never fails { pass (raw family_of(f)) 
 
 // The mode the source begins in.
 pub func:first_bits = int64(OutFormat:f) pure never fails {
-    if (raw is_flat(f)) { pass 16i64; }
-    pass is (f == OutFormat.Elf32 || f == OutFormat.Coff || f == OutFormat.Win32 || f == OutFormat.MachO32) : 32i64 : 64i64;
+    if (raw is_flat(f) || f == OutFormat.As86) { pass 16i64; }
+    pass is (f == OutFormat.Elf32 || f == OutFormat.Coff || f == OutFormat.Win32 || f == OutFormat.MachO32 || raw is_aout(f)) : 32i64 : 64i64;
 };
 
 // What %pragma may call a format, besides `output` and the name that -f was given.
@@ -70,7 +73,7 @@ pub func:pointer_size = int64(OutFormat:f) pure never fails {
 
 // Whether the number that a relocation adds stands in the field itself, and
 // not in the relocation's own entry.
-pub func:adds_in_place = bool(OutFormat:f) pure never fails { pass f == OutFormat.Elf32 || raw is_coff(f) || raw is_macho(f); };
+pub func:adds_in_place = bool(OutFormat:f) pure never fails { pass f == OutFormat.Elf32 || raw is_coff(f) || raw is_macho(f) || raw is_old_unix(f); };
 
 // The debug format that `name` is in files of a format; "" asks for its
 // usual one, whose name is given back. False: it has none of this name.

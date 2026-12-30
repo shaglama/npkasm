@@ -31,11 +31,11 @@ default fs: rel
 ^default fs bnd
 ~half-line default fs:bnd
 default fs 5
-~negated-label[elf64,elfx32] x: dd -x
+~negated-label[elf64,elfx32] ~aout-distance[as86] x: dd -x
 ~negated-label[elf64,win64] x: dq -x
 ~negated-label[elf64,win64] x: dq 5-$
-~negated-label[elf64,elfx32] x: mov eax,-x
-~negated-label[elf64,elfx32] x: push -x
+~negated-label[elf64,elfx32] ~aout-distance[as86] x: mov eax,-x
+~negated-label[elf64,elfx32] ~aout-distance[as86] x: push -x
 x: nop|section .data|dd -x
 ~coff-distance[win64] x: nop|section .data|dq x-$
 x: nop|section .data|dq $-x
@@ -413,7 +413,7 @@ section a=b
 ^section .x align=8, nobits
 section .x,align=8
 section -
-^[elf32,coff,win32,macho32] section .bss|cell: resq 1|dq cell
+^[elf32,coff,win32,macho32,aout,aoutb,as86] section .bss|cell: resq 1|dq cell
 ^section .bss|cell: resq 1|call cell
 .a|s
 .|s:|.
@@ -577,7 +577,7 @@ lock lock
 xrelease lock rep
 {pn}
 {pt} lock
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64] notrack
+^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] notrack
 wait lock
 lock a: nop
 lock|nop
@@ -607,15 +607,15 @@ do foo
 dt foo
 dt "ab"
 ~coff-distance[win64] section .data|x: db 1|section .text|nop|dd x-$, x-$$|dq x-$
-~coff-distance[coff,win32,win64] section .data|x: db 1|section .text|nop|db x-$
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] section .data|x: db 1|section .text|nop|db x-$
 x: dd x*2
 x: mov eax, x+x
-~branch-number[elf64,elfx32] jmp 0x100
-~branch-number[elf64,elfx32] call 0x100
-~branch-number[elf64,elfx32] ~coff-distance[coff,win32,win64] jmp short 0x10
-~branch-number[elf64,elfx32] jo 0x100
+~branch-number[elf64,elfx32] ~aout-distance[as86] jmp 0x100
+~branch-number[elf64,elfx32] ~aout-distance[as86] call 0x100
+~branch-number[elf64,elfx32] ~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] jmp short 0x10
+~branch-number[elf64,elfx32] ~aout-distance[as86] jo 0x100
 mov eax,[rel 0x100]
-~branch-number[elf64,elfx32] nop|jmp 0x100
+~branch-number[elf64,elfx32] ~aout-distance[as86] nop|jmp 0x100
 mov al,[0x100]
 ;lines elf64
 common a 5
@@ -698,7 +698,7 @@ static a b|a:
 required foo
 [required foo]
 [global a b]|a:
-global e:f|e:
+~type-words[aout,aoutb] global e:f|e:
 ~coff-manual[win32,win64] global e:function|e:
 ~coff-manual[win32,win64] global e:function,f|e: db 1|f:
 global e:function (5),f|e: db 1|f:
@@ -719,7 +719,7 @@ global e:data
 ~type-words [global e:data,f]|e:|f:
 global 'e':data|e:
 ~type-words global e :data|e:
-~type-words[macho32,macho64] global e: data|e:
+~type-words[macho32,macho64,aout,aoutb] global e: data|e:
 global e:'data|e:
 global e:%$|e:
 default rel|mov rcx,abs [x]|x:
@@ -846,7 +846,7 @@ a64
 extern ptr
 global ptr|ptr: nop
 extern ptr|call ptr
-~coff-distance[coff,win32,win64] extern a|db a-$
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] extern a|db a-$
 extern a|dw a-$
 extern a|dw a-$$, a-$
 ~coff-distance[win64] extern a|dq a-$
@@ -858,8 +858,8 @@ extern a|add rax, a
 extern a|push a
 ~coff-narrow[win64] extern a|push word a
 extern a|mov eax, [rax+a]
-~coff-distance[coff,win32,win64] extern a|jmp short a
-~coff-distance[coff,win32,win64] extern a|jo short a
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] extern a|jmp short a
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] extern a|jo short a
 extern a|mov eax,[rel a+4], 
 extern a|mov dword [rel a+4], 5
 ~sym-addend[elf32] extern a|dd a wrt ..got, a+2 wrt ..sym
@@ -1050,7 +1050,7 @@ extern x|call x|jmp x|mov eax,[rel x]|dd x-$|dq x-$|db x-$|dw x-$
 extern e|call e wrt ..plt|mov rax,[rel e wrt ..got]|dq e wrt ..sym|dd e wrt ..sym
 extern e|times 3 dd e|dd e,e|dd e, 5, e|mov dword [abs e], e|mov dword [rel e], e
 extern e|bits 32|call e|mov eax,[e]|bits 16|jmp e|mov ax,[e]|call dword e
-~coff-distance[coff,win32,win64] x: call x|call y|section .data|y: jmp x|jz x|loop x|dd x-$
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] x: call x|call y|section .data|y: jmp x|jz x|loop x|dd x-$
 %macro m 1|dd %1|%endmacro|extern e|m e
 ;lines bin
 ;; symbols of other files that cancel out, and types
@@ -1080,7 +1080,7 @@ common a 4:8
 required a:weak|nop
 extern a:|nop
 ~nasm-crashes[macho32,macho64] extern x|b equ x
-~coff-equ[coff,win32,win64] ~nasm-crashes[macho32,macho64] extern x|b equ x|dd b
+~coff-equ[coff,win32,win64,aout,aoutb,as86] ~nasm-crashes[macho32,macho64] extern x|b equ x|dd b
 ~nasm-crashes[macho32,macho64] extern x|b equ x|dd b-x
 extern x|b equ x-x|dd b
 extern x|dd x,x,x+1
@@ -1088,7 +1088,7 @@ extern x|dd x,x,x+1
 ~coff-narrow[win64] extern x|dw x+1
 extern x|jmp x
 extern x|call x
-~coff-distance[coff,win32,win64] extern x|jmp short x
+~coff-distance[coff,win32,win64] ~aout-distance[aout,aoutb,as86] extern x|jmp short x
 extern x|mov ax,[x]
 extern x|mov ax,[x+a]|a:
 ~coff-narrow[win64] extern x|mov al, x
@@ -1112,7 +1112,7 @@ extern x:function|nop
 ;; equ for other files' symbols
 ~global-equ extern x|global b|b equ x+5
 ~global-equ extern x|global b|b equ x+5|dd b
-~coff-equ[coff,win32,win64] ~nasm-crashes[macho32,macho64] extern x|b equ x+5|dd b
+~coff-equ[coff,win32,win64,aout,aoutb,as86] ~nasm-crashes[macho32,macho64] extern x|b equ x+5|dd b
 ~nasm-crashes[macho32,macho64] common z 8|b equ z+4
 ~nasm-crashes[macho32,macho64] extern x|b equ x-$
 section .data|a: dd 1|section .text|b equ a|c equ a+4

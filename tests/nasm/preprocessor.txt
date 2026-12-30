@@ -1460,7 +1460,7 @@ static a|a:
 org 1 wrt 1
 times 1 wrt 1 nop
 resb 1 wrt 2
-~wrt-number[elf32,elf64,elfx32,win64,macho32,macho64] mov ax,1 wrt 2
+~wrt-number[elf32,elf64,elfx32,win64,macho32,macho64,aout,aoutb] mov ax,1 wrt 2
 ;; Form feeds and vertical tabs are spaces.
 movax,5
 db1,2 
