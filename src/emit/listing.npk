@@ -146,8 +146,20 @@ func:append_line_no = NIL(List<uint8>->:dst, int64:n) never fails {
 // Formats a line's source text into `dst`: top-level and %include lines
 // keep their exact text (minus any trailing CR); macro and %rep body
 // lines are what's left of them once they were read, as in NASM: no comment,
-// no spaces at the end, and one space for each run of them outside strings.
+// no spaces at the end, one space for each run of them outside strings, and
+// %1 for %{1}. Of a line that's too long there's only the beginning.
 func:append_source_text = NIL(Session->:s, List<uint8>->:dst, ListLine:ll) never fails {
+    int64:from = (<-dst).count;
+    drop append_line_text(s, dst, ll);
+    if ((<-dst).count - from < TEXT_SHOWN) { pass NIL; }
+    drop list_truncate(dst, from + TEXT_SHOWN);
+    drop append_str(dst, "...");
+    pass NIL;
+};
+
+fixed int64:TEXT_SHOWN = 1020i64;
+
+func:append_line_text = NIL(Session->:s, List<uint8>->:dst, ListLine:ll) never fails {
     int64:start = ll.text_off;
     int64:stop = ll.text_off + ll.text_len;
     if (stop > start && s.text[stop - 1i64] == 13u8) { stop -= 1i64; }
@@ -176,10 +188,16 @@ func:append_source_text = NIL(Session->:s, List<uint8>->:dst, ListLine:ll) never
         code_end -= 1i64;
     }
     bool:spaced = false;
+    bool:percent = false;       // behind a %
+    bool:braced = false;        // inside of %{ }
     quote = 0u8;
     esc = false;
     for (int64:i in start...code_end) {
         uint8:c = s.text[i];
+        bool:marked = percent;
+        percent = quote == 0u8 && c == 37u8 && !marked;
+        if (quote == 0u8 && c == 123u8 && marked) { braced = true; continue; }
+        if (quote == 0u8 && c == 125u8 && braced) { braced = false; continue; }
         if (quote == 0u8 && (c == 32u8 || c == 9u8)) { spaced = true; continue; }
         if (spaced) { drop list_push(dst, 32u8); spaced = false; }
         drop list_push(dst, c);
@@ -219,13 +237,24 @@ func:emit_list_row = NIL(Session->:s, List<uint8>->:dst, ListLine:ll, bool:has_b
         drop list_push(dst, 32u8);
         drop append_depth_col(dst, ll.depth);
         drop append_source_text(s, dst, ll);
-    }
+    } else if (ll.depth > 0i64) { drop append_str(dst, ` <&{ll.depth}>`); }
     drop list_push(dst, 10u8);
     pass NIL;
 };
 
+// The messages that go under a line, from number `m` of the records on.
+func:emit_messages = NIL(Session->:s, ListLine:ll, int64:from, List<int64>->:next) never fails {
+    int64:m = from;
+    while (m >= 0i64) unbounded {       // one step along the line's messages
+        drop emit_message_row(s, @s.list_bytes, ll, s.diag_records[m]);
+        m = (<-next)[m];
+    }
+    pass NIL;
+};
+
 // One line's rows: its bytes 18 digits at a time, the first with its text.
-func:emit_line = NIL(Session->:s, ListLine:ll, List<int64>->:cfirst, List<int64>->:ccount, List<uint8>->:hex) never fails {
+// Its messages, the first of which is `said`, stand behind that one.
+func:emit_line = NIL(Session->:s, ListLine:ll, List<int64>->:cfirst, List<int64>->:ccount, List<uint8>->:hex, int64:said, List<int64>->:next) never fails {
     // Count total chunks across this line's statements.
     int64:total_chunks = 0i64;
     uint64:first_off = 0u64;
@@ -244,6 +273,7 @@ func:emit_line = NIL(Session->:s, ListLine:ll, List<int64>->:cfirst, List<int64>
     drop list_clear(hex);
     if (total_chunks == 0i64) {
         drop emit_list_row(s, @s.list_bytes, ll, false, 0u64, hex, false, true);
+        drop emit_messages(s, ll, said, next);
         pass NIL;
     }
     uint64:line_off = first_off;
@@ -256,6 +286,7 @@ func:emit_line = NIL(Session->:s, ListLine:ll, List<int64>->:cfirst, List<int64>
             ListChunk:ck = s.list_chunks[cf + k];
             if ((<-hex).count > 0i64 && (<-hex).count + ck.text_len > 18i64) {
                 drop emit_list_row(s, @s.list_bytes, ll, true, from +% line_off, hex, true, first_out);
+                if (first_out) { drop emit_messages(s, ll, said, next); }
                 drop list_clear(hex);
                 first_out = false;
                 if (ck.byte_len > 0i64) { line_off = ck.off; }
@@ -266,6 +297,7 @@ func:emit_line = NIL(Session->:s, ListLine:ll, List<int64>->:cfirst, List<int64>
         }
     }
     drop emit_list_row(s, @s.list_bytes, ll, true, from +% line_off, hex, false, first_out);
+    if (first_out) { drop emit_messages(s, ll, said, next); }
     pass NIL;
 };
 
@@ -347,12 +379,7 @@ pub func:emit_listing = NIL(Session->:s) never fails {
     }
     List<uint8>:hex_buf = raw list_init::<uint8>(32i64);
     for (int64:li in 0i64...s.list_lines.count) {
-        drop emit_line(s, s.list_lines[li], @cfirst, @ccount, @hex_buf);
-        int64:m = first[li];
-        while (m >= 0i64) unbounded {       // one step along the row's messages
-            drop emit_message_row(s, @s.list_bytes, s.list_lines[li], s.diag_records[m]);
-            m = next[m];
-        }
+        drop emit_line(s, s.list_lines[li], @cfirst, @ccount, @hex_buf, first[li], @next);
     }
     // What's wrong with the whole file stands at the end.
     ListLine:none = ListLine{ line_no: 0i64, depth: 0i64, text_off: 0i64, text_len: 0i64, trim_indent: false, first_stmt: 0i64, last_stmt: 0i64 };

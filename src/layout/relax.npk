@@ -491,7 +491,7 @@ func:write_insn = NIL(Session->:s, int64:stmt_id, Stmt:st) never fails {
                 for (int64:fi in 0i64...enc.field_count) {
                     EncField:f = enc.fields[fi];
                     if (f.kind != FieldKind.NoField && f.at == k &&
-                        (f.value.class != ValueClass.Abs ||
+                        (f.value.class != ValueClass.Abs || (f.wrt != WrtKind.None && !(f.kind == FieldKind.DispField && f.width == 1i64)) ||
                          (raw is_flat(s.opt.format) && f.kind == FieldKind.RelField))) {
                         hit = fi;
                         break;

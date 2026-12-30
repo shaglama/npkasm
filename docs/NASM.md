@@ -177,7 +177,7 @@ What NASM takes here means nothing, or something else than it looks like.
 |---|---|---|---|
 | `vector-size` | `vpaddd ymm1, ymm0, qword ymm2`, `movaps xmm1, dword xmm2` | An error, or the form for storing, though both operands are registers | A warning: the size isn't the register's, and is ignored |
 | `half-line` | `[segment]`, `istruc:`, `db %$`, `mov eax, &2[rbx]`, `db 1 ) garbage` | Reads as much of the line as it understands | An error at the first thing that has no meaning |
-| `prefix-data` | `rep db 1`, `rep resb 1` | Drops the prefix without a word, or, in front of `resb`, writes it | An error |
+| `prefix-data` | `rep resb 1` | Writes the prefix, and then reserves the byte | An error. In front of `db` and its like, as in `es db 0`, it's dropped with a warning; NASM drops it without one |
 | `macro-count` | `%macro p 2.g` | Takes 2, and the rest for a default | An error: only `.nolist` can stand right behind the count |
 | `contract` | `%macro m 1 (x: 1)` | Takes `(x: 1)` for the second argument's default | An error: a name and a colon behind the `(` begin a contract, and this isn't one |
 | `open-brace` | `db 5 %{ 3` | Forgets the brace, with a warning, and takes the rest for a remainder: 2 | The same warning, and an error |

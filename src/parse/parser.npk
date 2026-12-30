@@ -243,7 +243,13 @@ func:do_insn = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, SymId:l
         if (m.i == 0i64) {
             drop place_label(s, label, loc);
             bool:holds = (kw >= KW_DB && kw <= KW_RESZ) || kw == KW_INCBIN || kw == KW_EQU;
-            if (raw starts_statement(s, t) && (insn.prefixes & ~(PFX_TAKEN | PFX_NOTTAKEN)) == 0i32 && (holds || !braced)) {
+            bool:prefixed = (insn.prefixes & ~(PFX_TAKEN | PFX_NOTTAKEN)) != 0i32;
+            if (prefixed && kw >= KW_DB && kw <= KW_DZ) {
+                // Data that has a prefix is most often a variable called es: `es db 0`.
+                drop err(s, loc, ENC_HINT_DROPPED, "it stands in front of data");
+                prefixed = false;
+            }
+            if (raw starts_statement(s, t) && !prefixed && (holds || !braced)) {
                 if (kw >= KW_RESB && kw <= KW_RESZ) { drop no_decorations(s, insn.deco, loc); }
                 drop parse_statement(s, toks, pos, stop, NO_SYM, times);
             }

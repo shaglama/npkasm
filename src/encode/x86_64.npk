@@ -231,7 +231,7 @@ func:takes_value = int64(Session->:s, Given->:g, int64:i, int64:op, int64:opsize
                          bool:loose, Encoded->:out) never fails {
     StoredOp:o = g.ops[i];
     Value:v = g.values[i];
-    bool:plain = v.class == ValueClass.Abs;
+    bool:plain = v.class == ValueClass.Abs && o.ea_idx < 0i32;     // one with a wrt never gets shorter
     int64:size = o.size => int64;
     if ((op == OP_SHORT || op == OP_LOOP || (op >= OP_NEAR16 && op <= OP_NEAR64)) && g.bits == 64i64 && (g.prefixes & PFX_O16) != 0i32) { pass NO_MODE; }
     if (op == OP_SHORT || op == OP_LOOP) {

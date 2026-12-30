@@ -49,9 +49,11 @@ func:write_entry = int64(List<uint8>->:out, string:table, int64:n) never fails {
     pass (at - from) / 2i64;
 };
 
+// The lengths of the instructions that padding is made of go to `parts`.
+//
 // Appends n bytes of padding. When there are more than `jump` it jumps over
 // them; -1 for never. The jump is a short one only when `optimize` lets it.
-pub func:write_nops = NIL(List<uint8>->:out, int64:mode, int64:bits, int64:n, int64:jump, bool:optimize) never fails {
+pub func:write_nops = NIL(List<uint8>->:out, int64:mode, int64:bits, int64:n, int64:jump, bool:optimize, List<int64>->:parts) never fails {
     int64:fin = (<-out).count + n;
     if (n > jump && jump >= 0i64 && n >= 2i64) {
         int64:near = is (bits == 16i64) : 3i64 : 5i64;
@@ -62,7 +64,8 @@ pub func:write_nops = NIL(List<uint8>->:out, int64:mode, int64:bits, int64:n, in
             drop list_push(out, 0E9hexu8);
             for (int64:i in 1i64...near) { drop list_push(out, ((n - near) >> (8i64 * (i - 1i64))) =>! uint8); }
         }
-        for (int64:i in (<-out).count...fin) { drop list_push(out, 090hexu8); }
+        drop list_push(parts, n - fin + (<-out).count);
+        for (int64:i in (<-out).count...fin) { drop list_push(out, 090hexu8); drop list_push(parts, 1i64); }
         pass NIL;
     }
     string:table = raw nop_table(mode, bits);
@@ -70,6 +73,7 @@ pub func:write_nops = NIL(List<uint8>->:out, int64:mode, int64:bits, int64:n, in
     while (left > 0i64) decreases left {
         int64:wrote = raw write_entry(out, table, left);
         if (wrote <= 0i64) { break; }
+        drop list_push(parts, wrote);
         left -= wrote;
     }
     pass NIL;

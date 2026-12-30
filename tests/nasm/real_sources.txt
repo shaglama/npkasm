@@ -192,6 +192,20 @@ mov eax, [rdi wrt ..got]
 dd 5 wrt ..plt
 mov eax, 5 wrt ..gotoff
 ~coff-manual[win32] mov eax, [edi+8 wrt ..imagebase]
+;; and an immediate with one never gets shorter
+push 5 wrt ..sym
+add eax,5 wrt ..sym
+add rbx,5 wrt ..sym
+add bx,5 wrt ..sym
+imul eax,ebx,5 wrt ..sym
+shl eax,1 wrt ..sym
+mov rcx,5 wrt ..sym
+test eax,5 wrt ..sym
+cmp qword [rax],5 wrt ..sym
+and rcx,-1 wrt ..sym
+mov al,5 wrt ..sym
+add byte [rax],5 wrt ..sym
+push byte 5 wrt ..sym
 ;; movd says how much memory it means
 movd [rax], mm0
 movd mm0, [rax]

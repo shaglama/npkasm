@@ -488,14 +488,14 @@ x equ ""|db x
 db %eval("")
 ~prefix-data rep resq 1
 ~prefix-data lock resb 1
-~prefix-data rep db 1
-~prefix-data a16 db 1
-~prefix-data wait db 1
-~prefix-data es db 1
-~prefix-data times 2 rep db 1
+^rep db 1
+^a16 db 1
+^wait db 1
+^es db 1
+^times 2 rep db 1
 rep incbin "t.asm"
 rep equ 1
-~prefix-data rep times 2 db 1
+^rep times 2 db 1
 {evex} db 1
 strict db 1
 rep align 4
