@@ -1,0 +1,260 @@
+// Borland's debug information in OMF objects (-g in obj and obj2), for Turbo
+// Debugger and its linker: which line of which file each place in the code
+// comes from, and where the labels are and what stands there. It's all in
+// records between the others. NASM writes the same.
+
+mod:borland;
+
+use "../contracts/handles.npk".*;
+use "../contracts/loc.npk".*;
+use "../contracts/session.npk".*;
+use "../contracts/encoder_spec.npk".*;
+use "../contracts/ast.npk".*;
+use "../source/intern.npk".*;
+use "../source/pool.npk".*;
+use "../layout/data_bytes.npk".*;
+use "./bytes.npk".*;
+use "./debug_sections.npk".*;
+use "./objects.npk".*;
+use "./omf_records.npk".*;
+
+fixed uint8:LINNUM = 094hexu8;
+
+// The types that every file tells of first, and the first number for others.
+fixed int64:NO_TYPE    = 0i64;
+fixed int64:TYPE_BYTE  = 08hexi64;
+fixed int64:TYPE_WORD  = 0Ahexi64;
+fixed int64:TYPE_DWORD = 0Chexi64;
+fixed int64:TYPE_FLOAT = 0Ehexi64;
+fixed int64:TYPE_QWORD = 0Fhexi64;
+fixed int64:TYPE_TBYTE = 010hexi64;
+fixed int64:TYPE_CODE  = 019hexi64;
+fixed int64:FIRST_TYPE  = 018hexi64;
+fixed int64:FIRST_ARRAY = 01Fhexi64;
+fixed uint8:TYPE_ARRAY  = 01Ahexu8;     // what kind of type it is
+
+struct:LineAt = { int64:file; int64:sec; int64:line; uint64:off; int64:next; };
+
+// A comment record with what Borland's tools read in it.
+func:put_comment = NIL(Session->:s, List<uint8>->:body, uint64:class) never fails {
+    List<uint8>:all = raw list_init::<uint8>((<-body).count + 2i64);
+    drop app_u16(@all, 0C0hexu64 | (class << 8u64));
+    drop app_all(@all, body);
+    drop put(s, COMENT, @all);
+    drop list_clear(body);
+    pass NIL;
+};
+
+// That there's such information in the file stands in front of the names.
+pub func:put_version = NIL(Session->:s) never fails {
+    List<uint8>:none = raw list_init::<uint8>(1i64);
+    drop put_comment(s, @none, 0A1hexu64);
+    pass NIL;
+};
+
+func:put_type = NIL(Session->:s, int64:number, List<uint8>->:body) never fails {
+    List<uint8>:all = raw list_init::<uint8>(16i64);
+    drop app_u16(@all, number =>! uint64);
+    drop app_all(@all, body);
+    drop put_comment(s, @all, 0E3hexu64);
+    drop list_clear(body);
+    pass NIL;
+};
+
+// What a statement makes of the label in front of it: a type, how many
+// elements there are of it, and the bytes that an array counts for each.
+// NO_TYPE leaves the label to the next statement.
+struct:Typed = { int64:kind; int64:elements; int64:each; };
+
+func:one_of = Typed(int64:kind) never fails { pass Typed{ kind: kind, elements: 1i64, each: 0i64 }; };
+
+func:some_of = Typed(int64:size, int64:elements, bool:floats) never fails {
+    Typed:t = Typed{ kind: TYPE_CODE, elements: elements, each: size };
+    pick (size) {
+        (1i64) { t.kind = TYPE_BYTE; },
+        (2i64) { t.kind = TYPE_WORD; },
+        (4i64) { t.kind = is (floats) : TYPE_FLOAT : TYPE_DWORD; },
+        (8i64) { t.kind = TYPE_QWORD; },
+        (10i64) { t.kind = TYPE_TBYTE; },
+        (*) { t.each = 0i64; }
+    }
+    pass t;
+};
+
+func:type_at = Typed(Session->:s, Stmt:st, uint64:stop) never fails {
+    if (st.kind == StmtKind.AlignStmt) {
+        if (stop <= st.offset) { pass raw one_of(NO_TYPE); }
+        pass raw one_of(is (raw pads_with_data(s, st)) : TYPE_BYTE : TYPE_CODE);
+    }
+    if (st.times.i != 0i64 && (raw turns(s, st, st.offset)) == 0i64) { pass raw one_of(NO_TYPE); }
+    if (st.kind == StmtKind.FillStmt) { pass raw one_of(TYPE_BYTE); }
+    if (st.kind == StmtKind.InsnStmt) {
+        if (s.insns[st.insn.i].mnem.i != 0i64) { pass raw one_of(TYPE_CODE); }
+        pass raw one_of(is (s.insns[st.insn.i].prefixes != 0i32) : TYPE_BYTE : NO_TYPE);
+    }
+    if (st.kind == StmtKind.ResStmt) {
+        pass raw some_of(st.elem_size, raw critical(s, s.data_items[st.data_first].expr, st.sec, st.offset, st.loc), false);
+    }
+    if (st.kind != StmtKind.DataStmt) { pass raw one_of(NO_TYPE); }
+    // A dup is one element, whatever is in its ( ). When all of them are
+    // `0 dup`, there's no type for what isn't there.
+    int64:elements = 0i64;
+    bool:some = false;
+    bool:floats = false;
+    int64:inside = st.data_first;       // what's in front of here is in a dup's ( )
+    int64:i = st.data_first;
+    while (i < st.data_first + st.data_count) decreases st.data_first + st.data_count - i {
+        DataItem:it = s.data_items[i];
+        if (i >= inside) { elements += 1i64; }
+        i += 1i64;
+        if (it.kind == DataKind.GroupItem) {
+            if ((raw critical(s, it.expr, st.sec, st.offset, it.loc)) == 0i64) { i += it.str_len; continue; }
+            if (i > inside) { inside = i + it.str_len; }
+        }
+        some = true;
+        floats = floats || it.kind == DataKind.FloatItem || it.kind == DataKind.MinusFloat;
+    }
+    pass raw some_of(is (some) : st.elem_size : 0i64, elements, floats);
+};
+
+// Every label's type, by symbol. The arrays' own types are written on the way.
+func:put_types = List<int64>(Session->:s, List<uint64>->:ends) never fails {
+    List<int64>:types = raw list_init::<int64>(s.syms.count);
+    for (int64:i in 0i64...s.syms.count) { drop list_push(@types, NO_TYPE); discard(i); }
+    List<uint8>:body = raw list_init::<uint8>(8i64);
+    int64:arrays = 0i64;
+    SymId:label = NO_SYM;
+    for (int64:i in 1i64...s.stmts.count) {
+        Stmt:st = s.stmts[i];
+        if (st.label.i != 0i64 && (raw symbol_place(s, st.label)).at == Whereabouts.InSection) { label = st.label; }
+        if (label.i == 0i64) { continue; }
+        Typed:t = raw type_at(s, st, (<-ends)[i]);
+        if (t.kind == NO_TYPE) { continue; }
+        types[label.i] = t.kind;
+        if (t.elements > 1i64) {
+            types[label.i] = FIRST_ARRAY + arrays;
+            arrays += 1i64;
+            drop app_u16(@body, ((t.elements * t.each) & 0FFFFhexi64) =>! uint64);
+            drop app_u8(@body, TYPE_ARRAY);
+            drop app_u8(@body, t.kind =>! uint8);
+            drop put_type(s, types[label.i], @body);
+        }
+        label = NO_SYM;
+    }
+    pass types;
+};
+
+// A segment, with its group in front.
+func:app_segment = NIL(Session->:s, List<uint8>->:b, int64:sec, List<int64>->:number) never fails {
+    drop app_index(b, s.omf[s.sections[sec].traits =>! int64].group);
+    drop app_index(b, (<-number)[sec]);
+    pass NIL;
+};
+
+// The lines there is something for, file by file, and in each in the order of
+// the source.
+func:put_lines = NIL(Session->:s, List<uint64>->:ends, List<int64>->:number) never fails {
+    List<LineAt>:lines = raw list_init::<LineAt>(256i64);
+    List<StrId>:files = raw list_init::<StrId>(4i64);
+    List<int64>:first = raw list_init::<int64>(4i64);
+    List<int64>:last = raw list_init::<int64>(4i64);
+    int64:file = 0i64 - 1i64;
+    for (int64:i in 1i64...s.stmts.count) {
+        Stmt:st = s.stmts[i];
+        if ((<-ends)[i] <= st.offset || s.sections[st.sec.i].base.i != 0i64) { continue; }
+        Place:p = raw place_of(s, is (s.opt.debug_macros == DEBUG_CALL) : st.loc : raw body_loc(s, st.loc));
+        if (file < 0i64 || files[file].i != p.name.i) {
+            file = 0i64;
+            while (file < files.count && files[file].i != p.name.i) decreases files.count - file { file += 1i64; }
+            if (file == files.count) {
+                drop list_push(@files, p.name);
+                drop list_push(@first, 0i64 - 1i64);
+                drop list_push(@last, 0i64 - 1i64);
+            }
+        }
+        if (lines.count > 0i64) {
+            LineAt:was = lines[lines.count - 1i64];
+            if (was.line == p.line && was.file == file && was.sec == st.sec.i) { continue; }
+        }
+        if (last[file] < 0i64) { first[file] = lines.count; } else { lines[last[file]].next = lines.count; }
+        last[file] = lines.count;
+        drop list_push(@lines, LineAt{ file: file, sec: st.sec.i, line: p.line, off: st.offset, next: 0i64 - 1i64 });
+    }
+    List<uint8>:body = raw list_init::<uint8>(MOST);
+    for (int64:f in 0i64...files.count) {
+        drop app_u8(@body, 0u8);
+        drop app_name(s, @body, raw apply_debug_prefix_map(s, raw name_of(s, files[f])));
+        drop app_u32(@body, 0u64);          // when it was changed
+        drop put_comment(s, @body, 0E8hexu64);
+        int64:sec = 0i64;
+        bool:was_long = false;
+        int64:i = first[f];
+        while (i >= 0i64) decreases lines.count - i {
+            LineAt:l = lines[i];
+            bool:long = l.off > 0FFFFhexu64;
+            if (body.count > 0i64 && (l.sec != sec || long != was_long || body.count + (is (long) : 6i64 : 4i64) > MOST)) {
+                drop put(s, is (was_long) : LINNUM + 1u8 : LINNUM, @body);
+            }
+            if (body.count == 0i64) { drop app_segment(s, @body, l.sec, number); }
+            sec = l.sec;
+            was_long = long;
+            drop app_u16(@body, l.line =>! uint64);
+            drop app(@body, l.off, is (long) : 4i64 : 2i64);
+            i = l.next;
+        }
+        if (body.count > 0i64) { drop put(s, is (was_long) : LINNUM + 1u8 : LINNUM, @body); }
+    }
+    pass NIL;
+};
+
+// Where the labels are, and their types; that for the program's start comes first.
+func:put_labels = NIL(Session->:s, List<int64>->:types, List<int64>->:number) never fails {
+    SymId:start = s.names[(raw intern(s, "..start")).i].sym;
+    List<uint8>:body = raw list_init::<uint8>(MOST);
+    List<uint8>:one = raw list_init::<uint8>(64i64);
+    bool:was_long = false;
+    for (int64:turn in 0i64...2i64) {
+        for (int64:i in 0i64...s.sym_order.count) {
+            SymId:id = s.sym_order[i];
+            if ((id.i == start.i) != (turn == 0i64)) { continue; }
+            SymPlace:p = raw symbol_place(s, id);
+            if (p.at != Whereabouts.InSection || s.sections[p.sec.i].base.i != 0i64) { continue; }
+            bool:long = p.value > 0FFFFhexu64;
+            drop app_name(s, @one, is (turn == 0i64) : "start_of_program" + "" : raw full_name(s, s.syms[id.i]));
+            drop app_u16(@one, (<-types)[id.i] =>! uint64);
+            drop app_segment(s, @one, p.sec.i, number);
+            drop app(@one, p.value, is (long) : 4i64 : 2i64);
+            if (body.count > 0i64 && (long != was_long || body.count + one.count > MOST)) { drop put(s, is (was_long) : COMENT + 1u8 : COMENT, @body); }
+            if (body.count == 0i64) { drop app_u16(@body, 0E6C0hexu64); }
+            was_long = long;
+            drop app_all(@body, @one);
+            drop list_clear(@one);
+        }
+    }
+    if (body.count > 0i64) { drop put(s, is (was_long) : COMENT + 1u8 : COMENT, @body); }
+    pass NIL;
+};
+
+pub func:put_borland = NIL(Session->:s, List<int64>->:number) never fails {
+    List<uint8>:body = raw list_init::<uint8>(8i64);
+    drop app_u16(@body, 4u64);
+    drop put_comment(s, @body, 0EAhexu64);      // which kind of compiler this comes from
+    drop app_u16(@body, 6u64);
+    drop app_u8(@body, 02Ahexu8);
+    drop put_type(s, FIRST_TYPE, @body);
+    // Places in code, near and far, and then functions.
+    uint8[6]:of = [0u8, 1u8, 0u8, 4u8, 1u8, 5u8];
+    for (int64:i in 0i64...6i64) {
+        drop app_u16(@body, 0u64);
+        drop app_u8(@body, is (i < 2i64) : 024hexu8 : 023hexu8);
+        if (i >= 2i64) { drop app_u8(@body, 0u8); }
+        drop app_u8(@body, of[i]);
+        if (i >= 2i64) { drop app_u8(@body, 0u8); }
+        drop put_type(s, FIRST_TYPE + 1i64 + i, @body);
+    }
+    List<uint64>:ends = raw statement_ends(s);
+    List<int64>:types = raw put_types(s, @ends);
+    drop put_lines(s, @ends, number);
+    drop put_labels(s, @types, number);
+    pass NIL;
+};

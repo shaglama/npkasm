@@ -27,7 +27,7 @@ Five suites compare the two tools with each other, and look at the whole output 
 | Suite | What it compares |
 |---|---|
 | [tests/nasm](../tests/nasm) | Thousands of small programs, one behaviour each: the preprocessor, data, sections, symbols, addresses, layout |
-| [tests/real.py](../tests/real.py) | Those projects, each at a commit of its own: 859 files, or with `--all` every one |
+| [tests/real.py](../tests/real.py) | Those projects, each at a commit of its own: 947 files, or with `--all` every one |
 | [tests/diff_nasm.py](../tests/diff_nasm.py) | Random instructions in 16, 32 and 64-bit code, from every row of the instruction table, and random programs |
 | [tests/diff_macros.py](../tests/diff_macros.py) | Random programs for the preprocessor: joined words, macros in macros, contexts, strings, calls with too few arguments and loose braces |
 | [tests/at17_list.py](../tests/at17_list.py) | Listings, line by line, with each set of `-L` flags |
@@ -46,9 +46,8 @@ program that is marked as a difference. So these tables can't go stale.
 ## What NASM has and npkasm hasn't
 
 - **Two output formats:** `ieee`, for LADsoft's old tools, and `dbg`, a trace of what goes on inside NASM.
-- **Borland's debug information** in `obj` and `obj2`: `-g` writes nothing there.
 
-`-F stabs` and, for Windows, `-F cv8` write what NASM writes, but for the assembler's name. `-F dwarf`, which `-g` stands for, doesn't try to: it's DWARF 5 with a line table that knows of macros, and
+`-F stabs`, `-F cv8` for Windows and `-F borland` for `obj` and `obj2` write what NASM writes, but for the assembler's name. `-F dwarf`, which `-g` stands for, doesn't try to: it's DWARF 5 with a line table that knows of macros, and
 NASM's is of an older version.
 
 ## NASM writes something wrong
@@ -156,6 +155,7 @@ These are in `obj` and `obj2`.
 |---|---|---|---|
 | `omf-default` | Code in front of the first `segment` line | Puts it into the first segment that the source names; when there is none, forgets the segment's alignment | It has a segment of its own, `__NASMDEFSEG`, as the manual says |
 | `omf-absolute` | `dw seg x`, with `x` in a segment with `absolute=0xB800` | Writes 0 | `0xB800` |
+| `borland-untyped` | A label right in front of another one, of an `incbin` or of the segment's end, with `-g` | Its type is whatever was in memory, and can be another in each run | It has none |
 
 ### Preprocessor
 

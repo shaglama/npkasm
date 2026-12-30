@@ -11,7 +11,7 @@ files with the same bytes in them. OWN holds what only npkasm has, or does in
 its own way (docs/NASM.md, "Command line and files"), with the exit code and
 the message that must come out. The rest are checks with a function each.
 """
-import argparse, concurrent.futures, os, pathlib, re, shlex, subprocess, sys, tempfile
+import argparse, concurrent.futures, os, pathlib, re, shlex, struct, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NPKASM = os.environ.get("NPKASM", str(ROOT / "build/npkasm"))
@@ -132,6 +132,9 @@ d.asm -@ r.txt
 -fobj -M d.asm
 -fobj2 -M a.asm
 -fobj -F stabs a.asm
+-fobj -F borland d.asm
+-fobj2 -gborland a.asm
+-felf64 -F borland a.asm
 -fas86 d.asm
 -faoutb -M a.asm
 -faout -F stabs a.asm
@@ -332,6 +335,11 @@ def check_same(line):
     if any(name.startswith("err") for name in theirs[3]):      # what -Z got: only that there's something
         for made in (theirs[3], ours[3]):
             made.update({name: bool(data) for name, data in made.items() if name.startswith("err")})
+    for made in (theirs[3], ours[3]):
+        for name, data in made.items():
+            if name.endswith(".obj") and data[:1] == b"\x80":        # OMF: who made it stands in the second record
+                first = 3 + struct.unpack_from("<H", data, 1)[0]
+                made[name] = data[:first] + data[first + 3 + struct.unpack_from("<H", data, first + 1)[0]:]
     if theirs[3] != ours[3]:
         return f"they write\n   nasm:   {str(theirs[3])[:700]}\n   npkasm: {str(ours[3])[:700]}"
     return ""

@@ -14,7 +14,7 @@ pub enum:OutFormat = { Bin; Ith; Srec; Elf64; Elf32; ElfX32; Coff; Win32; Win64;
 pub enum:Family = { Flat; Elf; Coff; MachO; OldUnix; Omf; };
 
 #[derive(Copy)]
-pub enum:DebugFormat = { NoDebug; Dwarf; Stabs; CodeView; };
+pub enum:DebugFormat = { NoDebug; Dwarf; Stabs; CodeView; Borland; };
 
 pub fixed int64:FORMATS = 19i64;
 
@@ -85,8 +85,9 @@ pub func:adds_in_place = bool(OutFormat:f) pure never fails { pass f == OutForma
 pub func:find_debug = bool(OutFormat:f, string->:name, DebugFormat->:found) never fails {
     <-found = DebugFormat.NoDebug;
     bool:unsaid = (<-name).len == 0i64;
-    if (unsaid) { <-name = is (raw is_elf(f) || raw is_macho(f)) : "dwarf" : (is (raw is_windows(f)) : "cv8" : ""); }
+    if (unsaid) { <-name = is (raw is_elf(f) || raw is_macho(f)) : "dwarf" : (is (raw is_windows(f)) : "cv8" : (is (raw is_omf(f)) : "borland" : "")); }
     if (raw is_windows(f) && raw (<-name).eq("cv8")) { <-found = DebugFormat.CodeView; pass true; }
+    if (raw is_omf(f) && raw (<-name).eq("borland")) { <-found = DebugFormat.Borland; pass true; }
     if (raw is_macho(f) && raw (<-name).eq("dwarf")) { <-found = DebugFormat.Dwarf; pass true; }
     if (!(raw is_elf(f))) { pass unsaid; }
     if (raw (<-name).eq("dwarf")) { <-found = DebugFormat.Dwarf; pass true; }

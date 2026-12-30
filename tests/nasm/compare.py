@@ -50,12 +50,13 @@ OTHERS = []                 # the formats of --as
 INCLUDED = []               # whether --included was said
 REFUSED = []                # what the tools said when both refused the last program
 HANGS = "nasm-hangs"        # NASM isn't run for these: npkasm just has to end properly
-BY_CHANCE = {"macho-keep"}  # NASM reads memory it never set for these, so now and then it's right
+BY_CHANCE = {"macho-keep", "borland-untyped"}  # NASM reads memory it never set for these, so now and then it's right
 WARNING = re.compile(r"^([^:\n]+:\d+):(?:\d+:)? warning: .*-w\+([a-z0-9-]+)\]", re.M)
 Case = collections.namedtuple("Case", "label source fmt options code warnings")
 FORMATS = {"bin", "elf32", "elf64", "elfx32", "coff", "win32", "win64", "macho32", "macho64", "aout", "aoutb", "as86", "obj", "obj2"}
 COFF = {"coff", "win32", "win64"}
 MACHO = {"macho32", "macho64"}
+OMF = {"obj", "obj2"}
 
 
 def read_object(data):
@@ -321,7 +322,10 @@ def cases_of(path, others=()):
     for number, line in enumerate(text.split("\n"), 1):
         if line.startswith(";lines "):
             formats, *options = line.split()[1:]
-            formats = others or formats.split(",")
+            own = formats.split(",")
+            formats = others or own
+            if "-g" in options:         # what debug information there is goes by the format
+                formats = [f for f in formats if any(f in kin and own[0] in kin for kin in (COFF, OMF, FORMATS - COFF - OMF))]
         elif line and not line.startswith(";;"):
             m = re.fullmatch(r"(?:(\^)(?:\[([\w,]+)\] )?)?((?:~[\w-]+(?:\[[\w,]+\])? )*)(.*)", line)
             words = re.findall(r"~([\w-]+)(?:\[([\w,]+)\])?", m[3])

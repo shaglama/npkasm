@@ -11,8 +11,8 @@ A file passes when both write the same bytes and the same listing, or when
 both refuse it, as they do what is only there to be included. In a listing the
 words of the messages aren't compared, and in COFF not when the file was made.
 Those of the projects' files that take next to no time are assembled with -g
-as well, for STABS and CodeView. CodeView is compared where all the code is in
-.text (see cv8-sections in docs/NASM.md).
+as well, for STABS, CodeView and Borland's records. CodeView is compared where
+all the code is in .text (see cv8-sections in docs/NASM.md).
 """
 import argparse, concurrent.futures, os, re, resource, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -49,7 +49,8 @@ def config(f, **more):
     return "".join("%%define %s %s\n" % kv for kv in words.items())
 
 
-JPEG = {"elf64": ["-DELF"], "elf32": ["-DELF"], "win64": ["-DWIN64"], "win32": ["-DWIN32"], "macho64": ["-DMACHO"]}
+JPEG = {"elf64": ["-DELF", "-DPIC"], "elf32": ["-DELF", "-DPIC"], "win64": ["-DWIN64", "-DPIC"], "win32": ["-DWIN32", "-DPIC"],
+        "macho64": ["-DMACHO", "-DPIC"], "obj": ["-DOBJ32"], "aout": ["-DAOUT"]}
 H264 = {"elf64": ["-DUNIX64"], "elf32": ["-DX86_32", "-DX86_32_PICASM"], "win64": ["-DWIN64"], "macho64": ["-DUNIX64", "-DPREFIX"]}
 
 # repo, commit; `take`: what's fetched; `files`: what's assembled, but for `skip`; `slow`: only with --all;
@@ -87,8 +88,8 @@ PROJECTS = {
         formats="elf64,win64", include=["Source/Lib/ASM_AVX2", "Source/Lib/ASM_SSE2", "Source/Lib/ASM_SSSE3", ""], options=lambda f: x86inc(f, "svt")),
     "libjpeg-turbo": dict(repo="https://github.com/libjpeg-turbo/libjpeg-turbo", commit="3c5fa570b24d37a0038e8ab66d04712f9dd56020",
         take=["/simd/nasm/", "/simd/x86_64/*.asm", "/simd/i386/*.asm"], files=lambda f: ["simd/%s/*.asm" % ("x86_64" if "64" in f else "i386")], skip=r"ext-|jsimdcpuext",
-        formats="elf64,elf32,win64,win32,macho64", include=["simd/nasm", "simd/x86_64", "simd/i386"],
-        options=lambda f: JPEG.get(f, ["-DELF"]) + ["-DPIC"] + (["-D__x86_64__"] if "64" in f else [])),
+        formats="elf64,elf32,win64,win32,macho64,obj,aout", include=["simd/nasm", "simd/x86_64", "simd/i386"],
+        options=lambda f: JPEG[f] + (["-D__x86_64__"] if "64" in f else [])),
     "mikeos": dict(repo="https://github.com/mig-hub/mikeOS", commit="685306a87ddf1a41c069ec7670d24c7d2023ff20",
         take=["*.asm", "*.inc"], files=["source/kernel.asm", "source/bootload/bootload.asm", "programs/*.asm"],
         formats="bin", include=["source", "programs"], options=lambda f: []),
@@ -128,6 +129,9 @@ def assemble(tool, f, source, options, out, own):
     data = Path(out).read_bytes()
     if f in ("win64", "win32", "coff"):
         data = data[:4] + bytes(4) + data[8:]       # when it was made
+    if f in ("obj", "obj2"):                        # who made it, which is the second record
+        first = 3 + int.from_bytes(data[1:3], "little")
+        data = data[:first] + data[first + 3 + int.from_bytes(data[first + 1:first + 3], "little"):]
     rows = [l for l in Path(listing).read_text(errors="replace").split("\n") if "******************" not in l]
     return r, data, rows
 
@@ -139,6 +143,26 @@ def without_name(data):
     return None if outside else parts
 
 
+def without_chance(theirs, ours):
+    """NASM's OMF object with 0 for the type of each label that has none in npkasm's (see borland-untyped in docs/NASM.md)."""
+    out, at = bytearray(theirs), 0
+    while at + 3 <= len(ours) == len(out):
+        kind, stop = ours[at], at + 2 + int.from_bytes(ours[at + 1:at + 3], "little")
+        p, changed = at + 5, False
+        while kind in (0x88, 0x89) and ours[at + 3:at + 5] == b"\xc0\xe6" and p < stop:
+            p += 1 + ours[p]
+            if ours[p:p + 2] == bytes(2):
+                out[p:p + 2], changed = bytes(2), True
+            p += 2
+            for _ in range(2):                      # the group and the segment
+                p += 2 if ours[p] & 0x80 else 1
+            p += 4 if kind == 0x89 else 2
+        if changed:
+            out[stop] = -sum(out[at:stop]) & 255
+        at = stop + 1
+    return bytes(out)
+
+
 def compare(job):
     name, f, source, options = job
     with tempfile.TemporaryDirectory(prefix="real-") as d:
@@ -147,12 +171,14 @@ def compare(job):
         t1 = time.time()
         b, y, yl = assemble(NPKASM, f, source, options, d + "/npkasm", ["--no-gnu-stack"])
         t2 = time.time()
-        style = {"elf64": "stabs", "elf32": "stabs", "win64": "cv8", "win32": "cv8"}.get(f)
+        style = {"elf64": "stabs", "elf32": "stabs", "win64": "cv8", "win32": "cv8", "obj": "borland"}.get(f)
         debug = []
         if style and x is not None and x == y and t1 - t0 < 1:
             for tool, own in ((NASM, []), (NPKASM, ["--no-gnu-stack"])):       # into the same file: CodeView has its name
                 r, data, _ = assemble(tool, f, source, options, d + "/debug", [*own, "-g", "-F", style])
-                debug.append(data if style == "stabs" or data is None else without_name(data))
+                debug.append(data if style != "cv8" or data is None else without_name(data))
+        if style == "borland" and debug and None not in debug:
+            debug[0] = without_chance(*debug)
     warned = [sorted({w for w in WARNING.findall(r.stderr) if w[1] not in OWN}) for r in (a, b)]
     wrong = ""
     if x is None or y is None:

@@ -1,0 +1,50 @@
+// The records that an OMF object is a row of: a type, a length, what's in it
+// and a checksum.
+
+mod:omf_records;
+
+use "../contracts/session.npk".*;
+use "./bytes.npk".*;
+
+pub fixed int64:MOST = 1021i64;         // the bytes of a record without its checksum
+
+pub fixed uint8:COMENT = 088hexu8;
+
+// Writes a record, and empties the list for the next.
+pub func:put = NIL(Session->:s, uint8:kind, List<uint8>->:body) never fails {
+    int64:from = s.out_bytes.count;
+    drop app_u8(@s.out_bytes, kind);
+    drop app_u16(@s.out_bytes, ((<-body).count + 1i64) =>! uint64);
+    drop app_all(@s.out_bytes, body);
+    uint8:sum = 0u8;
+    for (int64:i in from...s.out_bytes.count) { sum = sum +% s.out_bytes[i]; }
+    drop app_u8(@s.out_bytes, 0u8 -% sum);
+    drop list_clear(body);
+    pass NIL;
+};
+
+// A number of a name, a segment, a group or a symbol: one byte up to 127, and else two.
+pub func:app_index = NIL(List<uint8>->:b, int64:n) never fails {
+    if (n >= 128i64) { drop app_u8(b, (n / 256i64 + 128i64) =>! uint8); }
+    drop app_u8(b, (n % 256i64) =>! uint8);
+    pass NIL;
+};
+
+// A name with its length in front, in capitals if the source says `uppercase`.
+pub func:app_name = NIL(Session->:s, List<uint8>->:b, string:name) never fails {
+    int64:n = is (name.len > 255i64) : 255i64 : name.len;
+    drop app_u8(b, n =>! uint8);
+    for (int64:i in 0i64...n) {
+        uint8:c = name.ptr[i];
+        drop app_u8(b, is (s.uppercase && c >= 97u8 && c <= 122u8) : c - 32u8 : c);
+    }
+    pass NIL;
+};
+
+// Two in a record's place: `more` goes into `body`, which is written first when they don't fit together.
+pub func:add_to = NIL(Session->:s, uint8:kind, List<uint8>->:body, List<uint8>->:more) never fails {
+    if ((<-body).count + (<-more).count > MOST) { drop put(s, kind, body); }
+    drop app_all(body, more);
+    drop list_clear(more);
+    pass NIL;
+};
