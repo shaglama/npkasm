@@ -249,7 +249,7 @@ def main():
     for code in sorted(used - known):
         failed += 1
         print(f"FAIL docs/NASM.md says nothing of `{code}`")
-    if not args.files and not args.k and not OTHERS:
+    if not args.files and not args.k and not OTHERS and args.every == 1:
         for code in sorted(known - used):
             failed += 1
             print(f"FAIL docs/NASM.md tells of `{code}`, and no program here shows it")
