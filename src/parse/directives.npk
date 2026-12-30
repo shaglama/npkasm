@@ -914,11 +914,13 @@ func:do_common = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop) never
         bool:worded = raw is_omf(s.opt.format) && (raw peek(toks, pos, stop)).kind == TokKind.Colon;
         if (worded) { while (pos < stop && (<-toks)[pos].kind != TokKind.Comma) decreases stop - pos { pos += 1i64; } }
         if ((raw peek(toks, pos, stop)).kind == TokKind.Colon) {
-            if (!(raw is_elf(s.opt.format))) { drop err(s, t.loc, OUT_NOT_IN_BIN, "a common symbol's alignment"); pass NIL; }
             pos += 1i64;
             Tok:at = raw peek(toks, pos, stop);
-            if (!(raw parse_number(s, toks, @pos, stop, @align))) { pass NIL; }
-            if (align == 0u64 || (align & (align - 1u64)) != 0u64) { drop wrong(s, at, "an alignment is a power of two"); }
+            if (pos < stop && at.kind != TokKind.Comma) {       // nothing behind the colon says nothing
+                if (!(raw is_elf(s.opt.format))) { drop err(s, t.loc, OUT_NOT_IN_BIN, "a common symbol's alignment"); pass NIL; }
+                if (!(raw parse_number(s, toks, @pos, stop, @align))) { pass NIL; }
+                if (align == 0u64 || (align & (align - 1u64)) != 0u64) { drop wrong(s, at, "an alignment is a power of two"); }
+            }
         }
         if (s.syms[sym.i].kind == SymKind.CommonSym && s.syms[sym.i].value == size) {
             // The same again. Only one of the two has to say how it's aligned.

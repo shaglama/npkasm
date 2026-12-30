@@ -43,7 +43,7 @@ pub func:do_string_op = NIL(Session->:s, PpState->:pp, int64:word) never fails {
     int64:n = args.count;
     if (word == PW_DEFSTR || word == PW_IDEFSTR) {
         int64:at = raw push_text_of(s, @args, 0i64, n);
-        if ((s.space_after || pp.line[pp.line.count - 1i64].space_before) && n > 0i64) { drop list_push(@s.text, 32u8); }
+        if (s.space_after && n > 0i64) { drop list_push(@s.text, 32u8); }
         drop set_string(s, name, ci, at, s.text.count - at, loc);
         pass NIL;
     }

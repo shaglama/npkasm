@@ -393,7 +393,7 @@ func:fits = int64(Session->:s, Given->:g, int64:rows, int64:row, SecId:sec, uint
     if (g.deco.round != 0i8 && (g.mem >= 0i64 || (marks & (is (g.deco.round == 1i8) : MARK_SAE : MARK_ROUND)) == 0i64)) {
         pass NO_MARK;
     }
-    if ((g.prefixes & (PFX_BND | PFX_NOBND)) != 0i32 && (flags & FORM_BND) == 0i64) { pass NO_BND; }
+    if ((g.prefixes & (PFX_BND | PFX_NOBND)) != 0i32 && ((flags & FORM_BND) == 0i64 || raw goes_round(g, rows, row))) { pass NO_BND; }
     // F2 in front of these is bnd, and has to be called that.
     if ((g.prefixes & PFX_REPNE) != 0i32 && (flags & FORM_BND) != 0i64) { pass NO_BND; }
     if (g.deco.nf && (more & FORM2_FLAGS) != 0i64 && (more & FORM2_CAN_NF) == 0i64) { pass NO_MARK; }
@@ -576,6 +576,13 @@ func:dword_form = bool(int64:rows, int64:row) never fails {
     pass false;
 };
 
+// Whether a conditional jump becomes one of the opposite condition over a jmp:
+// before the 386 only a short distance has a condition.
+func:goes_round = bool(Given->:g, int64:rows, int64:row) never fails {
+    if (g.cpu >= CPU_386) { pass false; }
+    pass (raw cell(rows, row, ROW_ENC)) == ENC_LEGACY && (raw cell(rows, row, ROW_MAP)) == 1i64 && (raw cell(rows, row, ROW_OPCODE)) == 8i64;
+};
+
 // Writes the bytes of a form that fits. What's returned is why it can't be
 // after all, or FITS.
 func:write_form = int64(Session->:s, Given->:g, int64:rows, int64:row, uint8:grown, Loc:loc, Encoded->:out) never fails {
@@ -589,9 +596,9 @@ func:write_form = int64(Session->:s, Given->:g, int64:rows, int64:row, uint8:gro
     int64:more = raw cell(rows, row, ROW_MORE);
     int64:wl = (raw cell(rows, row, ROW_WL)) & 7i64;
     int32:pfx = g.prefixes;
-    if ((pfx & PFX_AUTO_BND) != 0i32 && (flags & FORM_BND) != 0i64) { pfx = pfx | PFX_BND; }
+    bool:beyond = raw goes_round(g, rows, row);
+    if ((pfx & PFX_AUTO_BND) != 0i32 && (flags & FORM_BND) != 0i64 && !beyond) { pfx = pfx | PFX_BND; }
     bool:legacy = enc == ENC_LEGACY || enc == ENC_REX2;
-    bool:beyond = false;
 
     int64:reg_at = raw operand_at(rows, row, n, star, AT_REG);
     int64:rm_at = raw operand_at(rows, row, n, star, AT_RM);
@@ -728,13 +735,11 @@ func:write_form = int64(Session->:s, Given->:g, int64:rows, int64:row, uint8:gro
     }
 
     // The opcode.
-    if (g.cpu < CPU_386 && enc == ENC_LEGACY && map == 1i64 && (raw cell(rows, row, ROW_OPCODE)) == 8i64) {
-        // Before the 386 only a short distance has a condition: the opposite one jumps over a jmp.
+    if (beyond) {
         if ((opsize == 2i64) != (g.bits == 32i64)) { pass NO_CPU; }
         drop put(out, 070hexu8 | ((raw cell(rows, row, ROW_OPCODE + 1i64)) =>! uint8 ^ 1u8));
         drop put(out, is (g.bits == 32i64) : 5u8 : 3u8);
         map = 0i64;
-        beyond = true;
     }
     if (map >= 1i64) { drop put(out, 00Fhexu8); }
     if (map == 2i64) { drop put(out, 038hexu8); }

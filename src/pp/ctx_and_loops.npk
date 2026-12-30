@@ -285,7 +285,8 @@ func:rest_taken = List<Tok>(Session->:s, PpState->:pp, int64:from) never fails {
 pub func:expanded_rest = List<Tok>(Session->:s, PpState->:pp, int64:from) never fails {
     List<Tok>:out = raw list_init::<Tok>(16i64);
     int64:count = pp.line.count - 1i64 - from;
-    if (count > 0i64) { drop expand_tokens(s, @pp.line, from, count, @out, false); }
+    s.space_after = false;
+    if (count > 0i64) { drop expand_tokens(s, @pp.line, from, count, @out, pp.line[pp.line.count - 1i64].space_before); }
     pass move(out);
 };
 

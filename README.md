@@ -6,12 +6,15 @@ An x86 assembler that reads NASM's language, takes NASM's command line, and writ
 from scratch in [Nitpick](https://github.com/alternative-intelligence-cp/nitpick), without a look at NASM's source.
 
 - **16, 32 and 64-bit code**, with every instruction in NASM's list up to AVX-512, AVX10, AMX and APX.
-- **Objects for Linux, Windows, macOS and DOS, and flat binaries**: `elf64`, `elf32`, `elfx32`, `win64`, `win32`, `coff`, `macho64`, `macho32`, `obj`, `obj2`, `bin`, the older `aout`, `aoutb` and `as86`, Intel Hex and S-records, with listings, linker maps, dependency files for `make`, and debug information: DWARF 5, STABS or CodeView.
+- **Objects for Linux, Windows, macOS and DOS, and flat binaries**: `elf64`, `elf32`, `elfx32`, `win64`, `win32`, `coff`, `macho64`, `macho32`, `obj`, `obj2`, `bin`,
+  the older `aout`, `aoutb` and `as86`, Intel Hex and S-records.
+- **Debug information** in the form that each format's debuggers read: DWARF 5, STABS, CodeView or Borland's. Listings, linker maps and dependency files for `make` too.
 - **NASM's whole macro language**, and more: parameters with types, `%scope`, `%let` and `%for`.
 - **`%proc`** checks a function's stack and saved registers while it assembles, and writes the unwind information that debuggers and C++
   exceptions need.
 - **Messages with a line, a column and a code**, each [explained](docs/DIAGNOSTICS.md) with an example.
-- **Tried on real projects**: dav1d, x264, SVT-AV1, libvpx, openh264, libjpeg-turbo, isa-l, ipsec-mb and others come out byte for byte as NASM makes them.
+- **Tried on real projects**: FFmpeg, dav1d, x264, SVT-AV1, libvpx, libaom, openh264, libjpeg-turbo, BoringSSL, isa-l, ipsec-mb, Syslinux, the FreeDOS kernel and others come
+  out byte for byte as NASM makes them.
 - **Fast**: 200,000 lines take 0.7 seconds and 67 MiB. Sources that are mostly macros, like dav1d's, take a tenth of NASM's time.
 
 ```nasm
@@ -42,7 +45,7 @@ text:   db      "hello", 0
 
 ## What's missing
 
-Two of NASM's output formats: `ieee`, for LADsoft's old tools, and `dbg`, a trace of what goes on inside NASM. Everything else that differs is on purpose, and [NASM.md](docs/NASM.md) says why.
+Two of NASM's output formats: `ieee`, which is broken in NASM itself, and `dbg`, a trace of what goes on inside NASM. Everything else that differs is on purpose, and [NASM.md](docs/NASM.md) says why.
 
 ## Build it
 
@@ -75,9 +78,9 @@ The tests compare npkasm with other tools rather than with files that somebody o
 
 | | |
 |---|---|
-| `tests/nasm/compare.py` | Nearly 16,000 small programs through both assemblers: files, warnings and what they print must be the same. `--as elf32` takes them all through another output format |
+| `tests/nasm/compare.py` | More than 16,000 small programs through both assemblers: files, warnings and what they print must be the same. `--as elf32` takes them all through another output format |
 | `tests/formats.py` | The other output formats: linked, run where that's possible, and their debug information read |
-| `tests/real.py` | Ten projects that were written for NASM: the same objects, listings and warnings. It fetches what it needs of them the first time |
+| `tests/real.py` | Fourteen projects that were written for NASM: the same objects, listings, debug information and warnings. It fetches what it needs of them the first time |
 | `tests/diff_nasm.py` | Random instructions from every row of the instruction table, and random programs, against NASM |
 | `tests/diff_macros.py` | Random macro programs against NASM |
 | `tests/llvm_decode.py` | Whether LLVM reads the instructions as they were meant |
@@ -94,8 +97,10 @@ The tests compare npkasm with other tools rather than with files that somebody o
 | `src/lex`, `src/pp`, `src/parse` | From text to statements, by way of the preprocessor |
 | `src/sema` | `%proc` |
 | `src/encode` | Instructions. `insn_table.npk` is made by `scripts/gen_table.py` |
-| `src/layout`, `src/emit` | Addresses and sizes; ELF, flat binaries, DWARF, unwind information, maps |
+| `src/layout` | Addresses, sizes, and which short forms fit |
+| `src/emit` | Every output format, debug and unwind information, listings, maps |
 | `src/source` | Files, messages, warnings, limits |
+| `src/driver` | The command line, and writing the files |
 | `src/contracts` | The types that all of them share |
 
 The instruction table comes from the list in NASM's manual and from the bytes that the `nasm` program makes of each form:

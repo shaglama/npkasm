@@ -21,8 +21,8 @@
 
 ## 2. Status
 
-The plan has been carried out: all its packages are built, and all its gates pass (`python3 tests/all.py`), but for rung 6 of the ladder, *noom*,
-which is still open. These documents are kept as they were written, because the source and the tests point into them, and because they say why
+The plan has been carried out: all its packages are built, all its gates pass (`python3 tests/all.py`), and so do the six rungs of the ladder, up to
+*noom* with its renderer's inner loops from npkasm. These documents are kept as they were written, because the source and the tests point into them, and because they say why
 things are as they are.
 
 Where they differ from the program, the program and [`docs/`](../../docs) are right. The rule changed on the way: the plan covers a part of NASM's

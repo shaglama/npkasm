@@ -577,7 +577,7 @@ lock lock
 xrelease lock rep
 {pn}
 {pt} lock
-^~notrack[elf32,elf64,elfx32,coff,win32,win64,macho32,macho64,aout,aoutb,as86] ~omf-default[obj] notrack
+notrack
 wait lock
 lock a: nop
 lock|nop
