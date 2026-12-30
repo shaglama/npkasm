@@ -548,3 +548,12 @@ bits 32
  mov rax, cr3
  mov rax, dr7
  mov cr8, rax
+=== a listing of an empty file, and of one that's nothing but a joined line bin
+;options -l t.lst
+;file empty.inc: 
+;file joined.inc: \\n
+%include "empty.inc"
+%include "joined.inc"
+nop
+=== an empty source bin
+;options -l t.lst

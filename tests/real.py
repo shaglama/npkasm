@@ -14,7 +14,7 @@ Those of the projects' files that take next to no time are assembled with -g
 as well, for STABS, CodeView and Borland's records. CodeView is compared where
 all the code is in .text (see cv8-sections in docs/NASM.md).
 """
-import argparse, concurrent.futures, os, re, resource, subprocess, sys, tempfile, time
+import argparse, concurrent.futures, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -122,7 +122,7 @@ def fetch(name):
 
 def assemble(tool, f, source, options, out, own):
     listing = out + ".lst"
-    r = subprocess.run([tool, "-f", f, *own, *options, str(source), "-o", out, "-l", listing],
+    r = subprocess.run(["prlimit", "--as=%d" % MEMORY, tool, "-f", f, *own, *options, str(source), "-o", out, "-l", listing],
                        capture_output=True, text=True, errors="replace", timeout=300, cwd=source.parent, check=False)
     if r.returncode != 0:
         return r, None, []
@@ -215,7 +215,6 @@ def main():
     for name, (folder, trouble) in fetched.items():
         if folder is None:
             sys.exit("FAIL: %s can't be fetched: %s" % (name, trouble))
-    resource.setrlimit(resource.RLIMIT_AS, (MEMORY, resource.getrlimit(resource.RLIMIT_AS)[1]))
     jobs = []
     for name in chosen:
         project, folder = PROJECTS[name], fetched[name][0]
