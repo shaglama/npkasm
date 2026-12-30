@@ -46,6 +46,7 @@ func:note_incbin = NIL(Session->:s, List<Tok>->:line) never fails {
         string:wanted = raw text_of(s, t.text_off, t.text_len);
         string:opened = "";
         bool:there = raw find_path(s, raw folder_of(s, t.loc), wanted, @opened);
+        if (there) { drop remember_input(s, opened); }
         drop depends_on(s, is (there) : opened + "" : wanted + "");
     }
     pass NIL;

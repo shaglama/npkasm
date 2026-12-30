@@ -88,6 +88,19 @@ pub func:find_path = bool(Session->:s, StrId:folder, string:wanted, string->:ope
     pass raw search(s, folder, wanted, false, @unused, opened);
 };
 
+// Keep one entry per input path, even when -M wasn't requested. A
+// response file is an input too, whereas a %depend need not be one.
+pub func:remember_input = NIL(Session->:s, string:path) never fails {
+    StrId:id = raw intern(s, path);
+    if (!s.names[id.i].input) {
+        drop list_push(@s.inputs, id);
+        s.names[id.i].input = true;
+    }
+    pass NIL;
+};
+
 pub func:find_and_read = bool(Session->:s, StrId:folder, string:wanted, string->:content, string->:opened) never fails {
-    pass raw search(s, folder, wanted, true, content, opened);
+    if (!(raw search(s, folder, wanted, true, content, opened))) { pass false; }
+    drop remember_input(s, <-opened);
+    pass true;
 };

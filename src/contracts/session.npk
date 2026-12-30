@@ -142,6 +142,7 @@ pub struct:NameEntry = {
     int32:stmt;         // the word that begins a statement; NOT_LOOKED_UP at first
     int32:word;         // the preprocessor directive; NOT_LOOKED_UP at first
     bool:dependency;    // already in Session.deps
+    bool:input;         // already in Session.inputs
 };
 
 #[derive(Copy)]
@@ -494,6 +495,8 @@ pub struct:Session = {
     int64:let_out;              // how many went out without waiting,
     int64:heard;                // and how many of this reading's an earlier one has let out
     List<uint8>:message_bytes;  // what -Z's file gets
+    List<StrId>:inputs;         // other files read, protected like the main source
+    List<StrId>:written;        // names already opened for output
     List<StrId>:deps;           // each file read, for -M
     List<uint8>:expanded;       // what -E prints
     StrId:printed_name;         // where its last line came from
@@ -657,7 +660,8 @@ pub func:new_session = Session(move Options:opt) never fails {
         told: false, asks: raw list_init::<Ask>(1i64), asked: false, always_read: false, answers_hold: true, passes_left: 0i64, olds: raw list_init::<OldPlace>(1i64), places: raw list_init::<OldPlace>(1i64),
         counts_below: false, placing: false, equ_now: raw list_init::<Value>(1i64), as_is: false, reshaped: 0i64,
         unsettled: false, last_reading: false, holding: false, held: raw list_init::<uint8>(64i64), let_out: 0i64, heard: 0i64,
-        message_bytes: raw list_init::<uint8>(1i64), deps: raw list_init::<StrId>(4i64), expanded: raw list_init::<uint8>(64i64),
+        message_bytes: raw list_init::<uint8>(1i64), inputs: raw list_init::<StrId>(4i64), written: raw list_init::<StrId>(4i64),
+        deps: raw list_init::<StrId>(4i64), expanded: raw list_init::<uint8>(64i64),
         printed_name: NO_STR, printed_line: 0i64,
         text: raw list_init::<uint8>(8192i64),
         files: raw list_init::<SourceFile>(8i64),
@@ -729,7 +733,7 @@ pub func:new_session = Session(move Options:opt) never fails {
     drop list_push(@s.names, NameEntry{
         at: 0i64, len: 0i64, hash: 0u64, sym: NO_SYM, sec: NO_SEC, macro_id: NO_MACRO,
         multi_id: NO_MACRO, ci_single: 0i32, ci_multi: 0i32, fold: 0i32, fold_first: 0i32, fold_next: 0i32,
-        reg: 0i32, mnem: 0i32, stmt: 0i32, word: 0i32, dependency: false });
+        reg: 0i32, mnem: 0i32, stmt: 0i32, word: 0i32, dependency: false, input: false });
     drop list_push(@s.syms, NEW_SYM);
     drop list_push(@s.macros, NO_MACRO_DEF);
     drop list_push(@s.exps, Expansion{ which: NO_MACRO, loc: NO_LOC, body: NO_LOC, first: 0i64, count: 0i64 });

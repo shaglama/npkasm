@@ -11,7 +11,7 @@ files with the same bytes in them. OWN holds what only npkasm has, or does in
 its own way (docs/NASM.md, "Command line and files"), with the exit code and
 the message that must come out. The rest are checks with a function each.
 """
-import argparse, concurrent.futures, os, pathlib, re, shlex, struct, subprocess, sys, tempfile
+import argparse, concurrent.futures, json, os, pathlib, re, shlex, struct, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NPKASM = os.environ.get("NPKASM", str(ROOT / "build/npkasm"))
@@ -299,6 +299,11 @@ nofile.asm ; 2 ; nofile\.asm
 -l sub/../d.asm d.asm ; 2 ; NPKASM-OUT-006
 -MD d.asm d.asm ; 2 ; NPKASM-OUT-006
 -Z d.asm d.asm ; 2 ; NPKASM-OUT-006
+-o out -l ./out d.asm ; 2 ; NPKASM-OUT-007
+-MD out -o out d.asm ; 2 ; NPKASM-OUT-007
+-Z out -o out d.asm ; 2 ; NPKASM-OUT-007
+-o out -E -MD out d.asm ; 2 ; NPKASM-OUT-007
+-E -MD nofolder/out.d -o out d.asm ; 2 ; nofolder/out.d
 -o sub d.asm ; 2 ; sub
 -@ nofile.txt d.asm ; 2 ; nofile\.txt
 missing.asm ; 1 ; none\.inc
@@ -441,6 +446,41 @@ def old_output():
         assert run(NPKASM, ["-fbin", "-o", "link", "e.asm"], root)[0] == 1 and pathlib.Path(root, "link").is_symlink(), "a device went"
 
 
+def protect_inputs():
+    """No writer or error cleanup can replace a source, even through another link."""
+    for option in (["-o"], ["-l"], ["-Z"], ["-MD"], ["-M", "-MF"], ["-E", "-o"]):
+        for link in ("hardlink_to", "symlink_to"):
+            with folder_with_files() as root:
+                alias = pathlib.Path(root, "alias")
+                source = pathlib.Path(root, "d.asm")
+                getattr(alias, link)(source)
+                says(root, *option, "alias", "d.asm", code=2, pattern="NPKASM-OUT-006")
+                assert alias.samefile(source) and source.read_text() == TREE["d.asm"], (option, link)
+    for name, args in (("inc.inc", ["-felf64", "a.asm"]), ("p1.inc", ["-Pp1.inc", "d.asm"]),
+                       ("x.inc", ["src/bin.asm"]), ("r.txt", ["-@r.txt", "d.asm"])):
+        for option in ("-Z", "-o"):
+            with folder_with_files() as root:
+                path = pathlib.Path(root, name)
+                pathlib.Path(root, "alias").hardlink_to(path)
+                says(root, option, "alias", *args, code=2, pattern="NPKASM-OUT-006")
+                assert path.read_text() == TREE[name], (name, option)
+    with folder_with_files() as root:
+        alias = pathlib.Path(root, "alias")
+        source = pathlib.Path(root, "e.asm")
+        alias.hardlink_to(source)
+        says(root, "-o", "alias", "e.asm", code=1)
+        assert alias.samefile(source) and source.read_text() == TREE["e.asm"]
+        path = pathlib.Path(root, "map.asm")
+        path.write_text("[map all alias]\ndb 1\n")
+        alias.unlink()
+        alias.hardlink_to(path)
+        says(root, "map.asm", code=2, pattern="NPKASM-OUT-006")
+        assert alias.samefile(path) and path.read_text() == "[map all alias]\ndb 1\n"
+        _, err, _ = says(root, "--json-diag", "-Z", "alias", "map.asm", code=2)
+        report = json.loads(err)
+        assert report["exitCode"] == 2 and report["diagnostics"][-1]["code"] == "NPKASM-OUT-006", report
+
+
 def next_to_the_file():
     """An included file is also looked for next to the one that asks."""
     with folder_with_files() as root:
@@ -506,7 +546,7 @@ def same_twice():
         assert one == two and one.startswith(b"2023-11-1422:13:20"), one
 
 
-CHECKS = [full_disk, closed_folder, old_output, next_to_the_file, many_dependencies, line_ends, cpu_levels, same_twice]
+CHECKS = [full_disk, closed_folder, old_output, protect_inputs, next_to_the_file, many_dependencies, line_ends, cpu_levels, same_twice]
 
 
 def attempt(job):

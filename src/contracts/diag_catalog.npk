@@ -207,10 +207,11 @@ pub fixed int64:OUT_FIELD     = OUT + 3i64;
 pub fixed int64:OUT_SECTIONS  = OUT + 4i64;
 pub fixed int64:OUT_PLACE     = OUT + 5i64;
 pub fixed int64:OUT_OVER_SOURCE = OUT + 6i64;
+pub fixed int64:OUT_REUSED      = OUT + 7i64;
 
 pub func:diag_severity = DiagSeverity(int64:code) never fails {
     if (code == GEN_DEFECT) { pass DiagSeverity.Fatal; }
-    if (code == SRC_READ || code == OUT_WRITE || code == OUT_OVER_SOURCE || code == CLI_USAGE ||
+    if (code == SRC_READ || code == OUT_WRITE || code == OUT_OVER_SOURCE || code == OUT_REUSED || code == CLI_USAGE ||
         code == CLI_OPTION || code == CLI_FORMAT) { pass DiagSeverity.Fatal; }
     if (code == CLI_LIMIT || code == CLI_SAME_NAME) { pass DiagSeverity.Warning; }
     if (code == EA_ABSOLUTE || code == EA_DISPSIZE || code == EA_IMPLICIT_ABS || code == EA_REL_REGS || code == ENC_SEG_IGNORED || code == ENC_LOCK_XCHG || code == ENC_HLE || code == ENC_HINT_DROPPED ||
@@ -237,7 +238,8 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == CLI_FORMAT) { pass "npkasm has no such output format"; }
     if (code == CLI_LIMIT) { pass "there is no limit of this name"; }
     if (code == CLI_SAME_NAME) { pass "the output would have the source's own name, and gets another"; }
-    if (code == OUT_OVER_SOURCE) { pass "this would be written over the source"; }
+    if (code == OUT_OVER_SOURCE) { pass "this would overwrite an input file"; }
+    if (code == OUT_REUSED) { pass "two outputs would use the same file"; }
     if (code == CLI_WARNING) { pass "there is no warning of this name"; }
     if (code == SYN_AGAIN) { pass "this name has been defined already, as the same place"; }
     if (code == SYN_PRAGMA) { pass "npkasm has no such %pragma"; }

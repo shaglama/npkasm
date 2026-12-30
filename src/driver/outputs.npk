@@ -10,7 +10,7 @@ use "../contracts/loc.npk".*;
 use "../contracts/session.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../source/diag.npk".*;
-use "../source/include_search.npk".*;
+use "../source/intern.npk".*;
 use "../emit/listing.npk".*;
 
 fixed int64:CHUNK = 65536i64;
@@ -31,28 +31,52 @@ func:write_out = bool(NioW->:w, List<uint8>->:bytes) never fails {
     pass ok;
 };
 
-// Whether `path` is a file on a disk, and no device, pipe or folder.
-func:is_plain_file = bool(string:path) never fails {
-    Result<cstring>:name = to_cstring(path);
-    if (name.is_error) { pass false; }
-    wild int8->:facts = alloc(144i64);      // struct stat, whose st_mode is at 24
-    int64:r = sys(262i64, 0i64 - 100i64, name.value.ptr, facts, 0i64) ?| (0i64 - 1i64);
-    int64:high = (facts[25i64] =>! int64) & 0F0hexi64;
-    dalloc(facts);
-    pass r >= 0i64 && high == 080hexi64;    // S_IFREG
+// Keep any messages already buffered on the same stream ahead of the
+// output. The bytes are ready, so they needn't go through the text pool.
+pub func:put_stream = bool(NioW->:w, List<uint8>->:bytes) never fails {
+    Result<NIL>:flushed = nio_flush(w);
+    pass !flushed.is_error && raw write_out(w, bytes);
 };
 
-// Whether that's the file being assembled.
-func:is_source = bool(Session->:s, string:path) never fails {
-    string:real = raw real_path(path);
-    pass (raw is_plain_file(path)) && raw real.eq(raw real_path(s.opt.input + ""));
+// Streams can be shared. For regular files compare the device and inode,
+// since different names can be hard links to the very same file.
+#[derive(Copy)]
+struct:DiskFile = { bool:plain; int64:device; int64:inode; };
+
+func:disk_file = DiskFile(string:path) never fails {
+    DiskFile:file = DiskFile{ plain: false, device: 0i64, inode: 0i64 };
+    Result<cstring>:name = to_cstring(path);
+    if (name.is_error) { pass file; }
+    // Linux x86-64 struct stat: st_dev at 0, st_ino at 8, st_mode at 24.
+    wild int8->:facts = alloc(144i64);
+    int64:r = sys(262i64, 0i64 - 100i64, name.value.ptr, facts, 0i64) ?| (0i64 - 1i64);
+    if (r >= 0i64 && ((facts[25i64] =>! int64) & 0F0hexi64) == 080hexi64) {
+        wild int64->:words = facts =>! wild int64->;
+        file = DiskFile{ plain: true, device: words[0i64], inode: words[1i64] };
+    }
+    dalloc(facts);
+    pass file;
+};
+
+func:same_file = bool(DiskFile:file, string:path) never fails {
+    DiskFile:other = raw disk_file(path);
+    pass other.plain && file.device == other.device && file.inode == other.inode;
+};
+
+func:is_input = bool(Session->:s, DiskFile:file) never fails {
+    if (raw same_file(file, s.opt.input + "")) { pass true; }
+    for (int64:i in 0i64...s.inputs.count) {
+        if (raw same_file(file, raw name_of(s, s.inputs[i]))) { pass true; }
+    }
+    pass false;
 };
 
 // Takes a file away: one that couldn't be finished, or an older one that
 // isn't what the source says any more. The source itself stays.
 pub func:take_away = NIL(Session->:s, string:path) never fails {
     if (s.opt.keep_all || path.len == 0i64) { pass NIL; }
-    if (!(raw is_plain_file(path)) || raw is_source(s, path)) { pass NIL; }
+    DiskFile:file = raw disk_file(path);
+    if (!file.plain || raw is_input(s, file)) { pass NIL; }
     Result<cstring>:name = to_cstring(path);
     if (name.is_error) { pass NIL; }
     discard(sys(263i64, 0i64 - 100i64, name.value.ptr, 0i64) ?| 0i64);      // unlinkat
@@ -68,9 +92,16 @@ func:closed_out = NioW() never fails {
 func:open_out = bool(Session->:s, string:path, NioW->:w) never fails {
     Result<cstring>:name = to_cstring(path);
     if (name.is_error) { drop err(s, NO_LOC, OUT_WRITE, path); pass false; }
-    if (raw is_source(s, path)) { drop err(s, NO_LOC, OUT_OVER_SOURCE, path); pass false; }
+    DiskFile:file = raw disk_file(path);
+    if (file.plain) {
+        if (raw is_input(s, file)) { drop err(s, NO_LOC, OUT_OVER_SOURCE, path); pass false; }
+        for (int64:i in 0i64...s.written.count) {
+            if (raw same_file(file, raw name_of(s, s.written[i]))) { drop err(s, NO_LOC, OUT_REUSED, path); pass false; }
+        }
+    }
     Result<NioW>:opened = nio_create(name.value, NioEnding.Lf);
     if (opened.is_error) { drop err(s, NO_LOC, OUT_WRITE, path); pass false; }
+    drop list_push(@s.written, raw intern(s, path));
     <-w = opened.value;
     pass true;
 };

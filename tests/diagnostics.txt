@@ -1,6 +1,6 @@
 # One program for every message npkasm has: what it means, what to do about
 # it, and a source that brings it out. docs/DIAGNOSTICS.md is made from this
-# file by scripts/gen_diagnostics.py, and tests/diagnostics.py checks that
+# file by scripts/gen_diagnostics.py, and scripts/gen_diagnostics.py --check verifies that
 # each program still gives its message and that the document is up to date.
 #
 #   === CODE        then what to say about it
@@ -34,7 +34,7 @@ The option is ignored. `npkasm -h` lists the limits.
 nop
 
 === CLI-005
-Without `-o`, the output is named after the source without its ending. A source without one would be overwritten, so the output is `npkasm.out`.
+Without `-o`, the output is named after the source without its ending. A source without one would be overwritten, so the output is `nasm.out`.
 --- -f bin
 ;input plain
 nop
@@ -939,6 +939,11 @@ section two follows=one
 nop
 
 === OUT-006
-The output, the listing, the map or the dependencies would have the same name as the source.
+Choose a different destination. The source, included files, binary inputs and response files are protected even through symbolic links and hard links.
 --- -f bin -o t.asm
+nop
+
+=== OUT-007
+Give the assembled file, listing, map, dependencies and messages separate paths. Here the listing would replace the binary.
+--- -f bin -o out -l ./out
 nop

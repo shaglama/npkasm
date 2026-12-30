@@ -12,6 +12,7 @@ use "../contracts/session.npk".*;
 use "../contracts/diag_catalog.npk".*;
 use "../contracts/formats.npk".*;
 use "../source/diag.npk".*;
+use "../source/include_search.npk".*;
 use "../source/limits.npk".*;
 use "../source/warnings.npk".*;
 
@@ -270,6 +271,7 @@ func:response_file = bool(Session->:s, OptRow[72]->:rows, string:path, List<stri
     if (name.is_error) { pass raw wrong(s, "the response file can't be read: " + path); }
     Result<string>:r = read_file(name.value);
     if (r.is_error) { pass raw wrong(s, "the response file can't be read: " + path); }
+    drop remember_input(s, path);
     string:text = move(r.value);
     int64:from = 0i64;
     for (int64:i in 0i64...text.len + 1i64) {

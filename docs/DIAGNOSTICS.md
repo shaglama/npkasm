@@ -167,7 +167,7 @@ nop
 
 **the output would have the source's own name, and gets another** (warning `other`)
 
-Without `-o`, the output is named after the source without its ending. A source without one would be overwritten, so the output is `npkasm.out`.
+Without `-o`, the output is named after the source without its ending. A source without one would be overwritten, so the output is `nasm.out`.
 
 ```nasm
 nop
@@ -1976,11 +1976,23 @@ nop
 
 ### NPKASM-OUT-006
 
-**this would be written over the source** (error)
+**this would overwrite an input file** (error)
 
-The output, the listing, the map or the dependencies would have the same name as the source.
+Choose a different destination. The source, included files, binary inputs and response files are protected even through symbolic links and hard links.
 
 With `-o t.asm`:
+
+```nasm
+nop
+```
+
+### NPKASM-OUT-007
+
+**two outputs would use the same file** (error)
+
+Give the assembled file, listing, map, dependencies and messages separate paths. Here the listing would replace the binary.
+
+With `-o out -l ./out`:
 
 ```nasm
 nop
