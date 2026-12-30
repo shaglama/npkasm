@@ -124,7 +124,7 @@ pub func:is_local = bool(Session->:s, Tok:t) never fails {
 };
 
 // The name of the symbol a name means.
-func:symbol_name = StrId(Session->:s, Tok:t) never fails {
+pub func:symbol_name = StrId(Session->:s, Tok:t) never fails {
     if (!(raw is_local(s, t))) { pass raw tok_name(s, t); }
     if (!s.labelled) {      // the source may have to be read again (Session.above)
         s.orphans = true;

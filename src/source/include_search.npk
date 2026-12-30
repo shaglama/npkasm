@@ -10,12 +10,22 @@ use "../contracts/handles.npk".*;
 use "../contracts/session.npk".*;
 use "./intern.npk".*;
 
-func:try_path = bool(string:path, string->:content, string->:opened) never fails {
+// File tests, %pathsearch and -M's incbin only need the name. Reading
+// the bytes here could pull a whole disk image into memory for each test.
+pub func:readable = bool(string:path) never fails {
     Result<cstring>:name = to_cstring(path);
     if (name.is_error) { pass false; }
-    Result<string>:r = read_file(name.value);
-    if (r.is_error) { pass false; }
-    <-content = move(r.value);
+    pass (sys(21i64, name.value.ptr, 4i64) ?| (0i64 - 1i64)) == 0i64;   // access(path, R_OK)
+};
+
+func:try_path = bool(string:path, bool:read_bytes, string->:content, string->:opened) never fails {
+    if (read_bytes) {
+        Result<cstring>:name = to_cstring(path);
+        if (name.is_error) { pass false; }
+        Result<string>:r = read_file(name.value);
+        if (r.is_error) { pass false; }
+        <-content = move(r.value);
+    } else if (!(raw readable(path))) { pass false; }
     <-opened = path + "";
     pass true;
 };
@@ -59,17 +69,38 @@ pub func:is_included = bool(Session->:s, string:path) never fails {
     pass false;
 };
 
-// The bytes of `wanted` and the path they were found at. `folder` is that of
-// the file that asks, for those to whom a file that's missing is an error.
-pub func:find_and_read = bool(Session->:s, StrId:folder, string:wanted, string->:content, string->:opened) never fails {
+// The search order is the same when only dependencies are wanted.
+func:search = bool(Session->:s, StrId:folder, string:wanted, bool:read_bytes, string->:content, string->:opened) never fails {
     if (wanted.len == 0i64) { pass false; }
-    if (raw try_path(wanted, content, opened)) { pass true; }
+    if (raw try_path(wanted, read_bytes, content, opened)) { pass true; }
     if (wanted.ptr[0i64] == 47u8) { pass false; }
     for (int64:i in 0i64...s.opt.include_dirs.count) {
         string:dir = s.opt.include_dirs[i] + "";
         if (dir.len > 0i64 && dir.ptr[dir.len - 1i64] != 47u8) { dir = dir + "/"; }
-        if (raw try_path(dir + wanted, content, opened)) { pass true; }
+        if (raw try_path(dir + wanted, read_bytes, content, opened)) { pass true; }
     }
-    if (folder.i == 0i64 || s.opt.deps_only || s.opt.deps_missing) { pass false; }
-    pass raw try_path((raw name_of(s, folder)) + wanted, content, opened);
+    if (folder.i == 0i64 || s.names[folder.i].len == 0i64) { pass false; }
+    pass raw try_path((raw name_of(s, folder)) + wanted, read_bytes, content, opened);
+};
+
+pub func:find_path = bool(Session->:s, StrId:folder, string:wanted, string->:opened) never fails {
+    string:unused = "";
+    pass raw search(s, folder, wanted, false, @unused, opened);
+};
+
+// Keep one entry per input path, even when -M wasn't requested. A
+// response file is an input too, whereas a %depend need not be one.
+pub func:remember_input = NIL(Session->:s, string:path) never fails {
+    StrId:id = raw intern(s, path);
+    if (!s.names[id.i].input) {
+        drop list_push(@s.inputs, id);
+        s.names[id.i].input = true;
+    }
+    pass NIL;
+};
+
+pub func:find_and_read = bool(Session->:s, StrId:folder, string:wanted, string->:content, string->:opened) never fails {
+    if (!(raw search(s, folder, wanted, true, content, opened))) { pass false; }
+    drop remember_input(s, <-opened);
+    pass true;
 };

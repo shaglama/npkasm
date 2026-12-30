@@ -117,17 +117,25 @@ def main():
     a.add_argument("--part", metavar="K/N", default="1/1", help="only the Kth of N parts")
     a.add_argument("names", nargs="*")
     args, a = a, a.parse_args()
-    unknown = [x for x in a.x if x not in {**GATES, **ALONE}]
+    if a.j < 1:
+        args.error("-j needs a positive number of workers")
+    names = [*GATES, *ALONE]
+    unknown = [x for x in a.x if x not in names]
     if unknown:
         args.error(f"no gate is called {unknown[0]}")
+    for pattern in a.names:
+        if not any(pattern in name for name in names):
+            args.error(f"no gate matches {pattern!r} (use -l to list the gates)")
     part, _, parts = a.part.partition("/")
     if not (part.isdecimal() and parts.isdecimal() and 1 <= int(part) <= int(parts)):
         args.error("--part wants K/N, such as 1/3")
-    asked = [name for name in [*GATES, *ALONE] if name not in a.x and (not a.names or any(n in name for n in a.names))]
+    asked = [name for name in names if name not in a.x and (not a.names or any(n in name for n in a.names))]
+    if not asked:
+        args.error("no gates left after exclusions")
     mine = part_of(asked, int(part), int(parts))
     wanted = lambda name: name in mine
     if a.l:
-        print("\n".join(name for name in [*GATES, *ALONE] if wanted(name)))
+        print("\n".join(name for name in names if wanted(name)))
         return 0
     with concurrent.futures.ThreadPoolExecutor(len(BUILDS)) as pool:
         built = list(pool.map(lambda src: run(["scripts/build.sh", src]), BUILDS))

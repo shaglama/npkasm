@@ -9,7 +9,7 @@ The messages, their severity and their warning class come from
 src/contracts/diag_catalog.npk and src/source/warnings.npk; what they mean, and
 the programs, from tests/diagnostics.txt. Each program is run in both cases.
 """
-import collections, concurrent.futures, difflib, os, pathlib, re, subprocess, sys, tempfile
+import collections, concurrent.futures, difflib, json, os, pathlib, re, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NPKASM = os.environ.get("NPKASM", str(ROOT / "build/npkasm"))
@@ -38,14 +38,14 @@ sum.asm:3:1: error: no form of this instruction takes these operands [NPKASM-ENC
        | ^
 ```
 
-If the place came out of a macro, lines below say which calls led there. `--json-diag` gives the same as
-JSON, `-Xvc` writes places as `sum.asm(3,1)`, `-s` sends messages to standard output and `-Zfile` to a file.
+For a macro expansion, the primary location points to the outer call. [`--json-diag`](MANUAL.md#warnings-and-errors)
+includes the expansion trace. `-Xvc` writes places as `sum.asm(3,1)`, `-s` sends messages to standard output and `-Zfile` to a file.
 
 | | |
 |---|---|
-| **error** | nothing is written, and the exit code is 1 (2 if the command line or a file is to blame) |
-| **warning** | the output is written; the message ends with its class, as in `-w+number-overflow` |
-| **note** | says more about the message above it, or is a `%note` |
+| **error** | Assembly failed. See [exit codes and file cleanup](MANUAL.md#running-it) |
+| **warning** | Assembly can continue. The message ends with its class, as in `-w+number-overflow` |
+| **note** | Extra context, `%note` or, in JSON reports, messages from `--info` or `--trace-macro` |
 
 ## Warning classes
 
@@ -80,7 +80,9 @@ def catalog():
         classes.setdefault(which, (state, []))[1].append(code[name])
     of = {code[name]: which for name, which in rows}
     severity = {code[name]: "warning" if code[name] in of else "error" for name in numbers}
-    severity["NPKASM-MAC-024"] = "note"
+    for condition in re.findall(r"if \(([^)]*)\) \{ pass DiagSeverity.Note; \}", source):
+        for name in re.findall(r"code == (\w+)", condition):
+            severity[code[name]] = "note"
     severity.update({c: "error" for state, which in classes.values() if state == "error" for c in which})
     parts = list(PARTS)
     order = sorted(numbers, key=lambda n: (parts.index(numbers[n][0]), numbers[n][1]))
@@ -111,6 +113,8 @@ def raised(example):
         environment = {k: v for k, v in os.environ.items() if k != "NASMENV"}
         r = subprocess.run([NPKASM, *example.options.split(), name[1] if name else "t.asm"], cwd=root,
                            capture_output=True, text=True, errors="replace", timeout=60, env=environment)
+        if "--json-diag" in example.options.split():
+            return [(d["severity"].lower(), d["code"]) for d in json.loads(r.stderr)["diagnostics"]], r.stderr
         return re.findall(r"^(?:.*?: )??(error|warning|note): .*\[(NPKASM-\w+-\d+)", r.stderr, flags=re.M), r.stderr
 
 

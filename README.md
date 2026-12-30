@@ -2,20 +2,35 @@
 
 [![CI](https://github.com/shaglama/npkasm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shaglama/npkasm/actions/workflows/ci.yml)
 
-An x86 assembler that reads NASM's language, takes NASM's command line, and writes the same files as NASM 3.01, byte for byte. It's written
-from scratch in [Nitpick](https://github.com/alternative-intelligence-cp/nitpick), without a look at NASM's source.
+**npkasm is a NASM-compatible assembler for 16-, 32- and 64-bit x86.** It runs on x86-64 Linux and produces
+flat binaries and object files for Linux, Windows, macOS, DOS and other systems. The assembler is written
+from scratch in [Nitpick](https://github.com/alternative-intelligence-cp/nitpick) and ships as one static executable.
 
-- **16, 32 and 64-bit code**, with every instruction in NASM's list up to AVX-512, AVX10, AMX and APX.
-- **Objects for Linux, Windows, macOS and DOS, and flat binaries**: `elf64`, `elf32`, `elfx32`, `win64`, `win32`, `coff`, `macho64`, `macho32`, `obj`, `obj2`, `bin`,
-  the older `aout`, `aoutb` and `as86`, Intel Hex and S-records.
-- **Debug information** in the form that each format's debuggers read: DWARF 5, STABS, CodeView or Borland's. Listings, linker maps and dependency files for `make` too.
-- **NASM's whole macro language**, and more: parameters with types, `%scope`, `%let` and `%for`.
-- **`%proc`** checks a function's stack and saved registers while it assembles, and writes the unwind information that debuggers and C++
-  exceptions need.
-- **Messages with a line, a column and a code**, each [explained](docs/DIAGNOSTICS.md) with an example.
-- **Tried on real projects**: FFmpeg, dav1d, x264, SVT-AV1, libvpx, libaom, openh264, libjpeg-turbo, BoringSSL, isa-l, ipsec-mb, Syslinux, the FreeDOS kernel and others come
-  out byte for byte as NASM makes them.
-- **Fast**: 200,000 lines take 0.7 seconds and 67 MiB. Sources that are mostly macros, like dav1d's, take a tenth of NASM's time.
+It targets NASM 3.01 syntax, command-line options and byte encodings. The test suite compares both assemblers on
+small programs and on sources from 14 projects, including FFmpeg, dav1d, x264 and the FreeDOS kernel.
+[Compatibility notes](docs/NASM.md) explain differences in the files and diagnostics.
+
+## Build and run
+
+On x86-64 Linux, install Git and LLVM **20.1.8** with `llc`, `opt` and `ld.lld`. The scripts look for
+`llc-20`, `opt-20` and `ld.lld-20` on `PATH`, then the unversioned names. To select another installation,
+set `LLVM_BIN` to the directory containing the unversioned tools.
+
+```sh
+git clone https://github.com/shaglama/npkasm.git
+cd npkasm
+scripts/build.sh src/npkasm.npk
+build/npkasm --version
+```
+
+The first build runs [scripts/toolchain.sh](scripts/toolchain.sh) to fetch and build the compiler in `.nitpick/`.
+It checks the compiler's revision and the hash of its generated LLVM IR against [tests/tools.toml](tests/tools.toml).
+Set `NITPICK_REPO` to the path of a local clone to use it as a read-only source. Once built, `build/npkasm`
+runs without the compiler, LLVM or NASM. Copy it to a directory on `PATH` to invoke it as `npkasm`.
+
+### Assemble and link a Linux program
+
+Save this as `hello.asm`. It calls the C library's `puts` using the System V AMD64 calling convention.
 
 ```nasm
         default rel
@@ -31,83 +46,94 @@ section .rodata
 text:   db      "hello", 0
 ```
 
-    npkasm -f elf64 hello.asm && cc hello.o -o hello && ./hello
-
-## Documentation
-
-| | |
-|---|---|
-| [Manual](docs/MANUAL.md) | Options, data, addresses, sections, symbols, flat binaries, limits |
-| [Macro guide](docs/MACROS.md) | How macros work, what npkasm adds, and twelve recipes |
-| [Messages](docs/DIAGNOSTICS.md) | What each error and warning means, and how to turn warnings off |
-| [Next to NASM](docs/NASM.md) | Every known difference, with the reason |
-| [The plan](roadmap/plan/README.md) | How npkasm was designed; for its developers |
-
-## What's missing
-
-Two of NASM's output formats: `ieee`, which is broken in NASM itself, and `dbg`, a trace of what goes on inside NASM. Everything else that differs is on purpose, and [NASM.md](docs/NASM.md) says why.
-
-## Build it
-
-You need Linux on x86-64, git, Python 3, and LLVM 20.1.8: `llc`, `opt` and `ld.lld`, as `llc-20` and so on in the `PATH`, or under
-their plain names in the folder that `LLVM_BIN` names.
-
 ```sh
-scripts/toolchain.sh                    # builds the Nitpick compiler into .nitpick/
-scripts/build.sh src/npkasm.npk         # writes build/npkasm
-build/npkasm --help
+build/npkasm -f elf64 hello.asm
+cc hello.o -o hello
+./hello
 ```
 
-`build/npkasm` is a single file that you can copy to anywhere. The compiler comes from the commit pinned in
-[tests/tools.toml](tests/tools.toml), and is checked against the hash there. `NITPICK_REPO` can name a local clone to take it from; the clone is only read.
+The program prints `hello`. Add `-g -l hello.lst` to the assembly command for DWARF 5 debug information and a listing.
 
-## Test it
+### Write a flat binary
 
-```sh
-python3 tests/all.py                    # everything, some minutes
-python3 tests/all.py at16 layout        # only the gates with one of these in their name
-python3 tests/all.py -x at02_nikos      # everything but that one
-python3 tests/all.py --part 1/3         # a third of it, when three machines share the work
+Save this as `tiny.asm`. With no `-f` option, npkasm starts in 16-bit mode and writes just the machine code.
+
+```nasm bin
+        mov ax, 0x1234
+        ret
 ```
 
-GitHub runs everything but `at02_nikos` for each pull request and each push to `main`: hosted runners don't have NIKOS. The
-[workflow](.github/workflows/ci.yml) takes its tools from the pins in [.github/ci](.github/ci) and `tests/tools.toml`. Run the rest by hand before a release.
+```sh
+build/npkasm -o tiny.bin tiny.asm
+od -An -tx1 tiny.bin       # b8 34 12 c3
+```
 
-The tests compare npkasm with other tools rather than with files that somebody once looked at, so they need the versions in
-[tests/tools.toml](tests/tools.toml): NASM 3.01, GNU binutils 2.46, GDB 17.1, LLVM's tools, QEMU, Z3 and NIKOS. The main ones:
+## Features and documentation
 
-| | |
+| Task | Guide |
 |---|---|
-| `tests/nasm/compare.py` | More than 16,000 small programs through both assemblers: files, warnings and what they print must be the same. `--as elf32` takes them all through another output format |
-| `tests/nasm/printed.py` | What `-E` prints of each of those programs assembles to the same bytes |
-| `tests/formats.py` | The other output formats: linked, run where that's possible, and their debug information read |
-| `tests/real.py` | Fourteen projects that were written for NASM: the same objects, listings, debug information and warnings. It fetches what it needs of them the first time |
-| `tests/diff_nasm.py` | Random instructions from every row of the instruction table, and random programs, against NASM |
-| `tests/diff_macros.py` | Random macro programs against NASM |
-| `tests/llvm_decode.py` | Whether LLVM reads the instructions as they were meant |
-| `tests/malformed.py` | 100,000 damaged sources: no crash, no hang, and NASM's verdict |
-| `tests/proofs.py` | Z3 proves the functions that pack instruction bytes, for every input |
-| `tests/debug_cfi.py` | GDB, `llvm-dwarfdump` and a C++ exception against the debug and unwind information |
-| `tests/trophies/run.py` | Programs that run: a boot sector, SHA-256, ChaCha20, the Nitpick runtime's assembly, and a game whose renderer has its inner loops from npkasm |
-| `tests/speed.py` | How long 200,000 lines take, and that 128 MiB are enough for them |
+| Select an [output format](docs/MANUAL.md#output-formats) | ELF, COFF, Mach-O, OMF, a.out, as86, flat binaries, Intel Hex and Motorola S-records |
+| Write [instructions](docs/MANUAL.md#instructions) and [addresses](docs/MANUAL.md#addresses) | From 8086 to AVX-512, AVX10, AMX and APX, including position-independent code |
+| Use [macros](docs/MACROS.md) | NASM macros, typed parameters, `%scope`, `%let`, `%for` and [12 tested recipes](docs/MACROS.md#the-cookbook) |
+| Check [procedures](docs/MACROS.md#proc) | `%proc` checks stack alignment and saved registers and can generate ELF unwind information |
+| Integrate with [build tools](docs/MANUAL.md#dependencies) | Include search, dependency files for GNU make and Watcom wmake, listings and maps |
+| [Debug a program](docs/MANUAL.md#debugging-and-unwinding) | DWARF 5, STABS, CodeView and Borland debug records |
+| [Understand a diagnostic](docs/DIAGNOSTICS.md) | Message codes, examples, warning controls and [JSON reports](docs/MANUAL.md#warnings-and-errors) |
 
-## The source
+See the [manual](docs/MANUAL.md) for options, syntax and limits. When migrating from NASM, check
+[the differences](docs/NASM.md) first. In particular, npkasm adds `.note.GNU-stack` to ELF objects by default
+and emits DWARF 5. NASM's `ieee` and `dbg` output formats are [unsupported](docs/NASM.md#what-nasm-has-and-npkasm-hasnt).
 
-| | |
+## Test and benchmark
+
+Use Python 3.11 or newer with `venv` and `pip`. The test runner rebuilds the assembler and sets up
+`build/venv` for checks that need `jsonschema` or Z3. Some tests fetch pinned sources on their first run.
+
+```sh
+python3 tests/all.py -l                      # list the checks
+python3 tests/all.py command_line doc_examples
+python3 tests/all.py -j 4 -x at02_nikos      # the checks used by GitHub Actions
+python3 tests/all.py                         # also run the local NIKOS analysis
+python3 tests/speed.py                       # report time and peak memory for the current build
+```
+
+The [CI workflow](.github/workflows/ci.yml) splits the suite across three runners with `--part 1/3`, `2/3` and `3/3`.
+It runs on pull requests and pushes to `main`. The full suite needs NASM 3.01, GNU binutils 2.46, GDB 17.1,
+Clang and LLVM 20.1.8, QEMU and other tools listed in [the setup script](.github/ci/setup-tools.sh) and
+[tool pins](tests/tools.toml). Run the full suite before a release. Set `NIKOS_BIN` to the directory containing
+the NIKOS tools if they are outside `~/.local/nikos/bin`.
+
+| Check | What it verifies |
 |---|---|
-| `src/lex`, `src/pp`, `src/parse` | From text to statements, by way of the preprocessor |
-| `src/sema` | `%proc` |
-| `src/encode` | Instructions. `insn_table.npk` is made by `scripts/gen_table.py` |
-| `src/layout` | Addresses, sizes, and which short forms fit |
-| `src/emit` | Every output format, debug and unwind information, listings, maps |
-| `src/source` | Files, messages, warnings, limits |
-| `src/driver` | The command line, and writing the files |
-| `src/contracts` | The types that all of them share |
+| [NASM comparisons](tests/nasm/compare.py) and [preprocessing](tests/nasm/printed.py) | Files, warning classes, expected differences and assembly after `-E` |
+| [Command line](tests/command_line.py) | Options, dependency rules, input protection and write failures |
+| [Real projects](tests/real.py) | Objects, listings, warnings and debug information from pinned sources. `--all` includes slower cases |
+| [Formats](tests/formats.py) and [debugging](tests/debug_cfi.py) | Linking, execution, GDB, `llvm-dwarfdump` and C++ exception unwinding |
+| [Instructions](tests/diff_nasm.py), [macros](tests/diff_macros.py) and [decoding](tests/llvm_decode.py) | Generated programs compared with NASM and instruction decoding checked with LLVM |
+| [Damaged sources](tests/malformed.py) | 100,000 inputs checked for crashes, hangs and differences in acceptance |
+| [Proofs](tests/proofs.py) | Z3 checks the instruction field packers over their input ranges |
+| [End-to-end programs](tests/trophies/run.py) | A boot sector, runtime assembly and a game renderer, among others |
+| [Performance](tests/speed.py) | Three runs on a fixed 200,000-line source, with peak resident memory below 128 MiB |
 
-The instruction table comes from the list in NASM's manual and from the bytes that the `nasm` program makes of each form:
-`python3 scripts/gen_table.py nasmaf.html`, with the [manual's page](https://www.nasm.us/doc/nasmaf.html).
-[docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md) is made by `python3 scripts/gen_diagnostics.py` from the examples in `tests/diagnostics.txt`, and a test runs each of them.
+## Source guide
+
+| Directory | Responsibility |
+|---|---|
+| [lex](src/lex), [pp](src/pp), [parse](src/parse) | Tokens, macro expansion and statements |
+| [sema](src/sema) | Procedure and ABI checks |
+| [encode](src/encode), [layout](src/layout) | Instruction selection, encoding, addresses and branch relaxation |
+| [emit](src/emit) | Output formats, debug and unwind records, listings and maps |
+| [source](src/source), [driver](src/driver) | Files, dependencies, options, diagnostics, limits and output |
+| [contracts](src/contracts) | Types shared by the assembly stages |
+
+The [original design](roadmap/plan/README.md) records the rationale and earlier scope. To regenerate the instruction
+table, save [the NASM 3.01 instruction list](https://www.nasm.us/xdoc/3.01/html/nasmaf.html) as `nasmaf.html` and run
+`python3 scripts/gen_table.py nasmaf.html` with NASM 3.01 installed. The generator probes the assembler for each
+form. Add `--check` to compare the result with the checked-in table without rewriting it.
+
+Edit [tests/diagnostics.txt](tests/diagnostics.txt) and run `python3 scripts/gen_diagnostics.py` to update the
+diagnostic guide. The `diagnostics` check runs the examples and verifies the generated document.
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+[Apache-2.0](LICENSE)

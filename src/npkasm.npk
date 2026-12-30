@@ -87,22 +87,25 @@ func:add_openers = bool(Session->:s, List<FileId>->:order) never fails {
     pass true;
 };
 
+// -MD also works with -E. NASM calls the target "(null)" when the
+// preprocessed text goes to standard output and no target was given.
+func:write_deps = bool(Session->:s, string:output) never fails {
+    if (!s.opt.deps_too) { pass true; }
+    string:path = s.opt.deps_file + "";
+    if (path.len == 0i64) {
+        path = is (s.opt.output.len > 0i64) : output + ".d" : (raw input_stem(s.opt.input + "")) + ".d";
+    }
+    List<uint8>:rule = raw deps_rule(s, is (output.len == 0i64) : "(null)" : output + "");
+    pass raw put_file(s, path, @rule);
+};
+
 // The files, with what was written taken away again when one of them fails.
 func:write_files = int32(Session->:s, string:output) never fails {
     if (!(raw put_file(s, output, @s.out_bytes))) { pass EXIT_USAGE; }
     if (s.opt.listing.len > 0i64) {
         if (!(raw put_listing(s))) { drop take_away(s, output); pass EXIT_USAGE; }
     }
-    if (s.opt.deps_too) {
-        List<uint8>:rule = raw bytes_of(raw deps_text(s, output));
-        string:path = s.opt.deps_file + "";
-        if (path.len == 0i64) {
-            // As NASM names it: q.o.d when -o said q.o, and else the source's name with .d.
-            path = is (s.opt.output.len > 0i64) : output + ".d" : (raw default_output(s.opt.input + "", OutFormat.Elf64)) + "";
-            if (s.opt.output.len == 0i64) { path = (string_slice(path, 0i64, path.len - 1i64) ?| "") + "d"; }
-        }
-        if (!(raw put_file(s, path, @rule))) { drop take_away(s, output); pass EXIT_USAGE; }
-    }
+    if (!(raw write_deps(s, output))) { drop take_away(s, output); pass EXIT_USAGE; }
     int32:answer = raw write_map(s);
     if (answer != EXIT_OK) { drop take_away(s, output); }
     pass answer;
@@ -121,18 +124,15 @@ func:write_map = int32(Session->:s) never fails {
     string:path = is (s.map_to.i == 0i64) : "" : raw name_of(s, s.map_to);
     if (raw path.eq("stdout")) { path = ""; }
     if (!(raw path.eq("stderr"))) { pass raw write_text(s, @s.map_text, path); }
-    int64:at = s.text.count;
-    for (int64:i in 0i64...s.map_text.count) { drop list_push(@s.text, s.map_text[i]); }
-    Result<NIL>:r = nio_put(@s.err, raw text_of(s, at, s.map_text.count));
-    pass is (r.is_error) : EXIT_USAGE : EXIT_OK;
+    pass is (raw put_stream(@s.err, @s.map_text)) : EXIT_OK : EXIT_USAGE;
 };
 
 // What -E, -M or [map] was asked for, to a file or to standard output.
 func:write_text = int32(Session->:s, List<uint8>->:bytes, string:path) never fails {
     if (path.len > 0i64) { pass is (raw put_file(s, path, bytes)) : EXIT_OK : EXIT_USAGE; }
-    int64:at = s.text.count;
-    for (int64:i in 0i64...(<-bytes).count) { drop list_push(@s.text, (<-bytes)[i]); }
-    pass raw print_text(s, raw text_of(s, at, (<-bytes).count));
+    if (raw put_stream(@s.out, bytes)) { pass EXIT_OK; }
+    drop err(s, NO_LOC, OUT_WRITE, "standard output");
+    pass EXIT_USAGE;
 };
 
 // After an error what an earlier run has left isn't what the source says, and
@@ -156,8 +156,14 @@ func:list_errors = NIL(Session->:s) never fails {
 // code; Session.unsettled says that it has to be done again, and then
 // nothing has been written.
 func:assemble_once = int32(Session->:s) never fails {
-    string:out_name = is (s.opt.output.len > 0i64) : s.opt.output + "" : raw default_output(s.opt.input + "", s.opt.format);
-    if (s.opt.output.len == 0i64 && raw out_name.eq(NO_NAME)) { drop err(s, NO_LOC, CLI_SAME_NAME, NO_NAME); }
+    string:out_name = s.opt.output + "";
+    if (out_name.len == 0i64) {
+        out_name = (raw input_stem(s.opt.input + "")) + raw extension_of(s.opt.format);
+        if (raw out_name.eq(s.opt.input + "")) {
+            out_name = NO_NAME + "";
+            drop err(s, NO_LOC, CLI_SAME_NAME, NO_NAME);
+        }
+    }
     drop depends_on(s, s.opt.input + "");
     // The files, in the order they're assembled in.
     List<FileId>:order = raw list_init::<FileId>(4i64);
@@ -172,7 +178,7 @@ func:assemble_once = int32(Session->:s) never fails {
     drop assemble(s, @order);
     if (s.opt.deps_only) {
         if (s.errors != 0i64) { pass EXIT_SOURCE; }
-        List<uint8>:rule = raw bytes_of(raw deps_text(s, out_name));
+        List<uint8>:rule = raw deps_rule(s, out_name);
         pass raw write_text(s, @rule, s.opt.deps_file + "");
     }
     if (s.opt.expand_only) {
@@ -180,6 +186,10 @@ func:assemble_once = int32(Session->:s) never fails {
         // what came of the source.
         if (s.errors != 0i64 && s.opt.output.len > 0i64 && !s.opt.keep_all) { drop take_away(s, out_name); pass EXIT_SOURCE; }
         int32:answer = raw write_text(s, @s.expanded, s.opt.output + "");
+        if (answer == EXIT_OK && s.errors == 0i64 && !(raw write_deps(s, s.opt.output + ""))) {
+            drop take_away(s, s.opt.output + "");
+            pass EXIT_USAGE;
+        }
         pass is (answer == EXIT_OK && s.errors != 0i64) : EXIT_SOURCE : answer;
     }
     // A .local before any label belongs to the source's last one, as it does to
@@ -218,6 +228,10 @@ func:assemble_once = int32(Session->:s) never fails {
             if (s.opt.debug && s.opt.debug_format == DebugFormat.Stabs) { drop build_stabs(s, main_file); }
             drop emit_elf(s, main_file);
         }
+        // Layout checks each section. Headers, relocations, debug tables
+        // and text records can put the finished file over the limit too.
+        if (s.errors == 0i64 && s.out_bytes.count > 2147483647i64) { drop fatal(s, NO_LOC, LAY_TOO_BIG, out_name); }
+        if (s.errors == 0i64 && s.out_bytes.count > s.opt.limit_output_bytes) { drop fatal(s, NO_LOC, LIM_OUTPUT, out_name); }
     }
     if (s.errors != 0i64) {
         drop no_old_files(s, out_name);
@@ -227,15 +241,13 @@ func:assemble_once = int32(Session->:s) never fails {
     pass raw write_files(s, out_name);
 };
 
-// What -Z's file gets, as far as it goes; that's tried before anything else
-// is written. When it can't be done they go to standard error, and so does
-// the reason.
+// Only open -Z after all inputs are known. If it fails, include the
+// failure itself in the messages sent to standard error.
 func:messages_written = bool(Session->:s) never fails {
     if (s.opt.messages_to != TO_FILE || raw put_file(s, s.opt.messages + "", @s.message_bytes)) { pass true; }
     s.opt.messages_to = TO_STDERR;
-    int64:at = s.text.count;
-    for (int64:i in 0i64...s.message_bytes.count) { drop list_push(@s.text, s.message_bytes[i]); }
-    drop put_messages(s, raw text_of(s, at, s.message_bytes.count));
+    if (s.opt.json_diag) { drop write_report(s, EXIT_USAGE => int64); }
+    else { discard(raw put_stream(@s.err, @s.message_bytes)); }
     drop let_go(s);
     pass false;
 };
@@ -267,7 +279,13 @@ func:main = int32(cstring[]:argv) {
         s.holding = reading > 0i64;
         s.heard = heard;
         if (placed) { drop tell_place(@s); }
+        // An option can produce a warning before --json-diag or -Z
+        // has selected the final destination and format.
+        bool:held = s.holding;
+        s.holding = true;
         int64:cli = raw parse_cli(@s, argv);
+        if (s.opt.json_diag) { drop list_clear(@s.held); }
+        if (!held) { drop let_go(@s); }
         bool:told = cli == CLI_HELP || cli == CLI_VERSION;
         if (cli == CLI_HELP) { answer = raw print_text(@s, raw help_text()); }
         else if (cli == CLI_VERSION) { answer = raw print_text(@s, VERSION + " (compatible with NASM version 3.01)\n"); }
@@ -275,7 +293,7 @@ func:main = int32(cstring[]:argv) {
         else if (s.opt.input.len == 0i64) {
             drop fatal(@s, NO_LOC, CLI_USAGE, "no input file; npkasm -h tells how it's used");
             answer = EXIT_USAGE;
-        } else { answer = is (raw messages_written(@s)) : raw assemble_once(@s) : EXIT_USAGE; }
+        } else { answer = raw assemble_once(@s); }
         passes = s.passes_left;
         if (s.unsettled) {
             heard += s.let_out;
@@ -290,7 +308,12 @@ func:main = int32(cstring[]:argv) {
         } else {
             drop let_go(@s);
             if (s.opt.json_diag && !told) { drop write_report(@s, answer => int64); }
-            if (!(raw messages_written(@s))) { answer = EXIT_USAGE; }
+            if (!(raw messages_written(@s)) || s.broken_output) {
+                // As with a failed listing or map, don't leave the primary
+                // output of a failed run for the linker.
+                if (answer == EXIT_OK && s.written.count > 0i64) { drop take_away(@s, raw name_of(@s, s.written[0i64])); }
+                answer = EXIT_USAGE;
+            }
         }
         Result<NIL>:printed = nio_end(@s.out);
         if (printed.is_error && answer == EXIT_OK) {

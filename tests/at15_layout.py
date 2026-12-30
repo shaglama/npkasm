@@ -181,6 +181,11 @@ datum: db 1""")
     obj = assemble(tmp, "section .bss\nresb 2147483647")
     assert obj.content()[".bss"][2:] == (2147483647, b"")
     assemble(tmp, "jmp $+130", "--limit-output-bytes=4", error="LIM-007")
+    # Neither growing by one on every pass nor alternating between two
+    # sizes can settle, even with every instruction forced long.
+    for source in ("resb later-$\nnop\nlater:", "n equ 1-(end-$$)\ntimes n db 0\nend:"):
+        for opt in ("--relax-max-passes=1", "--limit-passes=2"):
+            assemble(tmp, source, opt, error="LAY-006")
 
 
 def main():

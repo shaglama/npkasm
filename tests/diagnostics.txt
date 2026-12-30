@@ -1,6 +1,6 @@
 # One program for every message npkasm has: what it means, what to do about
 # it, and a source that brings it out. docs/DIAGNOSTICS.md is made from this
-# file by scripts/gen_diagnostics.py, and tests/diagnostics.py checks that
+# file by scripts/gen_diagnostics.py, and scripts/gen_diagnostics.py --check verifies that
 # each program still gives its message and that the document is up to date.
 #
 #   === CODE        then what to say about it
@@ -34,7 +34,7 @@ The option is ignored. `npkasm -h` lists the limits.
 nop
 
 === CLI-005
-Without `-o`, the output is named after the source without its ending. A source without one would be overwritten, so the output is `npkasm.out`.
+The [default output name](MANUAL.md#output-formats) would match the source, for example with `-f bin plain` or `-f elf64 input.o`. npkasm uses `nasm.out` instead. Pick a distinct path with `-o`.
 --- -f bin
 ;input plain
 nop
@@ -45,12 +45,25 @@ The name behind `-w` or in `[warning ...]` isn't one of the warning classes. Not
 [warning -no-such-class]
 nop
 
+=== CLI-007
+With `--json-diag`, `--info` or `-Ov` adds the layout pass count to the report as a note.
+--- -f bin --json-diag --info
+jmp $
+
+=== CLI-008
+With `--json-diag`, each line from `--trace-macro` appears as a note in the report.
+--- -f bin --json-diag --trace-macro=step
+%macro step 0
+    nop
+%endmacro
+step
+
 === LIM-001
 A place in the source is kept as 31 bits for the file or macro call, and 32 bits for the place in it. A source of 4 GiB, or two thousand million macro calls, is more than that.
 --- !
 
 === LIM-002
-Most often a file that includes itself. `%pragma once` or an `%ifndef` guard keeps a file from being read twice; `--limit-include-depth` sets the limit (64).
+Check for a file that includes itself, directly or through another file. Use `%require` or an `%ifndef` guard to prevent repeated inclusion. `--limit-include-depth` sets the limit (64).
 --- -f bin
 %include "t.asm"
 
@@ -84,7 +97,7 @@ nop
 nop
 
 === LIM-007
-`--limit-output-bytes` sets how long a section may be, for a tool that assembles what others write.
+`--limit-output-bytes` bounds each section and the finished file, including headers, padding and debug information.
 --- -f bin --limit-output-bytes=1000
 times 2000 nop
 
@@ -632,7 +645,7 @@ istruc pair
 iend
 
 === ABI-001
-The System V ABI wants rsp to be a multiple of 16 at every call; a callee that keeps SSE registers on the stack crashes otherwise. At entry the frame is 8 bytes deep, so an odd number of pushes, or `sub rsp, 8`, makes it right.
+System V AMD64 requires 16-byte stack alignment before a call. At entry the frame is 8 bytes deep, so an odd number of 64-bit pushes or `sub rsp, 8` makes it right. If the call has a stricter requirement, specify it with `%callalign` before the call.
 --- -f elf64
 %proc f
   call g
@@ -679,7 +692,7 @@ The last instruction isn't a `ret`, a `jmp`, or anything else that never goes on
 %endproc
 
 === ABI-006
-The state of the stack at the targets is taken from the jump, so they have to be known: `%jumps_to a, b` in front of it.
+Put `%jumps_to .a, .b` before an indirect jump so the checker can follow each path. Check the spelling and scope of each label. An external target counts as a tail call.
 --- -f elf64
 %proc f
   jmp rax
@@ -939,6 +952,11 @@ section two follows=one
 nop
 
 === OUT-006
-The output, the listing, the map or the dependencies would have the same name as the source.
+Choose a different destination. The source, included files, binary inputs and response files are protected even through symbolic links and hard links.
 --- -f bin -o t.asm
+nop
+
+=== OUT-007
+Give the assembled file, listing, map, dependencies and messages separate paths. Here the listing would replace the binary.
+--- -f bin -o out -l ./out
 nop

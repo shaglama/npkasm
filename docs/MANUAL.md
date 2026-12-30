@@ -1,11 +1,12 @@
 # The npkasm manual
 
-npkasm assembles x86 code: 64-bit, 32-bit and 16-bit, into objects for Linux, Windows, macOS and DOS, and flat binaries. It reads NASM's language and
-takes NASM's command line, and [NASM's own manual](https://www.nasm.us/doc/) is right about npkasm too, apart from the differences that
-[NASM.md](NASM.md) lists. This page is the short way in: what you need day to day, and what npkasm adds.
+npkasm assembles 16-, 32- and 64-bit x86 code into flat binaries and object files for Linux, Windows, macOS, DOS and other systems.
+Start with the [build and run examples](../README.md#build-and-run) or use this page as a reference. The assembler targets
+[NASM 3.01](https://www.nasm.us/doc/). [NASM.md](NASM.md) describes differences in syntax, options and output.
 
 - [Running it](#running-it)
 - [Options](#options)
+- [Dependencies](#dependencies)
 - [Output formats](#output-formats)
 - [A line of source](#a-line-of-source)
 - [Numbers, strings and expressions](#numbers-strings-and-expressions)
@@ -32,59 +33,77 @@ Macros have a guide of their own, [MACROS.md](MACROS.md), and every message is e
     npkasm -f bin boot.asm             # writes boot
     npkasm -f elf64 -g -l hello.lst -o build/hello.o hello.asm
 
-One source file is assembled at a time. Without `-f` the output is a flat binary, as with NASM. Without `-o` it goes next to the
-source, with `.o` in place of the extension, or for a flat binary with no extension at all. The source is never written over: when the
-two names would be the same, the output is called `nasm.out`, and there's a warning.
+Assemble one source file at a time. Use `--` before an input name that starts with a dash. Without `-f` the output is a flat
+binary. Without `-o` it goes next to the source with the extension in the [format table](#output-formats).
+If that would give it the input's name, npkasm warns and uses `nasm.out` in the working directory.
+
+Give the object, listing, map, dependencies and diagnostics separate paths. npkasm rejects writes over an input
+file, including through hard links and symbolic links. This also covers files read by `-@`, `-P`, `%include` and `incbin`.
+On assembly errors npkasm normally removes stale output. `--keep-all` disables that cleanup, so check the exit code
+before using any file left behind.
 
 | Exit code | |
 |---|---|
-| 0 | The output is written; there may have been warnings |
-| 1 | The source has errors, or reached a limit. Nothing is written, and the output of an earlier run is deleted |
-| 2 | The command line is wrong, or a file can't be read or written |
+| 0 | Success. There may have been warnings |
+| 1 | A source error or a limit stopped assembly. A listing can still show the errors, and `-E` can print partial text |
+| 2 | A command-line error, unreadable main input or output failure |
 | 3 | A defect in npkasm. Please report it with the source |
 
 ## Options
 
-`npkasm -h` lists them all. A value can follow its short option at once or as the next word: `-fbin`, `-f bin`. Long options take it
-behind `=` or as the next word.
+`npkasm -h` shows the options. A required value can follow a short option directly or as the next word, as in
+`-fbin` and `-f bin`. An empty argument such as `-o ""` is an error. Long options take a required value
+after `=` or as the next word. Attach optional values to `-g` and `-O`, as in `-gstabs` and `-Ox`.
+
+Options in `NASMENV` come before the command line. Spaces separate the options unless the first character is
+something other than `-`. For example, `NASMENV='!-I/usr/my asm!-g'` uses `!` as the separator.
 
 | Option | |
 |---|---|
 | `-f format` | The [output format](#output-formats) |
 | `-o file` | The output |
+| `--keep-all` | Leave output files in place on failure |
 | `-l file`, `-L flags` | A [listing](#listings), and more in it |
-| `-g`, `-F format` | [Debug information](#debugging-and-unwinding): `dwarf` for ELF and Mach-O, `stabs` for ELF, `cv8` for Windows, `borland` for `obj` and `obj2`. `-g` alone is the first of these that the format has |
-| `-O0`, `-O1`, `-Ox` | [How hard to look for short forms](#choosing-the-size-of-an-instruction); `-Ox` unless you say so |
-| `-I dir` | Another folder to look for `%include`d files in |
+| `-g`, `-F format` | Write [debug information](#debugging-and-unwinding) in the default or specified format |
+| `-O0`, `-O1`, `-Ox` | Control [instruction sizes](#choosing-the-size-of-an-instruction). Defaults to `-Ox` |
+| `--info`, `-Ov` | Report how many passes layout took |
+| `--gprefix`, `--gpostfix`, `--lprefix`, `--lpostfix` | Add text before or after global and external names (`g`) or local names (`l`) |
+| `--reproducible` | Omit the name of the source from COFF output |
+| `-I dir` | Add a directory to the [include search](MACROS.md#files-and-packages) |
 | `-D name=text`, `-U name` | Define or undefine a macro. `-D name` alone makes it empty |
 | `-P file` | Include a file before the source |
 | `--before=line` | Read a line before the source |
+| `--bits=16`, `--bits=32`, `--bits=64` | Set the initial instruction mode independently of `-f` |
+| `--pragma=text` | Process `%pragma text` before the source |
+| `--no-line` | Ignore `%line` directives |
 | `--rel-default` | Begin with `default rel` |
-| `-E` | Preprocess only. What it prints assembles to the same bytes as the source |
-| `-a` | Don't preprocess: the source is the output of `-E` |
+| `-E`, `-e` | Preprocess only, to standard output or the file named by `-o` |
+| `-a` | Skip preprocessing |
 | `-w+class`, `-w-class`, `-Werror` | [Warnings](#warnings-and-errors) |
-| `-M`, `-MD`, `-MF`, `-MT`, `-MQ`, `-MP`, `-MG` | Dependencies for `make`, as a C compiler gives them |
+| `-M`, `-MD`, `-MF`, `-MT`, `-MQ`, `-MP`, `-MG`, `-MW` | [Dependencies](#dependencies) for GNU make or Watcom wmake |
 | `-@ file` | Read more options from a file, one to a line |
 | `-s`, `-Z file` | Messages to standard output, or to a file |
+| `-Xgnu`, `-Xvc` | Write positions as `file:line:column` or `file(line,column)` |
+| `--limit-name=n` | Set a [resource limit](#limits) |
 | `-t` | Take some of TASM's syntax |
 
-Only npkasm has these:
+### npkasm extensions
 
 | Option | |
 |---|---|
 | `--trace-macro=name` | Show each expansion of a macro, step by step |
-| `--abi-check=off\|warn\|error` | What [`%proc`](MACROS.md#proc) does about its registers and stack |
+| `--abi-check=off\|warn\|error` | Suppress [`%proc`](MACROS.md#proc) findings, warn (default) or treat them as errors |
 | `--no-eh-frame` | No unwind information for `%proc` |
-| `--no-gnu-stack` | No `.note.GNU-stack` section, so that the object is NASM's byte for byte |
-| `--debug-macros=call\|body` | Whose line the instructions of a macro have in a debugger |
-| `--debug-prefix-map=old=new` | Change how paths begin in the debug information |
+| `--no-gnu-stack` | Skip the automatic `.note.GNU-stack` section in ELF objects |
+| `--debug-macros=call\|body` | Attribute instructions to the macro call or the macro definition in a debugger |
+| `--debug-prefix-map=old=new` | Replace a path prefix in debug information and object file metadata |
 | `--json-diag` | Messages as one JSON report ([its schema](../roadmap/plan/npkasm-contracts.schema.json)) |
 | `--relax-max-passes=n` | Stop looking for short forms after so many passes |
 
-The environment variable `NASMENV` holds options that come before those of the command line, separated by spaces. If its first character
-isn't a `-`, that character separates them instead: `!-I/usr/my asm!-g`.
+## Dependencies
 
-For a makefile:
+To generate a rule for GNU make while assembling, put the following in your makefile. When `hello.asm` includes
+`defs.inc`, the rule in `hello.o.d` makes a change to `defs.inc` rebuild `hello.o`.
 
 ```make
 %.o: %.asm
@@ -92,8 +111,23 @@ For a makefile:
 -include $(wildcard *.o.d)
 ```
 
-With `-o x.o`, `-MD` writes to `x.o.d`; without `-o`, to `x.d`; and `-MF` says another name. `-MP` lets `make` go on when an included file
-has been deleted.
+| Option | Effect |
+|---|---|
+| `-M`, `-MG` | Only scan dependencies. The rule goes to standard output by default. Both list missing includes as prerequisites, as in NASM 3.01 |
+| `-MD [file]` | Also write a rule while assembling or preprocessing. With `-o x.o` the default is `x.o.d`. Without `-o`, `x.asm` gives `x.d` |
+| `-MF file` | Choose a destination for the rule |
+| `-MT name` | Use this target exactly as given |
+| `-MQ name` | Quote the target for the selected make dialect. The last `-MT` or `-MQ` wins |
+| `-MP` | Give each prerequisite an empty rule so a removed include doesn't stop make before assembly |
+| `-MW` | Use Watcom wmake quoting, `&` continuations and `%null` recipes for `-MP` |
+
+**`-MD` takes the next word as its filename if that word doesn't start with a dash.** Use `-MD -MP hello.asm`,
+`hello.asm -MD` or `-MD hello.d hello.asm`. With `-E -MD` and no `-o`, specify `-MT` or `-MQ` to avoid NASM's
+literal `(null)` target for standard output.
+
+The rule lists the source, `-P` files, included files, `incbin` inputs and explicit
+[`%depend` entries](MACROS.md#files-and-packages) in first-use order, once per spelling. A scan uses the same
+include search as assembly. Use `-MD` when a successful assembly is a prerequisite for using the rule.
 
 ## Output formats
 
@@ -329,9 +363,12 @@ buffer: resb 4096
 last:   dq ?                            ; the same as resq 1
 ```
 
-`times n` repeats a whole statement n times, `incbin "file", start, length` takes data from a file, and `align n` goes to a multiple
-of n and fills the gap with `nop`s, among data too: `align 16, db 0` fills it with zeros. After `%use smartalign` it takes fewer and longer
-`nop`s, which run faster. `alignb` is the one for `.bss`.
+`times n` repeats a whole statement `n` times. `incbin "file", start, length` copies bytes from another
+file using the [include search](MACROS.md#files-and-packages). Omit the offset and length for the whole file.
+
+`align n` pads to a multiple of `n` with `nop` instructions, even in data sections. Use `align 16, db 0` for
+zero padding and `alignb` for uninitialized space in `.bss`. After `%use smartalign` the assembler can fill a
+gap with fewer, longer `nop` instructions.
 
 ## Addresses
 
@@ -351,16 +388,17 @@ stored there.
         lea  rsi, [table]
 ```
 
-**Say `default rel` in 64-bit code.** Without it `[table]` is a 32-bit absolute address, which can't be used in a
-position-independent program; NASM means to change this one day, and npkasm warns as it does.
+**Use `default rel` for position-independent 64-bit code.** Without it, `[table]` normally uses an absolute
+address. `default rel` selects RIP-relative addressing for this operand. Use `[abs table]` for an explicit exception.
 
 A size inside the brackets is that of the displacement: `[byte rbx+4]`, `[dword rbx+4]`. `[nosplit rax*2]` keeps the scale instead of adding
 `rax` to itself.
 
 ## Instructions
 
-npkasm has every instruction in NASM's list up to AVX-512, AVX10, AMX and APX, and the ones that processors no longer have. Operands stand in Intel's
-order, with the destination first. The decorations are NASM's:
+The [instruction table](../src/encode/insn_table.npk) covers legacy x86 through AVX-512, AVX10, AMX and APX.
+Operands follow Intel syntax, with the destination first. These examples show masks, rounding, encoding
+prefixes and the extra operands and registers available with APX.
 
 ```nasm
         vaddps zmm1{k2}{z}, zmm3, [rbx]{1to16}
@@ -411,8 +449,8 @@ Code goes to `.text` until something else is said. A section can be left and gon
 `alloc`, `exec`, `write`, `tls` and the same with `no` in front, `progbits`, `nobits`, `note`, `preinit_array`, `init_array`, `fini_array`,
 `align=n`, and `merge`, `strings` and an element's size.
 
-npkasm adds an empty `.note.GNU-stack` to every ELF object, which tells the linker that the program needs no executable stack. NASM leaves that to
-the source. `--no-gnu-stack` does too.
+By default, npkasm adds an empty `.note.GNU-stack` to ELF objects to indicate that the code needs no executable
+stack. An explicit section in the source takes precedence. Use `--no-gnu-stack` to disable the automatic section.
 
 ## Symbols and other files
 
@@ -526,12 +564,21 @@ section .text
 
 ## Debugging and unwinding
 
-`-g` writes DWARF 5 into ELF and Mach-O files and CodeView, which Microsoft's linkers make a `.pdb` of, into those for Windows, so that `gdb` and `lldb` or Visual Studio show the source, step through it and know its labels. Instructions that came out of a macro
-belong to the line of the call; `--debug-macros=body` gives them that of the macro's body. Labels in front of data are marked as objects of the size of one
-element. `-F stabs` writes the older STABS instead. In `obj` and `obj2` it's what Borland's linkers and Turbo Debugger read. These three have the macro's lines unless `--debug-macros=call` is said.
+Use `-g` for the default debug format or `-F format` to choose one. For example, `npkasm -f elf64 -g hello.asm`
+adds source locations for stepping through the program in GDB.
 
-To let a debugger or a C++ exception get through a function, there has to be a description of its stack. npkasm writes it when the
-function is a [`%proc`](MACROS.md#proc), and checks its stack and registers on the way.
+| Output | Default with `-g` | Other choices | Default macro location |
+|---|---|---|---|
+| `elf32`, `elf64`, `elfx32` | DWARF 5 (`dwarf`) | `stabs` | Call for DWARF, body for STABS |
+| `macho32`, `macho64` | DWARF 5 (`dwarf`) | | Call |
+| `win32`, `win64` | CodeView (`cv8`) | | Body |
+| `obj`, `obj2` | Borland (`borland`) | | Body |
+
+`--debug-macros=call` attributes instructions to the line that invoked the macro. Use `--debug-macros=body`
+to step through the lines of the macro definition instead.
+
+To unwind through a function, a debugger or a C++ exception handler needs a description of its stack.
+For a [`%proc`](MACROS.md#proc) in `elf64` or `elfx32`, npkasm emits `.eh_frame` even without `-g`.
 
 ## Listings
 
@@ -547,20 +594,32 @@ nothing else is written because of them.
          3 | mov [rax], [rbx]
            | ^
 
-The code in brackets leads to [an explanation](DIAGNOSTICS.md). A warning also names its class: `-w-number-overflow` turns that class off,
-`-w+number-overflow` on, `-w+error=number-overflow` makes it an error, and `-Werror` makes one of every warning. In the source it's
-`[warning -number-overflow]`, with `[warning push]` and `[warning pop]` around it. The classes and what they mean are NASM's.
+Look up the bracketed code in the [diagnostic guide](DIAGNOSTICS.md). A warning also names its class.
+Use `-w-number-overflow` to disable that class, `-w+number-overflow` to enable it, or `-w+error=number-overflow`
+to treat it as an error. `-Werror` promotes all warnings. In source, place `[warning -number-overflow]`
+between `[warning push]` and `[warning pop]` to change the setting for one block.
+
+For an editor or build script, use `npkasm --json-diag -Z report.json -f elf64 hello.asm`. The report follows
+[DiagnosticReportV1](../roadmap/plan/npkasm-contracts.schema.json). Read `exitCode` and the `diagnostics` array.
+Each entry has a code, severity and message. Source locations start at line 1, column 1. A macro expansion can
+also supply `macroTrace`, from the innermost call outwards.
+
+The report goes to standard error unless redirected. `--info` and `--trace-macro` add notes to the same JSON
+object. Keep `-s` off when `-E` or `-M` also writes to standard output. If `%line` gives an empty filename or
+line zero, JSON uses the physical location. Valid UTF-8 is preserved and each invalid byte is escaped as `\u00XX`.
 
 ## Files that come out the same everywhere
 
-The output depends on the source and the options alone. What can still get in is a date or a path:
+For reproducible builds, keep the toolchain, inputs and flags fixed. Check the following sources of variation.
 
-- `__?DATE?__` and its kin give the time of the build. When the environment has `SOURCE_DATE_EPOCH`, a number of seconds, they give that time.
-- `-g` writes down the folder and the source's name. `--debug-prefix-map=/home/me/project=.` puts something else there.
+- Set `SOURCE_DATE_EPOCH` to a fixed Unix timestamp for `__?DATE?__` and related macros.
+- Use `--debug-prefix-map=/home/me/project=.` to replace a machine-specific path prefix in debug information.
+- COFF timestamps are always zero. `--reproducible` also omits the source name from the COFF file record.
 
 ## Limits
 
-They're there so that a mistake ends with a message and not with a full disk. `--limit-name=n` changes one, and `unlimited` takes it away.
+Set a limit with `--limit-name=n`, for example `--limit-rep=5000`. Use `unlimited` to disable a configurable
+limit. The same settings are available in source, for example `%pragma limit rep 5000`.
 
 | Name | At the start | |
 |---|---:|---|
@@ -569,7 +628,10 @@ They're there so that a mistake ends with a message and not with a full disk. `-
 | `mmacros` | 100000 | Multi-line macros open at once |
 | `macro-tokens` | 2²⁸ | Words that macros make |
 | `rep` | 1000000 | Turns of a `%rep` |
-| `source-bytes` | 2³⁰ | Bytes read, each `%include` and `incbin` counted every time |
-| `output-bytes` | 2³¹−1 | Bytes in a section or a file |
+| `source-bytes` | 2³⁰ | Bytes of source, including each expansion of an included file and each cached `incbin` input |
+| `output-bytes` | 2³¹−1 | Bytes in each section, including reserved space, and in the finished binary or object, including metadata |
 | `errors` | 100 | Errors before it stops |
 | `passes` | none | Layout passes, the same as `--relax-max-passes` |
+
+The hard size limit is 2³¹−1 bytes even with `unlimited`. When a pass limit forces long instructions, layout
+still has to settle. A count that moves its own end label can produce [LAY-006](DIAGNOSTICS.md#npkasm-lay-006).

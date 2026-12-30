@@ -11,7 +11,7 @@ files with the same bytes in them. OWN holds what only npkasm has, or does in
 its own way (docs/NASM.md, "Command line and files"), with the exit code and
 the message that must come out. The rest are checks with a function each.
 """
-import argparse, concurrent.futures, os, pathlib, re, shlex, struct, subprocess, sys, tempfile
+import argparse, concurrent.futures, json, os, pathlib, re, shlex, struct, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NPKASM = os.environ.get("NPKASM", str(ROOT / "build/npkasm"))
@@ -27,6 +27,18 @@ TREE = {
     "names.asm": '%include "a b.inc"\n%include "c$d.inc"\n%include "e#f.inc"\n%depend "zz.q"\n%include "inc.inc"\n%include "inc.inc"\n'
                  '%use altreg\n%include "sub/x.inc"\nincbin "r.txt"\n%pathsearch QQ "p1.inc"\n',
     "a b.inc": "", "c$d.inc": "", "e#f.inc": "",
+    "paths.asm": r"""%depend 'one\ two'
+%depend 'end\'
+%depend 'a"b&c'
+%depend 'path\#file'
+%depend 'dir\file'
+%depend 'one\ two'
+db %depend("x$y#z")
+db %depend(%pathsearch("deep.inc"))
+""",
+    "order.asm": 'incbin "x.inc"\n%include "p1.inc"\n%depend "last"\nincbin "x.inc"\n',
+    "probe.asm": 'db %isfile("deep.inc"), %isfile(%pathsearch("deep.inc")), %isfile("lib")\n',
+    "source.o": "db 1\n", "nasm.out.asm": "db 1\n",
     "many.asm": "".join(f'%include "some_long_name_{i}.inc"\n' for i in range(9)),
     "sub/x.inc": '%include "y.inc"\n', "sub/y.inc": "nop\n",
     "sym.asm": "extern foo\nglobal bar\ncommon com 4\nsection .text\nbar: call foo\nlocal1: jmp bar\n.x: jmp local1\n",
@@ -66,12 +78,37 @@ SAME = r"""
 -felf64 -MD -MP a.asm
 -felf64 -M -MD z.d a.asm
 -M a.asm
+-o '' d.asm
+-l '' d.asm
+-I '' d.asm
+-F '' d.asm
+-Z '' d.asm
+-MD '' d.asm
+-M -MF '' d.asm
+-M -MT '' d.asm
+-M -MQ '' d.asm
+--gprefix '' -felf64 a.asm
 -felf64 -MD -p p1.inc a.asm
 -felf64 -M many.asm
 -felf64 -M -MG many.asm
 -felf64 -MG -MD x.d many.asm
 -felf64 -M names.asm -Isub
 -felf64 -MD x.d names.asm -Isub/
+-M -MP -Ilib paths.asm
+-MW -M -MP -Ilib paths.asm
+-M -MQ 'a b$#' -MW -Isub names.asm
+-M -MW -MT 'one' -MQ 'a b$#' -Isub names.asm
+-M -MW -MQ 'one' -MT 'a b$#' -Isub names.asm
+-M -MW -o 'some & file' -MP many.asm
+-MD out.d -MP -MW -Isub names.asm
+-M -MQ 'one\ two' order.asm
+-MD out.d -MP order.asm
+-E -MD -MP -o a.i a.asm
+-E -MD file.d -MP -MT bar a.asm
+-E -MD file.d a.asm
+-felf64 -MD -MP source.o
+-fbin nasm.out.asm
+-Ilib probe.asm
 -fbin -M sub/../d.asm
 -fbin -M ./d.asm
 -felf64 a.asm
@@ -272,6 +309,11 @@ nofile.asm ; 2 ; nofile\.asm
 -l sub/../d.asm d.asm ; 2 ; NPKASM-OUT-006
 -MD d.asm d.asm ; 2 ; NPKASM-OUT-006
 -Z d.asm d.asm ; 2 ; NPKASM-OUT-006
+-o out -l ./out d.asm ; 2 ; NPKASM-OUT-007
+-MD out -o out d.asm ; 2 ; NPKASM-OUT-007
+-Z out -o out d.asm ; 2 ; NPKASM-OUT-007
+-o out -E -MD out d.asm ; 2 ; NPKASM-OUT-007
+-E -MD nofolder/out.d -o out d.asm ; 2 ; nofolder/out.d
 -o sub d.asm ; 2 ; sub
 -@ nofile.txt d.asm ; 2 ; nofile\.txt
 missing.asm ; 1 ; none\.inc
@@ -412,6 +454,48 @@ def old_output():
         pathlib.Path(root, "link").symlink_to("/dev/null")
         assert "out" in run(NPKASM, ["-fbin", "--keep-all", "-o", "out", "e.asm"], root)[3], "--keep-all doesn't"
         assert run(NPKASM, ["-fbin", "-o", "link", "e.asm"], root)[0] == 1 and pathlib.Path(root, "link").is_symlink(), "a device went"
+    # An empty build variable mustn't select (or clean up) a default path.
+    with folder_with_files() as root:
+        for name in ("d", "d.d"):
+            pathlib.Path(root, name).write_bytes(b"old")
+        for option in ("-o", "-MD"):
+            _, _, made = says(root, option, "", "d.asm", code=2)
+            assert made == {"d": b"old", "d.d": b"old"}, (option, made)
+
+
+def protect_inputs():
+    """No writer or error cleanup can replace a source, even through another link."""
+    for option in (["-o"], ["-l"], ["-Z"], ["-MD"], ["-M", "-MF"], ["-E", "-o"]):
+        for link in ("hardlink_to", "symlink_to"):
+            with folder_with_files() as root:
+                alias = pathlib.Path(root, "alias")
+                source = pathlib.Path(root, "d.asm")
+                getattr(alias, link)(source)
+                says(root, *option, "alias", "d.asm", code=2, pattern="NPKASM-OUT-006")
+                assert alias.samefile(source) and source.read_text() == TREE["d.asm"], (option, link)
+    for name, args in (("inc.inc", ["-felf64", "a.asm"]), ("p1.inc", ["-Pp1.inc", "d.asm"]),
+                       ("x.inc", ["src/bin.asm"]), ("r.txt", ["-@r.txt", "d.asm"])):
+        for option in ("-Z", "-o"):
+            with folder_with_files() as root:
+                path = pathlib.Path(root, name)
+                pathlib.Path(root, "alias").hardlink_to(path)
+                says(root, option, "alias", *args, code=2, pattern="NPKASM-OUT-006")
+                assert path.read_text() == TREE[name], (name, option)
+    with folder_with_files() as root:
+        alias = pathlib.Path(root, "alias")
+        source = pathlib.Path(root, "e.asm")
+        alias.hardlink_to(source)
+        says(root, "-o", "alias", "e.asm", code=1)
+        assert alias.samefile(source) and source.read_text() == TREE["e.asm"]
+        path = pathlib.Path(root, "map.asm")
+        path.write_text("[map all alias]\ndb 1\n")
+        alias.unlink()
+        alias.hardlink_to(path)
+        says(root, "map.asm", code=2, pattern="NPKASM-OUT-006")
+        assert alias.samefile(path) and path.read_text() == "[map all alias]\ndb 1\n"
+        _, err, _ = says(root, "--json-diag", "-Z", "alias", "map.asm", code=2)
+        report = json.loads(err)
+        assert report["exitCode"] == 2 and report["diagnostics"][-1]["code"] == "NPKASM-OUT-006", report
 
 
 def next_to_the_file():
@@ -421,6 +505,42 @@ def next_to_the_file():
         pathlib.Path(root, "src/x.inc").write_text("db 'src'\n")
         got = run(NPKASM, ["-fbin", "-o", "out", "src/m.asm"], root)
         assert got[0] == 0 and got[3]["out"] == b"src", f"{got[0]}, {got[3].get('out')}"
+
+        # Scanning alone must find the same nested includes and binary inputs as assembly.
+        pathlib.Path(root, "src/x.inc").write_text('%include "y.inc"\nincbin "blob"\n')
+        pathlib.Path(root, "src/y.inc").write_text("db 1\n")
+        pathlib.Path(root, "src/blob").write_bytes(b"src")
+        rule = b"out : src/m.asm src/x.inc src/y.inc src/blob\n\n"
+        for flag in ("-M", "-MG"):
+            out, _, _ = says(root, flag, "-o", "out", "src/m.asm", code=0)
+            assert out == rule, out
+        _, _, made = says(root, "-MD", "out.d", "-o", "out", "src/m.asm", code=0)
+        assert made["out.d"] == rule and made["out"] == b"\x01src", made["out.d"]
+
+
+def output_limit():
+    """The limit includes padding, metadata and textual encoding. Equality is allowed."""
+    with folder_with_files() as root:
+        for fmt in ("bin", "ith", "srec", "elf64", "elf32", "elfx32", "win32", "win64", "coff",
+                    "macho32", "macho64", "aout", "aoutb", "as86", "obj", "obj2"):
+            args = ["-f", fmt, "-g", "-o", "out", "d.asm"]
+            _, _, made = says(root, *args, code=0)
+            size = len(made["out"])
+            says(root, *args, f"--limit-output-bytes={size}", code=0)
+            _, _, made = says(root, *args, f"--limit-output-bytes={size - 1}", code=1, pattern="NPKASM-LIM-007")
+            assert "out" not in made, fmt
+
+
+def many_dependencies():
+    """The rule and phony targets fit in a small address space, including repeated file names."""
+    with folder_with_files() as root:
+        names = [f"module {i}/file.asm" for i in range(5000)]
+        source = "".join(f'%depend "{name}"\n' for name in names + names[::-1])
+        pathlib.Path(root, "big.asm").write_text(source)
+        args = ["-M", "-MP", "big.asm"]
+        want = subprocess.run([NASM, *args], cwd=root, capture_output=True, check=True).stdout
+        got = subprocess.run(["prlimit", "--as=134217728", NPKASM, *args], cwd=root, capture_output=True, timeout=20)
+        assert got.returncode == 0 and got.stdout == want, (got.returncode, len(got.stdout), len(want))
 
 
 def line_ends():
@@ -456,7 +576,7 @@ def same_twice():
         assert one == two and one.startswith(b"2023-11-1422:13:20"), one
 
 
-CHECKS = [full_disk, closed_folder, old_output, next_to_the_file, line_ends, cpu_levels, same_twice]
+CHECKS = [full_disk, closed_folder, old_output, protect_inputs, next_to_the_file, output_limit, many_dependencies, line_ends, cpu_levels, same_twice]
 
 
 def attempt(job):

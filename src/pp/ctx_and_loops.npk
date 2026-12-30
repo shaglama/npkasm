@@ -259,9 +259,8 @@ func:test_with = bool(Session->:s, int64:code, List<Tok>->:toks, Loc:loc, bool:s
     if (test == TEST_FILE) {
         if (n == 0i64 || (<-args)[0i64].kind != TokKind.Str) { drop err(s, loc, MAC_SYNTAX, "%iffile wants a file name in quotes"); pass false; }
         if (!(raw is_clean(s, (<-args)[0i64]))) { pass false; }
-        string:content = "";
-        string:opened = "";
-        pass raw find_and_read(s, NO_STR, raw tok_text(s, (<-args)[0i64]), @content, @opened);
+        // %iffile tests the given path. %pathsearch is what searches -I.
+        pass raw readable(raw tok_text(s, (<-args)[0i64]));
     }
     // %if itself.
     pass (raw eval_rest(s, args, loc, false)) != 0u64;

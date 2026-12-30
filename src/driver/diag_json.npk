@@ -20,17 +20,44 @@ func:app = NIL(List<uint8>->:buf, string:s) never fails {
     pass NIL;
 };
 
+// The length of one non-ASCII UTF-8 character, or zero for a stray byte.
+// Both Linux paths and a message from the source can contain arbitrary bytes.
+func:utf8_length = int64(string:s, int64:at) never fails {
+    uint8:b = s.ptr[at];
+    if (b < 194u8 || b > 244u8) { pass 0i64; }
+    int64:n = is (b < 224u8) : 2i64 : (is (b < 240u8) : 3i64 : 4i64);
+    if (at + n > s.len) { pass 0i64; }
+    for (int64:i in 1i64...n) {
+        if ((s.ptr[at + i] & 192u8) != 128u8) { pass 0i64; }
+    }
+    // Exclude overlong encodings, surrogate code points and values above U+10FFFF.
+    uint8:second = s.ptr[at + 1i64];
+    if (b == 224u8 && second < 160u8 || b == 237u8 && second >= 160u8 ||
+        b == 240u8 && second < 144u8 || b == 244u8 && second >= 144u8) { pass 0i64; }
+    pass n;
+};
+
 func:app_json_string = NIL(List<uint8>->:buf, string:s) never fails {
     drop list_push(buf, 34u8);
-    for (int64:i in 0i64...s.len) {
+    int64:i = 0i64;
+    while (i < s.len) decreases s.len - i {
         uint8:b = s.ptr[i];
+        if (b >= 128u8) {
+            int64:n = raw utf8_length(s, i);
+            if (n > 0i64) {
+                for (int64:k in i...i + n) { drop list_push(buf, s.ptr[k]); }
+                i += n;
+                continue;
+            }
+        }
+        i += 1i64;
         if (b == 34u8 || b == 92u8) {
             drop list_push(buf, 92u8);
             drop list_push(buf, b);
         } else if (b == 10u8) { drop app(buf, "\\n"); }
         else if (b == 13u8) { drop app(buf, "\\r"); }
         else if (b == 9u8) { drop app(buf, "\\t"); }
-        else if (b < 32u8) {
+        else if (b < 32u8 || b >= 128u8) {
             drop app(buf, "\\u00");
             string:hex = "0123456789abcdef";
             drop list_push(buf, hex.ptr[(b >> 4u8) =>! int64]);
@@ -46,6 +73,12 @@ func:app_json_string = NIL(List<uint8>->:buf, string:s) never fails {
 func:written_place = Place(Session->:s, Loc:loc) never fails { pass raw place_of(s, raw written_loc(s, loc)); };
 
 func:app_place = NIL(Session->:s, List<uint8>->:buf, Place:p) never fails {
+    // %line can hide the line or file name. In that case give the
+    // original position, so that the file and line still go together.
+    if (p.line == 0i64 || s.names[p.name.i].len == 0i64) {
+        p.name = s.files[p.file.i].path;
+        p.line = p.physical;
+    }
     drop app(buf, "{\"file\": ");
     drop app_json_string(buf, raw name_of(s, p.name));
     drop app(buf, `, "line": &{p.line}, "column": &{p.column}}`);
@@ -66,6 +99,7 @@ pub func:write_report = NIL(Session->:s, int64:exit_code) never fails {
         drop app_json_string(@buf, s.opt.input + "");
     }
     drop app(@buf, `, "exitCode": &{exit_code}, "diagnostics": [`);
+    int64:next_note = 0i64;
     for (int64:i in 0i64...s.diag_records.count) {
         DiagRecord:r = s.diag_records[i];
         if (i > 0i64) { drop app(@buf, ", "); }
@@ -80,10 +114,11 @@ pub func:write_report = NIL(Session->:s, int64:exit_code) never fails {
             drop app(@buf, ", \"place\": ");
             drop app_place(s, @buf, p);
         }
-        // Its notes.
+        // Notes arrive in parent order, immediately after their diagnostic.
         bool:notes_open = false;
-        for (int64:k in 0i64...s.diag_notes.count) {
-            DiagNote:n = s.diag_notes[k];
+        while (next_note < s.diag_notes.count && s.diag_notes[next_note].parent <= i) decreases s.diag_notes.count - next_note {
+            DiagNote:n = s.diag_notes[next_note];
+            next_note += 1i64;
             if (n.parent != i) { continue; }
             if (!notes_open) { drop app(@buf, ", \"notes\": ["); notes_open = true; }
             else { drop app(@buf, ", "); }

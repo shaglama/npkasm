@@ -11,14 +11,14 @@ sum.asm:3:1: error: no form of this instruction takes these operands [NPKASM-ENC
        | ^
 ```
 
-If the place came out of a macro, lines below say which calls led there. `--json-diag` gives the same as
-JSON, `-Xvc` writes places as `sum.asm(3,1)`, `-s` sends messages to standard output and `-Zfile` to a file.
+For a macro expansion, the primary location points to the outer call. [`--json-diag`](MANUAL.md#warnings-and-errors)
+includes the expansion trace. `-Xvc` writes places as `sum.asm(3,1)`, `-s` sends messages to standard output and `-Zfile` to a file.
 
 | | |
 |---|---|
-| **error** | nothing is written, and the exit code is 1 (2 if the command line or a file is to blame) |
-| **warning** | the output is written; the message ends with its class, as in `-w+number-overflow` |
-| **note** | says more about the message above it, or is a `%note` |
+| **error** | Assembly failed. See [exit codes and file cleanup](MANUAL.md#running-it) |
+| **warning** | Assembly can continue. The message ends with its class, as in `-w+number-overflow` |
+| **note** | Extra context, `%note` or, in JSON reports, messages from `--info` or `--trace-macro` |
 
 ## Warning classes
 
@@ -167,7 +167,7 @@ nop
 
 **the output would have the source's own name, and gets another** (warning `other`)
 
-Without `-o`, the output is named after the source without its ending. A source without one would be overwritten, so the output is `npkasm.out`.
+The [default output name](MANUAL.md#output-formats) would match the source, for example with `-f bin plain` or `-f elf64 input.o`. npkasm uses `nasm.out` instead. Pick a distinct path with `-o`.
 
 ```nasm
 nop
@@ -186,6 +186,33 @@ With `-w+all`:
 nop
 ```
 
+### NPKASM-CLI-007
+
+**layout** (note)
+
+With `--json-diag`, `--info` or `-Ov` adds the layout pass count to the report as a note.
+
+With `--json-diag --info`:
+
+```nasm
+jmp $
+```
+
+### NPKASM-CLI-008
+
+**macro trace** (note)
+
+With `--json-diag`, each line from `--trace-macro` appears as a note in the report.
+
+With `--json-diag --trace-macro=step`:
+
+```nasm
+%macro step 0
+    nop
+%endmacro
+step
+```
+
 ## Limits
 
 ### NPKASM-LIM-001
@@ -198,7 +225,7 @@ A place in the source is kept as 31 bits for the file or macro call, and 32 bits
 
 **too many files are open at once** (error)
 
-Most often a file that includes itself. `%pragma once` or an `%ifndef` guard keeps a file from being read twice; `--limit-include-depth` sets the limit (64).
+Check for a file that includes itself, directly or through another file. Use `%require` or an `%ifndef` guard to prevent repeated inclusion. `--limit-include-depth` sets the limit (64).
 
 ```nasm
 %include "t.asm"
@@ -259,9 +286,9 @@ nop
 
 ### NPKASM-LIM-007
 
-**one section is too big** (error)
+**a section or the output file exceeds the byte limit** (error)
 
-`--limit-output-bytes` sets how long a section may be, for a tool that assembles what others write.
+`--limit-output-bytes` bounds each section and the finished file, including headers, padding and debug information.
 
 With `--limit-output-bytes=1000`:
 
@@ -1340,9 +1367,9 @@ iend
 
 ### NPKASM-ABI-001
 
-**rsp isn't a multiple of 16 from the frame's start at this call** (warning `abi-align`)
+**the stack is misaligned at this call** (warning `abi-align`)
 
-The System V ABI wants rsp to be a multiple of 16 at every call; a callee that keeps SSE registers on the stack crashes otherwise. At entry the frame is 8 bytes deep, so an odd number of pushes, or `sub rsp, 8`, makes it right.
+System V AMD64 requires 16-byte stack alignment before a call. At entry the frame is 8 bytes deep, so an odd number of 64-bit pushes or `sub rsp, 8` makes it right. If the call has a stricter requirement, specify it with `%callalign` before the call.
 
 With `-f elf64`:
 
@@ -1422,9 +1449,9 @@ With `-f elf64`:
 
 ### NPKASM-ABI-006
 
-**this jump's targets aren't listed with %jumps_to** (warning `abi-indirect`)
+**this jump has an unknown target** (warning `abi-indirect`)
 
-The state of the stack at the targets is taken from the jump, so they have to be known: `%jumps_to a, b` in front of it.
+Put `%jumps_to .a, .b` before an indirect jump so the checker can follow each path. Check the spelling and scope of each label. An external target counts as a tail call.
 
 With `-f elf64`:
 
@@ -1976,11 +2003,23 @@ nop
 
 ### NPKASM-OUT-006
 
-**this would be written over the source** (error)
+**this would overwrite an input file** (error)
 
-The output, the listing, the map or the dependencies would have the same name as the source.
+Choose a different destination. The source, included files, binary inputs and response files are protected even through symbolic links and hard links.
 
 With `-o t.asm`:
+
+```nasm
+nop
+```
+
+### NPKASM-OUT-007
+
+**two outputs would use the same file** (error)
+
+Give the assembled file, listing, map, dependencies and messages separate paths. Here the listing would replace the binary.
+
+With `-o out -l ./out`:
 
 ```nasm
 nop

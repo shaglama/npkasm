@@ -45,6 +45,8 @@ pub fixed int64:CLI_FORMAT        = CLI + 3i64;
 pub fixed int64:CLI_LIMIT         = CLI + 4i64;
 pub fixed int64:CLI_SAME_NAME     = CLI + 5i64;
 pub fixed int64:CLI_WARNING       = CLI + 6i64;
+pub fixed int64:CLI_PASSES        = CLI + 7i64;
+pub fixed int64:CLI_TRACE         = CLI + 8i64;
 
 pub fixed int64:LIM_LOC           = LIM + 1i64;
 pub fixed int64:LIM_INCLUDE_DEPTH = LIM + 2i64;
@@ -207,16 +209,17 @@ pub fixed int64:OUT_FIELD     = OUT + 3i64;
 pub fixed int64:OUT_SECTIONS  = OUT + 4i64;
 pub fixed int64:OUT_PLACE     = OUT + 5i64;
 pub fixed int64:OUT_OVER_SOURCE = OUT + 6i64;
+pub fixed int64:OUT_REUSED      = OUT + 7i64;
 
 pub func:diag_severity = DiagSeverity(int64:code) never fails {
     if (code == GEN_DEFECT) { pass DiagSeverity.Fatal; }
-    if (code == SRC_READ || code == OUT_WRITE || code == OUT_OVER_SOURCE || code == CLI_USAGE ||
+    if (code == SRC_READ || code == OUT_WRITE || code == OUT_OVER_SOURCE || code == OUT_REUSED || code == CLI_USAGE ||
         code == CLI_OPTION || code == CLI_FORMAT) { pass DiagSeverity.Fatal; }
     if (code == CLI_LIMIT || code == CLI_SAME_NAME) { pass DiagSeverity.Warning; }
     if (code == EA_ABSOLUTE || code == EA_DISPSIZE || code == EA_IMPLICIT_ABS || code == EA_REL_REGS || code == ENC_SEG_IGNORED || code == ENC_LOCK_XCHG || code == ENC_HLE || code == ENC_HINT_DROPPED ||
         code == ENC_REP || code == ENC_REPEATED || code == LEX_DOLLAR_HEX || code == SYN_PTR || code == EXP_FLOAT_BIG || code == EXP_FLOAT_SMALL || code == EXP_FLOAT_DENORMAL) { pass DiagSeverity.Warning; }
     if (code >= MAC_OPEN_STRING && code <= MAC_ELSE_ELSE || code >= ENC_REMOVED && code <= ENC_NOW_NOP) { pass DiagSeverity.Warning; }
-    if (code == MAC_NOTE_DIR) { pass DiagSeverity.Note; }
+    if (code == MAC_NOTE_DIR || code == CLI_PASSES || code == CLI_TRACE) { pass DiagSeverity.Note; }
     if (code == SYN_ALIGN_ROUNDED) { pass DiagSeverity.Warning; }
     if (code >= REL_ABS_BYTE && code <= REL_ZEXT || code == MAC_MIXED || code == SYN_AGAIN || code == SYN_PRAGMA || code == SYN_PRAGMA_VALUE || code == CLI_WARNING || code == EXP_FLOAT_LONG) { pass DiagSeverity.Warning; }
     if (code == LEX_BIG || code == LEX_LONG_STR || code == LEX_NUL || code == MAC_REP_COUNT || code == MAC_SELECT ||
@@ -237,8 +240,11 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == CLI_FORMAT) { pass "npkasm has no such output format"; }
     if (code == CLI_LIMIT) { pass "there is no limit of this name"; }
     if (code == CLI_SAME_NAME) { pass "the output would have the source's own name, and gets another"; }
-    if (code == OUT_OVER_SOURCE) { pass "this would be written over the source"; }
+    if (code == OUT_OVER_SOURCE) { pass "this would overwrite an input file"; }
+    if (code == OUT_REUSED) { pass "two outputs would use the same file"; }
     if (code == CLI_WARNING) { pass "there is no warning of this name"; }
+    if (code == CLI_PASSES) { pass "layout"; }
+    if (code == CLI_TRACE) { pass "macro trace"; }
     if (code == SYN_AGAIN) { pass "this name has been defined already, as the same place"; }
     if (code == SYN_PRAGMA) { pass "npkasm has no such %pragma"; }
     if (code == SYN_PRAGMA_VALUE) { pass "a limit is a number, or `unlimited`"; }
@@ -259,7 +265,7 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == LIM_TOKENS) { pass "the preprocessor has made too many tokens"; }
     if (code == LIM_REP) { pass "one repetition has too many turns"; }
     if (code == LIM_SOURCE) { pass "too many source bytes have been read"; }
-    if (code == LIM_OUTPUT) { pass "one section is too big"; }
+    if (code == LIM_OUTPUT) { pass "a section or the output file exceeds the byte limit"; }
     if (code == LIM_ERRORS) { pass "that's enough errors; this is the last one shown"; }
     if (code == SRC_READ) { pass "the file can't be read"; }
     if (code == SRC_INCLUDE) { pass "the file can't be found"; }
@@ -335,12 +341,12 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == EA_CUT) { pass "this displacement is cut to fit"; }
     if (code == EA_RIP_FORM) { pass "write [rel symbol] for a RIP-relative address"; }
     if (code == STR_FILL) { pass "this at goes backwards, or its value is longer than its place"; }
-    if (code == ABI_MISALIGNED) { pass "rsp isn't a multiple of 16 from the frame's start at this call"; }
+    if (code == ABI_MISALIGNED) { pass "the stack is misaligned at this call"; }
     if (code == ABI_NOT_RESTORED) { pass "a callee-saved register isn't as it was at entry"; }
     if (code == ABI_UNKNOWN_DEPTH) { pass "the stack's depth isn't known here"; }
     if (code == ABI_UNKNOWN_CFA) { pass "the frame's start isn't known, so no unwind record can be right"; }
     if (code == ABI_FALL_OFF) { pass "control falls off the end of this %proc"; }
-    if (code == ABI_INDIRECT) { pass "this jump's targets aren't listed with %jumps_to"; }
+    if (code == ABI_INDIRECT) { pass "this jump has an unknown target"; }
     if (code == ABI_SAVES) { pass "the saves list and the body disagree"; }
     if (code == ENC_NO_FORM) { pass "no form of this instruction takes these operands"; }
     if (code == ENC_PREFIX) { pass "this prefix doesn't go with this instruction"; }

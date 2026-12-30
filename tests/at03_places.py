@@ -250,6 +250,33 @@ def big_file_places(placecheck, td):
     return True
 
 
+def check_json(td, schema, validate):
+    """The diagnostic stream must be one UTF-8 report, including optional messages."""
+    source = td / "report.asm"
+    source.write_text("%macro m 0\nnop\n%endmacro\nm\n")
+    for dest in ([], ["-Z", "result.json"], ["-s"]):
+        r = subprocess.run([NPKASM, "-Wunknown-warning", "-Wmissing-class", "--json-diag",
+                            "--trace-macro=m", "--info", *dest, source.name], cwd=td, capture_output=True)
+        data = (td / "result.json").read_bytes() if "-Z" in dest else r.stdout if "-s" in dest else r.stderr
+        report = json.loads(data.decode())
+        validate(report, schema)
+        assert r.returncode == report["exitCode"] == 0 and (not dest or not r.stderr), r
+        records = report["diagnostics"]
+        assert [d["severity"] for d in records] == ["Warning", "Note", "Note", "Note", "Note"], records
+        assert "emits " in records[2]["message"] and "passes" in records[-1]["message"], records
+
+    # A %line can use zero or an empty name. Neither is a place in the schema.
+    bad = b"bad \\ and \xff\xc0\x80\xed\xa0\x80\xf4\x90\x80\x80 end\xe2"
+    source.write_bytes(b'%line 0+0 ""\n%error "' + bad + b'"\n' + '%warning "valid ¢ € 🐧"\n'.encode())
+    rc, report = run_npkasm(td, source.name)
+    validate(report, schema)
+    assert rc == report["exitCode"] == 1
+    first, second = report["diagnostics"]
+    assert first["place"] == {"file": source.name, "line": 2, "column": 1}, first
+    assert first["message"].endswith(bad.decode("latin1")), first
+    assert second["message"].endswith("valid ¢ € 🐧"), second
+
+
 def main():
     try:
         import jsonschema
@@ -267,6 +294,7 @@ def main():
     assert len(CASES) >= 40, f"only {len(CASES)} cases"
     with tempfile.TemporaryDirectory() as base:
         base = Path(base)
+        check_json(base, report_schema, jsonschema.validate)
         for n, build in enumerate(CASES):
             td = base / f"case{n}"
             td.mkdir()
