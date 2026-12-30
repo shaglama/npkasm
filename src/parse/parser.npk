@@ -125,6 +125,7 @@ func:do_align = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, bool:z
 };
 
 func:do_incbin = NIL(Session->:s, List<Tok>->:toks, int64:pos, int64:stop, SymId:label, ExprId:times, Loc:loc) never fails {
+    s.macro_serial += 1i64;         // it's a macro in NASM too
     StmtId:st = raw new_stmt(s, StmtKind.IncbinStmt, label, loc);
     s.stmts[st.i].times = times;
     int64:first = s.data_items.count;

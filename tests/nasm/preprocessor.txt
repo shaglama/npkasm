@@ -2162,6 +2162,10 @@ db %realpath("a" b)
 %defstr x 2.x|db x
 db 2.x
 mov ax, 2.x
+;; __SECT__ has the word that the source has
+segment .data|%defstr s __?SECT?__|db s
+SEGMENT .data|%defstr s __?SECT?__|db s
+section .data|segment foo|%defstr s __?SECT?__|db s
 ;; an argument that can be left out can be empty too
 %defstr x %substr("abc",2,)|db x
 %defstr x %substr("abc", 1 , )|db x

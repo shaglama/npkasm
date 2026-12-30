@@ -60,7 +60,7 @@ behind `=` or as the next word.
 | `-P file` | Include a file before the source |
 | `--before=line` | Read a line before the source |
 | `--rel-default` | Begin with `default rel` |
-| `-E` | Preprocess only |
+| `-E` | Preprocess only. What it prints assembles to the same bytes as the source |
 | `-a` | Don't preprocess: the source is the output of `-E` |
 | `-w+class`, `-w-class`, `-Werror` | [Warnings](#warnings-and-errors) |
 | `-M`, `-MD`, `-MF`, `-MT`, `-MQ`, `-MP`, `-MG` | Dependencies for `make`, as a C compiler gives them |

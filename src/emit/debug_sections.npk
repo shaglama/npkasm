@@ -195,13 +195,13 @@ pub func:build_debug_sections = NIL(Session->:s, FileId:main_file) never fails {
     // 1. Each statement's end in its own section.
     List<uint64>:next_sec_off = raw statement_ends(s);
 
-    // 2. Collect executable sections that contain emitted instructions, in
-    // ELF first-appearance order.
+    // 2. Collect the executable sections that something is in, in ELF
+    // first-appearance order. Bytes that a db or an align puts there count as
+    // much as an instruction's: endbr64 and newer ones are often written so.
     List<bool>:sec_has_code = raw list_init::<bool>(s.sections.count);
     for (int64:i in 0i64...s.sections.count) { drop list_push(@sec_has_code, false); }
     for (int64:i in 1i64...s.stmts.count) {
         Stmt:st = s.stmts[i];
-        if (st.kind != StmtKind.InsnStmt) { continue; }
         if (next_sec_off[i] <= st.offset) { continue; }
         Section->:sc = @s.sections[st.sec.i];
         if (sc.sec_type != 8i64 && (sc.flags & 04hexu64) != 0u64 && sc.size > 0u64) {
@@ -244,7 +244,7 @@ pub func:build_debug_sections = NIL(Session->:s, FileId:main_file) never fails {
     file_to_dwarf[main_file.i] = raw register_file(s, main_file, @dirs, @dfiles);
     for (int64:i in 1i64...s.stmts.count) {
         Stmt:st = s.stmts[i];
-        if (st.kind != StmtKind.InsnStmt || !sec_has_code[st.sec.i] || next_sec_off[i] <= st.offset) { continue; }
+        if (!sec_has_code[st.sec.i] || next_sec_off[i] <= st.offset) { continue; }
         Place:pl = raw debug_place(s, st.loc);
         if (raw is_synthetic_file(s, pl.file)) { continue; }
         if (file_to_dwarf[pl.file.i] < 0i64) {
@@ -384,7 +384,7 @@ pub func:build_debug_sections = NIL(Session->:s, FileId:main_file) never fails {
 
         for (int64:si in 1i64...s.stmts.count) {
             Stmt:st = s.stmts[si];
-            if (st.sec.i != cs.i || st.kind != StmtKind.InsnStmt) { continue; }
+            if (st.sec.i != cs.i) { continue; }
             if (next_sec_off[si] <= st.offset) { continue; }
             Place:pl = raw debug_place(s, st.loc);
             int64:fidx = 0i64;
