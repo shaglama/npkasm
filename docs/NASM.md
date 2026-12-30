@@ -18,9 +18,10 @@ same command line, and the same file, byte for byte. This page lists where the t
 The rule is that npkasm does what NASM does. A difference stays only when NASM's way gives a program that doesn't do what
 its source says, when NASM crashes, or when npkasm can take more than NASM without changing what NASM takes.
 
-**Real projects** come out the same, byte for byte: every file that NASM takes of dav1d, x264, SVT-AV1, libvpx, openh264, libjpeg-turbo,
-Intel's isa-l, isa-l_crypto and ipsec-mb, and MikeOS. That's code for all processors from the 8086 to those with AVX-512, and much of it is made by the
-macros of `x86inc.asm`. The objects are the same, and so are the listings but for the words of the messages.
+**Real projects** come out the same, byte for byte: every file that NASM takes of FFmpeg, dav1d, x264, SVT-AV1, libvpx, openh264, libjpeg-turbo,
+BoringSSL, Intel's isa-l, isa-l_crypto and ipsec-mb, Syslinux, the FreeDOS kernel and MikeOS. That's code for all processors from the 8086 to those with
+AVX-512, and much of it is made by the macros of `x86inc.asm`. The objects are the same, and so are the listings but for the words of the messages. So is
+libaom for Linux; of its files for Windows, 13 differ by `coff-text`, below.
 
 Five suites compare the two tools with each other, and look at the whole output and at the warnings:
 
@@ -45,7 +46,9 @@ program that is marked as a difference. So these tables can't go stale.
 
 ## What NASM has and npkasm hasn't
 
-- **Two output formats:** `ieee`, for LADsoft's old tools, and `dbg`, a trace of what goes on inside NASM.
+- **The output format `ieee`**, for LADsoft's old tools. NASM's own is broken in 3.01: it stops with a panic when the source has no `..start`, crashes on lines like
+  `mov ax, seg a`, forgets how big a common symbol is, and leaves out the distance of a short jump to another file. There is nothing there to be compatible with.
+- **The output format `dbg`**, a trace of what goes on inside NASM. It shows the numbers of NASM's own tables, which no other program has.
 
 `-F stabs`, `-F cv8` for Windows and `-F borland` for `obj` and `obj2` write what NASM writes, but for the assembler's name. `-F dwarf`, which `-g` stands for, doesn't try to: it's DWARF 5 with a line table that knows of macros, and
 NASM's is of an older version.

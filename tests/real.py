@@ -24,6 +24,7 @@ NPKASM = os.environ.get("NPKASM", str(ROOT / "build/npkasm"))
 NASM = os.environ.get("NASM", "nasm")
 WHERE = ROOT / "build" / "real"
 MEMORY = 2 << 30            # for each run
+TIMEOUT = 300               # in seconds, for each too
 OWN = {"size-guessed", "prefix-hint-dropped"}      # warnings that only npkasm has
 
 
@@ -93,6 +94,22 @@ PROJECTS = {
     "mikeos": dict(repo="https://github.com/mig-hub/mikeOS", commit="685306a87ddf1a41c069ec7670d24c7d2023ff20",
         take=["*.asm", "*.inc"], files=["source/kernel.asm", "source/bootload/bootload.asm", "programs/*.asm"],
         formats="bin", include=["source", "programs"], options=lambda f: []),
+    "ffmpeg": dict(repo="https://github.com/FFmpeg/FFmpeg", commit="eb25bbe1475d5b6d305b16f433106c730f620b9f",
+        take=["*.asm"], files=["lib*/x86/*.asm"], skip=r"x86inc|x86util", slow=r"hevc|vp9|vvc|h264|scale|tx_float|output|yuv2|dsputil|pred|lossless|idct|fdct|pixel|resample|rematrix|colorspace|loopfilter|yadif|vc1dsp_mc|qpel|flacdsp|me_cmp",
+        formats="elf64,elf32,win64", include=["", "libavcodec/x86", "libavutil/x86"], options=lambda f: ["-DPIC", "-Pconfig.asm"] + (["-DPREFIX"] if macho_like(f) else []),
+        made=lambda f: {"config.asm": config(f, HAVE_ALIGNED_STACK=1, HAVE_PRIVATE_EXTERN=1, HAVE_X86_SSE2AVX=0, CONFIG_RV40_DECODER=1, CONFIG_VC1DSP=1, CONFIG_TTA_ENCODER=1,
+                                             CONFIG_TTA_DECODER=1, **{"HAVE_%s_EXTERNAL" % x: 1 for x in "MMX SSE SSE2 SSSE3 AVX FMA3 FMA4 XOP AVX2 AVX512 AVX512ICL".split()}),
+                         "config_components.asm": ""}),
+    "boringssl": dict(repo="https://github.com/google/boringssl", commit="f24cd3cd5e22fcfda0080cfe2da127db5b26e8d3",
+        take=["/gen/**/*-win.asm"], files=lambda f: ["gen/*/*x86_64-win.asm" if f == "win64" else "gen/*/*86-win.asm"],
+        formats="win64,win32", include=[""], options=lambda f: []),
+    "syslinux": dict(repo="https://github.com/geneC/syslinux", commit="5e426532210bb830d2d7426eb8d8c154d9dfcba6",
+        take=["*.asm", "*.inc", "*.mac"], files=["core/*.asm", "mbr/*.asm", "memdisk/*.asm", "dosutil/*.asm", "diag/*/*.asm", "com32/*/*.asm", "com32/*/*/*.asm"],
+        formats="bin,elf32,elf64", include=["core", "mbr", "memdisk", "dosutil", ""], options=lambda f: ["-DDATE_STR=\"0x5555\"", "-DHEXDATE=0x5555", "-DDATE='x'"]),
+    "freedos": dict(repo="https://github.com/FDOS/kernel", commit="ad37e3a4c44011568157eac83bd3510b149982f7",
+        take=["*.asm", "*.inc", "*.mac"],
+        files=lambda f: ["kernel/*.asm", "drivers/*.asm", "utils/*.asm"] if f == "obj" else ["boot/*.asm", "test/*.asm", "test/*/*.asm", "test/lmacros/tests/*.asm"],
+        formats="obj,bin", include=["kernel", "hdr", "drivers", "boot", "test/lmacros", ""], options=lambda f: ["-DXCPU=86", "-DWATCOM"] if f == "obj" else ["-DISFAT16"]),
 }
 WARNING = re.compile(r"^(?:.*/)?([^:\n/]+:\d+):(?:\d+:)? (?:warning|error): .*-w\+([a-z0-9-]+)\]$", re.M)
 
@@ -123,7 +140,7 @@ def fetch(name):
 def assemble(tool, f, source, options, out, own):
     listing = out + ".lst"
     r = subprocess.run(["prlimit", "--as=%d" % MEMORY, tool, "-f", f, *own, *options, str(source), "-o", out, "-l", listing],
-                       capture_output=True, text=True, errors="replace", timeout=300, cwd=source.parent, check=False)
+                       capture_output=True, text=True, errors="replace", timeout=TIMEOUT, cwd=source.parent, check=False)
     if r.returncode != 0:
         return r, None, []
     data = Path(out).read_bytes()
