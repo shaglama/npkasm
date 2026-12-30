@@ -454,7 +454,10 @@ pub func:layout = NIL(Session->:s) never fails {
     }
     s.silent = false;
     if (unsettled) { drop err(s, NO_LOC, LAY_UNSETTLED, ""); pass NIL; }
-    if (s.opt.show_passes) { drop put_messages(s, `npkasm: info: layout took &{passes} passes` + "\n"); }
+    if (s.opt.show_passes) {
+        if (s.opt.json_diag) { drop err(s, NO_LOC, CLI_PASSES, `&{passes} passes`); }
+        else { drop put_messages(s, `npkasm: info: layout took &{passes} passes` + "\n"); }
+    }
     if (limited) { drop err(s, NO_LOC, LAY_RELAX_LIMIT, ""); }
     drop check_symbols(s);
     pass NIL;

@@ -279,7 +279,13 @@ func:main = int32(cstring[]:argv) {
         s.holding = reading > 0i64;
         s.heard = heard;
         if (placed) { drop tell_place(@s); }
+        // An option can produce a warning before --json-diag or -Z
+        // has selected the final destination and format.
+        bool:held = s.holding;
+        s.holding = true;
         int64:cli = raw parse_cli(@s, argv);
+        if (s.opt.json_diag) { drop list_clear(@s.held); }
+        if (!held) { drop let_go(@s); }
         bool:told = cli == CLI_HELP || cli == CLI_VERSION;
         if (cli == CLI_HELP) { answer = raw print_text(@s, raw help_text()); }
         else if (cli == CLI_VERSION) { answer = raw print_text(@s, VERSION + " (compatible with NASM version 3.01)\n"); }

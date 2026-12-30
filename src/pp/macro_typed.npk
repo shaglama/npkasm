@@ -228,8 +228,8 @@ pub func:traced = bool(Session->:s, StrId:name) never fails {
 
 // One trace line, its write failure absorbed the diag way.
 func:trace_line = NIL(Session->:s, string:text) never fails {
-    Result<NIL>:r = put_line(s, text);
-    if (r.is_error) { s.broken_output = true; }
+    if (s.opt.json_diag) { drop err(s, NO_LOC, CLI_TRACE, text); }
+    else { drop put_line(s, text); }
     pass NIL;
 };
 

@@ -45,6 +45,19 @@ The name behind `-w` or in `[warning ...]` isn't one of the warning classes. Not
 [warning -no-such-class]
 nop
 
+=== CLI-007
+With `--json-diag`, `--info` or `-Ov` adds the layout pass count to the report as a note.
+--- -f bin --json-diag --info
+jmp $
+
+=== CLI-008
+With `--json-diag`, each line from `--trace-macro` appears as a note in the report.
+--- -f bin --json-diag --trace-macro=step
+%macro step 0
+    nop
+%endmacro
+step
+
 === LIM-001
 A place in the source is kept as 31 bits for the file or macro call, and 32 bits for the place in it. A source of 4 GiB, or two thousand million macro calls, is more than that.
 --- !

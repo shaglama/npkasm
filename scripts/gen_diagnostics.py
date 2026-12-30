@@ -9,7 +9,7 @@ The messages, their severity and their warning class come from
 src/contracts/diag_catalog.npk and src/source/warnings.npk; what they mean, and
 the programs, from tests/diagnostics.txt. Each program is run in both cases.
 """
-import collections, concurrent.futures, difflib, os, pathlib, re, subprocess, sys, tempfile
+import collections, concurrent.futures, difflib, json, os, pathlib, re, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NPKASM = os.environ.get("NPKASM", str(ROOT / "build/npkasm"))
@@ -80,7 +80,9 @@ def catalog():
         classes.setdefault(which, (state, []))[1].append(code[name])
     of = {code[name]: which for name, which in rows}
     severity = {code[name]: "warning" if code[name] in of else "error" for name in numbers}
-    severity["NPKASM-MAC-024"] = "note"
+    for condition in re.findall(r"if \(([^)]*)\) \{ pass DiagSeverity.Note; \}", source):
+        for name in re.findall(r"code == (\w+)", condition):
+            severity[code[name]] = "note"
     severity.update({c: "error" for state, which in classes.values() if state == "error" for c in which})
     parts = list(PARTS)
     order = sorted(numbers, key=lambda n: (parts.index(numbers[n][0]), numbers[n][1]))
@@ -111,6 +113,8 @@ def raised(example):
         environment = {k: v for k, v in os.environ.items() if k != "NASMENV"}
         r = subprocess.run([NPKASM, *example.options.split(), name[1] if name else "t.asm"], cwd=root,
                            capture_output=True, text=True, errors="replace", timeout=60, env=environment)
+        if "--json-diag" in example.options.split():
+            return [(d["severity"].lower(), d["code"]) for d in json.loads(r.stderr)["diagnostics"]], r.stderr
         return re.findall(r"^(?:.*?: )??(error|warning|note): .*\[(NPKASM-\w+-\d+)", r.stderr, flags=re.M), r.stderr
 
 

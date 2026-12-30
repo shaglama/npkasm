@@ -186,6 +186,33 @@ With `-w+all`:
 nop
 ```
 
+### NPKASM-CLI-007
+
+**layout** (note)
+
+With `--json-diag`, `--info` or `-Ov` adds the layout pass count to the report as a note.
+
+With `--json-diag --info`:
+
+```nasm
+jmp $
+```
+
+### NPKASM-CLI-008
+
+**macro trace** (note)
+
+With `--json-diag`, each line from `--trace-macro` appears as a note in the report.
+
+With `--json-diag --trace-macro=step`:
+
+```nasm
+%macro step 0
+    nop
+%endmacro
+step
+```
+
 ## Limits
 
 ### NPKASM-LIM-001

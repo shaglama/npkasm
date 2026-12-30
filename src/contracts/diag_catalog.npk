@@ -45,6 +45,8 @@ pub fixed int64:CLI_FORMAT        = CLI + 3i64;
 pub fixed int64:CLI_LIMIT         = CLI + 4i64;
 pub fixed int64:CLI_SAME_NAME     = CLI + 5i64;
 pub fixed int64:CLI_WARNING       = CLI + 6i64;
+pub fixed int64:CLI_PASSES        = CLI + 7i64;
+pub fixed int64:CLI_TRACE         = CLI + 8i64;
 
 pub fixed int64:LIM_LOC           = LIM + 1i64;
 pub fixed int64:LIM_INCLUDE_DEPTH = LIM + 2i64;
@@ -217,7 +219,7 @@ pub func:diag_severity = DiagSeverity(int64:code) never fails {
     if (code == EA_ABSOLUTE || code == EA_DISPSIZE || code == EA_IMPLICIT_ABS || code == EA_REL_REGS || code == ENC_SEG_IGNORED || code == ENC_LOCK_XCHG || code == ENC_HLE || code == ENC_HINT_DROPPED ||
         code == ENC_REP || code == ENC_REPEATED || code == LEX_DOLLAR_HEX || code == SYN_PTR || code == EXP_FLOAT_BIG || code == EXP_FLOAT_SMALL || code == EXP_FLOAT_DENORMAL) { pass DiagSeverity.Warning; }
     if (code >= MAC_OPEN_STRING && code <= MAC_ELSE_ELSE || code >= ENC_REMOVED && code <= ENC_NOW_NOP) { pass DiagSeverity.Warning; }
-    if (code == MAC_NOTE_DIR) { pass DiagSeverity.Note; }
+    if (code == MAC_NOTE_DIR || code == CLI_PASSES || code == CLI_TRACE) { pass DiagSeverity.Note; }
     if (code == SYN_ALIGN_ROUNDED) { pass DiagSeverity.Warning; }
     if (code >= REL_ABS_BYTE && code <= REL_ZEXT || code == MAC_MIXED || code == SYN_AGAIN || code == SYN_PRAGMA || code == SYN_PRAGMA_VALUE || code == CLI_WARNING || code == EXP_FLOAT_LONG) { pass DiagSeverity.Warning; }
     if (code == LEX_BIG || code == LEX_LONG_STR || code == LEX_NUL || code == MAC_REP_COUNT || code == MAC_SELECT ||
@@ -241,6 +243,8 @@ pub func:diag_text = string(int64:code) never fails {
     if (code == OUT_OVER_SOURCE) { pass "this would overwrite an input file"; }
     if (code == OUT_REUSED) { pass "two outputs would use the same file"; }
     if (code == CLI_WARNING) { pass "there is no warning of this name"; }
+    if (code == CLI_PASSES) { pass "layout"; }
+    if (code == CLI_TRACE) { pass "macro trace"; }
     if (code == SYN_AGAIN) { pass "this name has been defined already, as the same place"; }
     if (code == SYN_PRAGMA) { pass "npkasm has no such %pragma"; }
     if (code == SYN_PRAGMA_VALUE) { pass "a limit is a number, or `unlimited`"; }
